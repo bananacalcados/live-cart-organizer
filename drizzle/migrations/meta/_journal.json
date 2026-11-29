@@ -2374,6 +2374,13 @@
       "when": 1795989184491,
       "tag": "0338_pos_mobile_push_policy_tidy",
       "breakpoints": true
+    },
+    {
+      "idx": 339,
+      "version": "7",
+      "when": 1795989670912,
+      "tag": "0339_pos_store_default_business_hours",
+      "breakpoints": true
     }
   ]
 }
