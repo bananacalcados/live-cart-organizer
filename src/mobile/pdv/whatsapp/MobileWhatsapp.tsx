@@ -24,6 +24,8 @@ import { toast } from 'sonner';
 import './whatsapp.css';
 import { readQuotedHistory } from './quotedHistory';
 import { readWhatsappSeller,saveWhatsappSeller } from './sellerSession';
+import { markOpenConversation } from '@/lib/push/posMobilePush';
+import { MobilePushCard } from '../MobilePushCard';
 
 const LANES:[string,string][]=[['all','Todas as linhas'],...Object.entries(CHAT_LANE_META).map(([k,v])=>[k,v.title]),['awaiting_payment','Aguardando pagamento'],['archived','Arquivadas'],['dispatch','Disparos']] as [string,string][];
 const listTime=(iso:string)=>{const d=new Date(iso),now=new Date(),y=new Date();y.setDate(now.getDate()-1);if(d.toDateString()===now.toDateString())return d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});if(d.toDateString()===y.toDateString())return 'Ontem';return d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit'});};
@@ -63,6 +65,8 @@ function MobileWhatsappScreen({storeId,sellerId,onChangeSeller}:{storeId:string;
   void fetchMobileConversationPage(storeId,sellerId,phone,routeNumber,'all',0).then(rows=>{if(alive)setChosen(rows.find(c=>c.phone===phone&&c.whatsapp_number_id===routeNumber)||null);}).catch(()=>{if(alive)setChosen(null);});
   return()=>{alive=false;};
  },[targetKey,storeId,sellerId]);
+ // Tell the server which chat is on screen so this device gets no push for it (only when this device has push active).
+ useEffect(()=>{if(!phone)return;const mark=()=>markOpenConversation(document.hidden?null:phone,document.hidden?null:routeNumber);mark();document.addEventListener('visibilitychange',mark);return()=>{document.removeEventListener('visibilitychange',mark);markOpenConversation(null,null);};},[phone,routeNumber]);
  // Keep headers/assignment current after a message refresh without rebuilding targets every render.
  useEffect(()=>{if(!phone)return;const row=api.rows.find(c=>c.phone===phone&&c.whatsapp_number_id===routeNumber);if(row)setChosen(prev=>JSON.stringify(prev)===JSON.stringify(row)?prev:row);},[api.rows,phone,routeNumber]);
  const frame=useRef<HTMLDivElement>(null);
@@ -107,6 +111,7 @@ function MobileWhatsappScreen({storeId,sellerId,onChangeSeller}:{storeId:string;
     <button type="button" className="m-wa-chip" data-active={lane!=='all'&&lane!=='unread'} onClick={()=>setPicker('lane')}>{laneLabel}<ChevronDown className="h-4 w-4"/></button>
    </div>
   </header>
+  <div className="px-3 pt-2"><MobilePushCard compact storeId={storeId} sellerId={sellerId}/></div>
   {!online&&<p role="status" className="m-wa-search p-3 text-sm">Sem internet. Envio indisponível.</p>}{api.error&&<p role="alert" className="p-3 text-sm text-destructive">{api.error}</p>}
   <ul onTouchStart={e=>{touch.current=e.touches[0]?.clientY||null;}} onTouchEnd={e=>{if(touch.current!==null&&e.changedTouches[0]&&e.changedTouches[0].clientY-touch.current>80&&window.scrollY===0)void api.refresh();touch.current=null;}}>
   {api.rows.map(c=>{const unread=c.unread_count>0;const ours=c.direction==='outgoing';return <li key={mobileConversationKey(c.phone,c.whatsapp_number_id)}><button type="button" className="flex w-full items-center gap-3 px-3 py-2 text-left m-wa-row" onClick={()=>open(c)}>

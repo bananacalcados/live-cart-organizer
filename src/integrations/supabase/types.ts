@@ -20277,6 +20277,125 @@ export type Database = {
           },
         ]
       }
+      pos_push_devices: {
+        Row: {
+          auth_key: string
+          created_at: string
+          endpoint: string
+          id: string
+          last_push_at: string | null
+          open_number_id: string | null
+          open_phone: string | null
+          open_until: string | null
+          p256dh: string
+          paused: boolean
+          platform: string | null
+          seller_id: string
+          seller_key: string
+          store_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          auth_key: string
+          created_at?: string
+          endpoint: string
+          id?: string
+          last_push_at?: string | null
+          open_number_id?: string | null
+          open_phone?: string | null
+          open_until?: string | null
+          p256dh: string
+          paused?: boolean
+          platform?: string | null
+          seller_id: string
+          seller_key: string
+          store_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          auth_key?: string
+          created_at?: string
+          endpoint?: string
+          id?: string
+          last_push_at?: string | null
+          open_number_id?: string | null
+          open_phone?: string | null
+          open_until?: string | null
+          p256dh?: string
+          paused?: boolean
+          platform?: string | null
+          seller_id?: string
+          seller_key?: string
+          store_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pos_push_devices_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "pos_sellers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pos_push_devices_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "pos_stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pos_push_rate: {
+        Row: {
+          conv_key: string
+          device_id: string
+          last_at: string
+        }
+        Insert: {
+          conv_key: string
+          device_id: string
+          last_at: string
+        }
+        Update: {
+          conv_key?: string
+          device_id?: string
+          last_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pos_push_rate_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "pos_push_devices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pos_push_vapid: {
+        Row: {
+          created_at: string
+          id: number
+          private_jwk: Json
+          public_key: string
+        }
+        Insert: {
+          created_at?: string
+          id?: number
+          private_jwk: Json
+          public_key: string
+        }
+        Update: {
+          created_at?: string
+          id?: number
+          private_jwk?: Json
+          public_key?: string
+        }
+        Relationships: []
+      }
       pos_returns: {
         Row: {
           created_at: string
@@ -21976,6 +22095,41 @@ export type Database = {
           {
             foreignKeyName: "pos_stock_transfers_to_store_id_fkey"
             columns: ["to_store_id"]
+            isOneToOne: false
+            referencedRelation: "pos_stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pos_store_business_hours: {
+        Row: {
+          closes_at: string
+          opens_at: string
+          store_id: string
+          updated_at: string
+          updated_by: string | null
+          weekday: number
+        }
+        Insert: {
+          closes_at: string
+          opens_at: string
+          store_id: string
+          updated_at?: string
+          updated_by?: string | null
+          weekday: number
+        }
+        Update: {
+          closes_at?: string
+          opens_at?: string
+          store_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          weekday?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pos_store_business_hours_store_id_fkey"
+            columns: ["store_id"]
             isOneToOne: false
             referencedRelation: "pos_stores"
             referencedColumns: ["id"]
@@ -35086,6 +35240,42 @@ export type Database = {
           medium: string
           thumb: string
         }[]
+      }
+      pos_mobile_push_set: { Args: { p_on: boolean }; Returns: string }
+      pos_push_drop: { Args: { p_device_ids: string[] }; Returns: undefined }
+      pos_push_register: {
+        Args: {
+          p_auth: string
+          p_endpoint: string
+          p_p256dh: string
+          p_platform?: string
+          p_seller_id: string
+          p_store_id: string
+        }
+        Returns: string
+      }
+      pos_push_targets: {
+        Args: { p_message_id: string; p_min_gap_seconds?: number }
+        Returns: {
+          auth_key: string
+          body: string
+          device_id: string
+          endpoint: string
+          p256dh: string
+          tag: string
+          title: string
+          url: string
+        }[]
+      }
+      pos_push_update: {
+        Args: {
+          p_endpoint: string
+          p_open_number_id?: string
+          p_open_phone?: string
+          p_paused?: boolean
+          p_set_open?: boolean
+        }
+        Returns: Json
       }
       pos_reverse_stock_transfer: {
         Args: {

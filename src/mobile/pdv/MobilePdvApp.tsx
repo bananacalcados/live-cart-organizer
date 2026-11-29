@@ -10,6 +10,9 @@ import { setPdvDesktopPreference } from "./redirect";
 import { BOTTOM_TABS, MOBILE_PDV_TABS, MobilePdvTab, fullVersionUrl, visibleMobileTabs } from "./sections";
 import { MobileExpedition } from "./MobileExpedition";
 import { MobileWhatsapp } from "./whatsapp/MobileWhatsapp";
+import { MobilePushCard } from "./MobilePushCard";
+import { MobileStoreHours } from "./MobileStoreHours";
+import { readWhatsappSeller } from "./whatsapp/sellerSession";
 
 /** PDV mobile: structure and independently delivered expedition/WhatsApp screens. */
 const STORE_KEY = "m_pdv_store";
@@ -101,7 +104,7 @@ function FullVersionButton({ tab, variant = "default" }: { tab: MobilePdvTab; va
   );
 }
 
-function MoreScreen({ tabs, storeName, sellerName, onChangeStore, onChangeSeller }: { tabs: MobilePdvTab[]; storeName: string; sellerName?: string; onChangeStore: () => void; onChangeSeller: () => void }) {
+function MoreScreen({ tabs, storeName, sellerName, onChangeStore, onChangeSeller, storeId, sellerId, stores }: { tabs: MobilePdvTab[]; storeName: string; sellerName?: string; onChangeStore: () => void; onChangeSeller: () => void; storeId: string; sellerId: string | null; stores: { id: string; name: string }[] }) {
   const extra = tabs.filter((t) => !BOTTOM_TABS.includes(t));
   return (
     <div className="space-y-4">
@@ -114,6 +117,8 @@ function MoreScreen({ tabs, storeName, sellerName, onChangeStore, onChangeSeller
       )}
       <button onClick={onChangeStore} className="flex min-h-[56px] w-full items-center gap-3 rounded-lg border px-4 text-left text-base"><Store className="h-5 w-5" /><span className="min-w-0 flex-1 truncate">Loja: {storeName}</span><span className="text-sm text-primary">Trocar</span></button>
       <button onClick={onChangeSeller} className="flex min-h-[56px] w-full items-center gap-3 rounded-lg border px-4 text-left text-base"><User className="h-5 w-5" /><span className="min-w-0 flex-1 truncate">Vendedora: {sellerName || "não escolhida"}</span><span className="text-sm text-primary">Trocar</span></button>
+      <MobilePushCard storeId={storeId} sellerId={readWhatsappSeller(storeId) || sellerId} />
+      <MobileStoreHours stores={stores} />
       <Button asChild variant="outline" className="h-12 w-full text-base">
         <Link to="/pos" onClick={() => setPdvDesktopPreference(true)}><Monitor className="mr-2 h-5 w-5" /> Ver versão completa</Link>
       </Button>
@@ -124,7 +129,12 @@ function MoreScreen({ tabs, storeName, sellerName, onChangeStore, onChangeSeller
 export default function MobilePdvApp() {
   const { data: modules } = useAccess();
   const { data: stores } = useStores();
-  const [store, setStore] = useState<string | null>(() => read(STORE_KEY));
+  const [store, setStore] = useState<string | null>(() => {
+    // A notification link carries ?loja= so the conversation opens in the device's store.
+    const fromLink = new URLSearchParams(window.location.search).get("loja");
+    if (fromLink && /^[0-9a-f-]{36}$/i.test(fromLink)) { write(STORE_KEY, fromLink); return fromLink; }
+    return read(STORE_KEY);
+  });
   const [seller, setSeller] = useState<string | null>(() => (store ? read(sellerKey(store)) : null));
   const [picking, setPicking] = useState<"store" | "seller" | null>(null);
   const { data: sellers } = useSellers(store || "");
@@ -162,7 +172,7 @@ export default function MobilePdvApp() {
       <Routes>
         <Route index element={<Navigate to={`/m/pdv/${tabs[0]}`} replace />} />
         {tabs.map((id) => <Route key={id} path={id === "whatsapp" ? "whatsapp/*" : id} element={id === "whatsapp" && store ? <MobileWhatsapp storeId={store} sellerId={seller} /> : screen(MOBILE_PDV_TABS.find((t) => t.id === id)?.label || "PDV", id === "expedicao" && store ? <MobileExpedition storeId={store} /> : <ComingSoon tab={id} />)} />)}
-        <Route path="mais" element={screen("Mais", <MoreScreen tabs={tabs} storeName={storeName!} sellerName={sellerName} onChangeStore={() => setPicking("store")} onChangeSeller={() => setPicking("seller")} />)} />
+        <Route path="mais" element={screen("Mais", <MoreScreen tabs={tabs} storeName={storeName!} sellerName={sellerName} onChangeStore={() => setPicking("store")} onChangeSeller={() => setPicking("seller")} storeId={store!} sellerId={seller} stores={stores} />)} />
         <Route path="*" element={<Navigate to={`/m/pdv/${tabs[0]}`} replace />} />
       </Routes>
       <nav aria-label="Navegação do PDV" className="fixed inset-x-0 bottom-0 z-40 border-t bg-background pb-[env(safe-area-inset-bottom)]">

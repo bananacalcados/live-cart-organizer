@@ -1,0 +1,10 @@
+DROP POLICY pos_hours_team_read ON public.pos_store_business_hours;
+DROP POLICY pos_hours_admin_write ON public.pos_store_business_hours;
+CREATE POLICY pos_hours_read ON public.pos_store_business_hours FOR SELECT TO authenticated USING ((SELECT public.is_team_member((SELECT auth.uid()))));
+CREATE POLICY pos_hours_admin_insert ON public.pos_store_business_hours FOR INSERT TO authenticated WITH CHECK ((SELECT public.has_role((SELECT auth.uid()),'admin')));
+CREATE POLICY pos_hours_admin_update ON public.pos_store_business_hours FOR UPDATE TO authenticated USING ((SELECT public.has_role((SELECT auth.uid()),'admin'))) WITH CHECK ((SELECT public.has_role((SELECT auth.uid()),'admin')));
+CREATE POLICY pos_hours_admin_delete ON public.pos_store_business_hours FOR DELETE TO authenticated USING ((SELECT public.has_role((SELECT auth.uid()),'admin')));
+DROP POLICY pos_push_own_read ON public.pos_push_devices;
+DROP POLICY pos_push_own_delete ON public.pos_push_devices;
+CREATE POLICY pos_push_own_read ON public.pos_push_devices FOR SELECT TO authenticated USING (user_id=(SELECT auth.uid()));
+CREATE POLICY pos_push_own_delete ON public.pos_push_devices FOR DELETE TO authenticated USING (user_id=(SELECT auth.uid()));

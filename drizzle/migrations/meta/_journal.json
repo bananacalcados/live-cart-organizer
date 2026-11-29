@@ -2360,6 +2360,20 @@
       "when": 1795982876385,
       "tag": "0336_block_banned_orders_and_phone_handles",
       "breakpoints": true
+    },
+    {
+      "idx": 337,
+      "version": "7",
+      "when": 1795989043868,
+      "tag": "0337_pos_mobile_push",
+      "breakpoints": true
+    },
+    {
+      "idx": 338,
+      "version": "7",
+      "when": 1795989184491,
+      "tag": "0338_pos_mobile_push_policy_tidy",
+      "breakpoints": true
     }
   ]
 }
