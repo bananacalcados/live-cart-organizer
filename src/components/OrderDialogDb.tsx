@@ -712,6 +712,7 @@ export function OrderDialogDb({ open, onOpenChange, editingOrder, eventId, prefi
     const customer = findCustomerByInstagram(effectiveHandle);
     if (customer?.is_banned) {
       toast.error(`Cliente ${customer.instagram_handle} está banido: ${customer.ban_reason || 'Sem motivo especificado'}`);
+      setIsSubmitting(false);
       return;
     }
 

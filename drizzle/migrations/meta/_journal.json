@@ -2353,6 +2353,13 @@
       "when": 1795887745489,
       "tag": "0335_live_manual_catalog_followup_fix",
       "breakpoints": true
+    },
+    {
+      "idx": 336,
+      "version": "7",
+      "when": 1795982876385,
+      "tag": "0336_block_banned_orders_and_phone_handles",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,1 @@
+- Bans: DB triggers block orders for banned customers (any ficha with same WhatsApp) and phone-as-@ duplicate fichas; UI checks were bypassed.

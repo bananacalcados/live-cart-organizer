@@ -110,6 +110,13 @@ export const useDbOrderStore = create<DbOrderStore>()((set, get) => ({
 
   createOrder: async (eventId, customer, products = [], options) => {
     try {
+      // Cliente banida nunca recebe pedido/carrinho (o banco também recusa).
+      const { data: banRow } = await supabase
+        .from('customers').select('is_banned, ban_reason, instagram_handle').eq('id', customer.id).maybeSingle();
+      if (banRow?.is_banned) {
+        toast.error(`Cliente ${banRow.instagram_handle} está BANIDA: ${banRow.ban_reason || 'sem motivo'}`);
+        return null;
+      }
       // If no products, try to auto-fill from event's active product
       if (products.length === 0) {
         try {
@@ -272,7 +279,8 @@ export const useDbOrderStore = create<DbOrderStore>()((set, get) => ({
       return order;
     } catch (error) {
       console.error('Error creating order:', error);
-      toast.error('Erro ao criar pedido');
+      const msg = String((error as { message?: string })?.message || '');
+      toast.error(msg.includes('CLIENTE_BANIDO') ? msg.replace('CLIENTE_BANIDO: ', 'Pedido bloqueado: ') : 'Erro ao criar pedido');
       return null;
     }
   },
