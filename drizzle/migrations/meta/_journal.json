@@ -2381,6 +2381,20 @@
       "when": 1795989670912,
       "tag": "0339_pos_store_default_business_hours",
       "breakpoints": true
+    },
+    {
+      "idx": 340,
+      "version": "7",
+      "when": 1795992639730,
+      "tag": "0340_pos_mobile_push_targets_fix",
+      "breakpoints": true
+    },
+    {
+      "idx": 341,
+      "version": "7",
+      "when": 1795992679861,
+      "tag": "0341_pos_mobile_push_targets_identity_dispatch",
+      "breakpoints": true
     }
   ]
 }

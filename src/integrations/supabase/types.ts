@@ -20375,6 +20375,30 @@ export type Database = {
           },
         ]
       }
+      pos_push_skip_stats: {
+        Row: {
+          day: string
+          last_at: string
+          last_message_id: string | null
+          n: number
+          reason: string
+        }
+        Insert: {
+          day: string
+          last_at?: string
+          last_message_id?: string | null
+          n?: number
+          reason: string
+        }
+        Update: {
+          day?: string
+          last_at?: string
+          last_message_id?: string | null
+          n?: number
+          reason?: string
+        }
+        Relationships: []
+      }
       pos_push_vapid: {
         Row: {
           created_at: string
@@ -35243,6 +35267,10 @@ export type Database = {
       }
       pos_mobile_push_set: { Args: { p_on: boolean }; Returns: string }
       pos_push_drop: { Args: { p_device_ids: string[] }; Returns: undefined }
+      pos_push_note: {
+        Args: { p_message_id: string; p_reason: string }
+        Returns: undefined
+      }
       pos_push_register: {
         Args: {
           p_auth: string
