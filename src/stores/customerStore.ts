@@ -152,6 +152,12 @@ export const useCustomerStore = create<CustomerStore>()((set, get) => ({
     try {
       // Cache local → banco (tolerante a espaços/maiúsculas no @)
       let existing = await get().lookupCustomerByInstagram(instagramHandle);
+      // Telefone digitado no campo do @: reaproveita a cliente desse WhatsApp
+      // (evita ficha "@55..." separada do @ real da mesma pessoa).
+      const handleDigits = instagramHandle.replace(/^@/, '').replace(/[\s()+-]/g, '');
+      if (!existing && /^\d{10,13}$/.test(handleDigits)) {
+        existing = await get().lookupCustomerByWhatsApp(whatsapp || handleDigits);
+      }
 
       if (existing) {
         // Update whatsapp/nome completo if provided and different
