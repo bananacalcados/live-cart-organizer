@@ -6,10 +6,12 @@ self.addEventListener('push', function(event) {
   const options = {
     body: data.body || '',
     icon: '/images/banana-logo.png',
-    badge: '/images/banana-logo.png',
+    badge: '/icons/icon-192.png',
     image: data.image || undefined,
     data: { url: data.url || '/' },
     vibrate: [200, 100, 200],
+    timestamp: data.timestamp || Date.now(),
+    silent: false,
   };
   if (data.tag) { options.tag = data.tag; options.renotify = true; }
   else if (data.url) options.actions = [{ action: 'open', title: 'Abrir' }];
