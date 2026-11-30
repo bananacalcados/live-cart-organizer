@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import { fetchCommissionSales } from "@/lib/pos/commissionSales";
+import { fetchCommissionSales, PAYROLL_SALE_SELECT } from "@/lib/pos/commissionSales";
 import { supabase } from "@/integrations/supabase/client";
 import { isAreaUnlocked, unlockArea } from "@/lib/areaPassword";
 import { toast } from "sonner";
@@ -92,7 +92,7 @@ export function POSPayrollTab({ periodRange }: Props) {
         supabase.from("pos_goals").select("seller_id, goal_value, period, period_start, period_end")
           .eq("is_active", true).eq("goal_type", "seller_revenue").not("seller_id", "is", null),
         // Live só conta com Expedição concluída (pela data de conclusão); valor sem frete via saleNet.
-        fetchCommissionSales({ startIso, endIso, select: "id, store_id, seller_id, sale_type, total, shipping_cost, payment_details, subtotal, discount" })
+        fetchCommissionSales({ startIso, endIso, select: PAYROLL_SALE_SELECT })
           .then((data) => ({ data, error: null }), (error) => ({ data: [] as any[], error })),
         supabase.from("pos_commission_live_event_optouts").select("person_id, event_id"),
         supabase.from("pos_payroll_period_entries")

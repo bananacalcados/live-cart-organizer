@@ -4,6 +4,7 @@ import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
 import { getBrazilianHolidays, countBusinessDays, formatDateKey, parseLocalDate } from "@/lib/businessDays";
+import { fetchAllPages } from "@/lib/pos/commissionSales";
 
 interface Goal {
   id: string;
@@ -183,7 +184,7 @@ export function POSGoalProgress({ storeId, totalRevenue, avgTicket, avgItemsPerS
       // Faturamento do mês — DEVE bater com o KPI de cima (loja física + online + live).
       // Mesmas regras do dashboard: status pago (completed/pending_sync/paid),
       // exclui retiradas só-site, e considera paid_at quando existir senão created_at.
-      const { data: salesData } = await supabase
+      const salesData = await fetchAllPages(() => supabase
         .from("pos_sales")
         .select("total, seller_id")
         .eq("store_id", storeId)
@@ -192,7 +193,7 @@ export function POSGoalProgress({ storeId, totalRevenue, avgTicket, avgItemsPerS
         .neq("revenue_attribution", "site_pickup_only")
         // Pedido devolvido/trocado integralmente nao conta faturamento (mesmo com status pago)
         .neq("status_cancelamento", "cancelado")
-        .or(`and(paid_at.gte.${startStr},paid_at.lte.${endStr}),and(paid_at.is.null,created_at.gte.${startStr},created_at.lte.${endStr})`);
+        .or(`and(paid_at.gte.${startStr},paid_at.lte.${endStr}),and(paid_at.is.null,created_at.gte.${startStr},created_at.lte.${endStr})`));
 
       const monthRev = (salesData || []).reduce((s, r) => s + (r.total || 0), 0);
 

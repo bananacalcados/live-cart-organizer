@@ -1,3 +1,10 @@
+# Comissões e metas — novembro/2026 (30/11)
+- [x] Vale-troca em Pérola/Centro: nenhum caso em novembro; exclusão aplicada sem reduzir essas lojas.
+- [x] Site/Live: live e Shopify fora; trocas/diferenças em dinheiro e link_online em “Trocas/Link Site”; virtual fora.
+- [x] Cinco regras testadas; ANTES x DEPOIS real gerado para as 7 vendedoras ativas; Vitória muda 110%→120%.
+- [x] FOLHA, Metas Escalonadas e ranking no mesmo cálculo/campos; Progresso das Metas paginado (948 vendas reais na Pérola).
+- [x] 1.397 testes/206 arquivos, build OK e prévia real conferida; sem publicação.
+
 # Remoção do Tiny — Fase 2, primeiro lote
 ## Implantação autorizada — manual e catálogo/cross-sell (28/11 17:37 UTC)
 - [x] Provas antes/depois e rollback conferido; 1.376 testes Vitest e 8 Deno runtime passaram, E preservado antes do link.

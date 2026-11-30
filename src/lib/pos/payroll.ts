@@ -2,7 +2,7 @@
 // Funções puras e testáveis: recebem os dados já buscados e devolvem o fechamento.
 import { isVirtualSeller } from "@/lib/pos/virtualSellers";
 
-export type StoreKey = "perola" | "centro" | "other";
+export type StoreKey = "perola" | "centro" | "site" | "other";
 export type SaleTypeKey = "fisica" | "online" | "live";
 
 export interface PayrollSale {
@@ -17,6 +17,11 @@ export interface PayrollSale {
   /** Soma dos produtos (antes de desconto) — usada para saber se o frete está DENTRO do total. */
   subtotal?: number | null;
   discount?: number | null;
+  sales_channel?: string | null;
+  external_source?: string | null;
+  payment_method?: string | null;
+  voucher_amount?: number | null;
+  notes?: string | null;
 }
 
 
@@ -111,7 +116,37 @@ export function storeKeyFromName(name: string): StoreKey {
   const n = (name || "").toLowerCase();
   if (n.includes("perola") || n.includes("pérola")) return "perola";
   if (n.includes("centro")) return "centro";
+  if (n.includes("site/live")) return "site";
   return "other";
+}
+
+function normalizedSaleText(value: unknown): string {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+function isShopifySiteSale(sale: PayrollSale): boolean {
+  return normalizedSaleText(sale.external_source) === "shopify"
+    || normalizedSaleText(sale.sales_channel) === "site";
+}
+
+/** Troca/diferença sem dinheiro novo: paga integralmente com vale-troca. */
+function isVoucherOnlyExchangeDifference(sale: PayrollSale): boolean {
+  const notes = normalizedSaleText(sale.notes);
+  const isExchangeOrDifference = normalizedSaleText(sale.sale_type) === "exchange"
+    || notes.includes("diferenca da troca")
+    || notes.includes("diferenca confirmada manualmente");
+  if (!isExchangeOrDifference) return false;
+
+  const method = normalizedSaleText(sale.payment_method);
+  const paidWithVoucher = method.includes("vale") && method.includes("troca");
+  const net = saleNet(sale);
+  const voucher = Number(sale.voucher_amount || 0);
+  const voucherCoversNet = net > 0 && voucher > 0 && voucher + 0.02 >= net;
+  return paidWithVoucher || voucherCoversNet;
 }
 
 export function saleTypeKey(sale: PayrollSale): SaleTypeKey {
@@ -127,6 +162,7 @@ export const CHANNEL_KEYS = [
   "fisica_centro",
   "online_perola",
   "online_centro",
+  "trocas_link_site",
   "live_perola",
   "live_centro",
   "live_all",
@@ -138,6 +174,7 @@ export const CHANNEL_LABELS: Record<ChannelKey, string> = {
   fisica_centro: "Física Centro",
   online_perola: "Online Pérola",
   online_centro: "Online Centro",
+  trocas_link_site: "Trocas/Link Site",
   live_perola: "Live Pérola (cota)",
   live_centro: "Live Centro (cota)",
   live_all: "Todas as Lives",
@@ -337,6 +374,9 @@ export function computePayroll(input: ComputeInput): PayrollResult {
     const sKey = sale.store_id ? storeKeyById.get(sale.store_id) || "other" : "other";
     const tKey = saleTypeKey(sale);
 
+    // A loja Site/Live não gera comissão nem entra no rateio/híbrida de lives.
+    if (sKey === "site" && tKey === "live") continue;
+
     if (tKey === "live") {
       // Live com vendedora REAL mapeada (evento multi-loja / envio manual):
       // credita direto à vendedora e NÃO entra no rateio, evitando dupla contagem.
@@ -367,6 +407,10 @@ export function computePayroll(input: ComputeInput): PayrollResult {
 
     }
 
+    // Pedido do site não é produção da vendedora, mesmo com seller preenchido.
+    // Diferença paga só com vale-troca não é dinheiro novo, em qualquer loja.
+    if (isShopifySiteSale(sale) || isVoucherOnlyExchangeDifference(sale)) continue;
+
     const seller = sale.seller_id ? sellerById.get(sale.seller_id) : undefined;
     // Vendas de vendedor virtual (Loja/Live Shopping) não entram na atribuição pessoal.
     if (!seller || isVirtualSeller(seller.name)) continue;
@@ -378,6 +422,15 @@ export function computePayroll(input: ComputeInput): PayrollResult {
       continue;
     }
     const row = rows.get(personId)!;
+    if (sKey === "site") {
+      const isExchange = normalizedSaleText(sale.sale_type) === "exchange";
+      const isPaymentLink = normalizedSaleText(sale.sales_channel) === "link_online";
+      if (isExchange || isPaymentLink) {
+        row.channels.trocas_link_site += net;
+        if (!row.stores.includes(sKey)) row.stores.push(sKey);
+      }
+      continue;
+    }
     const chan = (`${tKey}_${sKey}`) as ChannelKey;
     if (CHANNEL_KEYS.includes(chan)) row.channels[chan] += net;
     if (sKey !== "other" && !row.stores.includes(sKey)) row.stores.push(sKey);

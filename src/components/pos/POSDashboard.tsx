@@ -14,7 +14,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { fetchCommissionSales } from "@/lib/pos/commissionSales";
+import { fetchCommissionSales, PAYROLL_SALE_SELECT } from "@/lib/pos/commissionSales";
 import { supabase } from "@/integrations/supabase/client";
 
 import { POSSellerPrivatePanel } from "./POSSellerPrivatePanel";
@@ -49,7 +49,7 @@ async function loadPayrollTotals(start: Date, end: Date, storeId: string) {
     supabase.from("pos_commission_people_sellers").select("person_id, seller_id"),
     supabase.from("pos_commission_live_participants").select("person_id, store_id, period_start, period_end"),
     supabase.from("pos_commission_scale").select("achievement_percent, commission_percent"),
-    fetchCommissionSales({ startIso, endIso, select: "id, store_id, seller_id, sale_type, total, shipping_cost, payment_details, subtotal, discount" })
+    fetchCommissionSales({ startIso, endIso, select: PAYROLL_SALE_SELECT })
       .then((data) => ({ data }), () => ({ data: [] as any[] })),
     supabase.from("pos_commission_live_event_optouts").select("person_id, event_id"),
   ]);

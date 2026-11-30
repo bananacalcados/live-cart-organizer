@@ -26,7 +26,9 @@ export function isLiveSaleCountable(sale: { event_id?: string | null; expedition
   return sale.expedition_finished_at >= startIso && sale.expedition_finished_at <= endIso;
 }
 
-async function paginate(build: () => any): Promise<any[]> {
+export const PAYROLL_SALE_SELECT = "id, store_id, seller_id, sale_type, total, shipping_cost, payment_details, subtotal, discount, sales_channel, external_source, payment_method, voucher_amount, notes";
+
+export async function fetchAllPages(build: () => any): Promise<any[]> {
   const PAGE = 1000;
   const all: any[] = [];
   for (let from = 0; from < 50000; from += PAGE) {
@@ -52,9 +54,9 @@ export async function fetchCommissionSales(opts: CommissionSalesOptions): Promis
     return q;
   };
   const [nonLive, live] = await Promise.all([
-    paginate(() => base().is("event_id", null)
+    fetchAllPages(() => base().is("event_id", null)
       .or(`and(paid_at.gte.${startIso},paid_at.lte.${endIso}),and(paid_at.is.null,created_at.gte.${startIso},created_at.lte.${endIso})`)),
-    paginate(() => base().not("event_id", "is", null)
+    fetchAllPages(() => base().not("event_id", "is", null)
       .eq("expedition_stage", "concluido")
       .gte("expedition_finished_at", startIso)
       .lte("expedition_finished_at", endIso)),

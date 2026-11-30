@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { format, startOfDay, endOfDay, startOfMonth, endOfMonth } from "date-fns";
 import { Loader2, ChevronDown, ChevronRight } from "lucide-react";
-import { fetchCommissionSales } from "@/lib/pos/commissionSales";
+import { fetchCommissionSales, PAYROLL_SALE_SELECT } from "@/lib/pos/commissionSales";
 import { supabase } from "@/integrations/supabase/client";
 import { ScaledGoalTiers } from "./ScaledGoalTiers";
 import { PayrollLiveEventsDialog, type LiveEventInfo } from "./PayrollLiveEventsDialog";
@@ -92,7 +92,7 @@ export function POSStoreScaledGoals({ storeId, periodStart, periodEnd, periodLab
         supabase.from("pos_goals").select("seller_id, goal_value, period, period_start, period_end")
           .eq("is_active", true).eq("goal_type", "seller_revenue").not("seller_id", "is", null),
         // Live só conta com Expedição concluída (pela data de conclusão); valor sem frete via saleNet.
-        fetchCommissionSales({ startIso, endIso, select: "id, store_id, seller_id, sale_type, total, shipping_cost, payment_details, subtotal, discount" })
+        fetchCommissionSales({ startIso, endIso, select: PAYROLL_SALE_SELECT })
           .then((data) => ({ data, error: null }), (error) => ({ data: [] as any[], error })),
         supabase.from("pos_commission_live_event_optouts").select("person_id, event_id"),
       ]);

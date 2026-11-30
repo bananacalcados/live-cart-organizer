@@ -241,3 +241,71 @@ describe("computePayroll — salário fixo e gratificação de cargo", () => {
     expect(v.totalPayout).toBe(100);
   });
 });
+
+describe("computePayroll — regras Site/Live e vale-troca", () => {
+  const stores = [
+    { id: "st-site", name: "Site/Live" },
+    { id: "st-perola", name: "Loja Perola" },
+  ];
+  const sellers = [
+    { id: "sl-vitoria", name: "Vitoria", store_id: "st-perola" },
+    { id: "sl-live", name: "Live Shopping", store_id: "st-perola" },
+  ];
+  const people = [
+    { id: "p-vitoria", name: "Vitoria A", is_active: true, receives_all_lives: false, manual_goal_value: null },
+    { id: "p-jessica", name: "Jessica", is_active: true, receives_all_lives: true, manual_goal_value: null },
+  ];
+  const peopleSellers = [{ person_id: "p-vitoria", seller_id: "sl-vitoria" }];
+  const run = (sales: any[]) => computePayroll({
+    sales, sellers, stores, people, peopleSellers, liveParticipants: [], scale, goals: [],
+  });
+  const vitoria = (result: ReturnType<typeof run>) => result.people.find((p) => p.personId === "p-vitoria")!;
+
+  it("1) live da Site/Live não conta para vendedora, híbrida ou rateio", () => {
+    const result = run([
+      { id: "LS1", store_id: "st-site", seller_id: "sl-live", sale_type: "live", total: 1000, shipping_cost: 0, payment_details: null, event_id: "ev-site" },
+      { id: "LS2", store_id: "st-site", seller_id: "sl-vitoria", sale_type: "live", total: 200, shipping_cost: 0, payment_details: null, event_id: "ev-site" },
+    ]);
+    expect(vitoria(result).total).toBe(0);
+    expect(result.people.find((p) => p.personId === "p-jessica")!.total).toBe(0);
+    expect(result.liveTotalNet).toBe(0);
+    expect(result.liveByStore).toEqual([]);
+  });
+
+  it("2) pedido Shopify ou do canal site não conta mesmo com vendedora real", () => {
+    const result = run([
+      { id: "SH1", store_id: "st-site", seller_id: "sl-vitoria", sale_type: "online", sales_channel: "link_online", external_source: "shopify", total: 300, shipping_cost: 0, payment_details: null },
+      { id: "SH2", store_id: "st-perola", seller_id: "sl-vitoria", sale_type: "online", sales_channel: "site", external_source: null, total: 400, shipping_cost: 0, payment_details: null },
+    ]);
+    expect(vitoria(result).total).toBe(0);
+  });
+
+  it("3) troca e diferença da troca na Site/Live entram pelo valor líquido", () => {
+    const result = run([
+      { id: "TR1", store_id: "st-site", seller_id: "sl-vitoria", sale_type: "exchange", sales_channel: "link_online", external_source: "troca", total: 36, subtotal: 359.99, discount: 323.99, shipping_cost: 0, payment_details: null },
+      { id: "TR2", store_id: "st-site", seller_id: "sl-vitoria", sale_type: "online", sales_channel: "link_online", total: 100, shipping_cost: 0, payment_details: null, notes: "🔁 Diferença da troca TD-2026-000001" },
+    ]);
+    expect(vitoria(result).channels.trocas_link_site).toBe(136);
+    expect(vitoria(result).total).toBe(136);
+  });
+
+  it("4) link de pagamento da Site/Live conta só para vendedora real", () => {
+    const result = run([
+      { id: "LK1", store_id: "st-site", seller_id: "sl-vitoria", sale_type: "online", sales_channel: "link_online", total: 209.99, shipping_cost: 0, payment_details: null },
+      { id: "LK2", store_id: "st-site", seller_id: "sl-live", sale_type: "online", sales_channel: "link_online", total: 999, shipping_cost: 0, payment_details: null },
+    ]);
+    expect(vitoria(result).channels.trocas_link_site).toBe(209.99);
+    expect(vitoria(result).total).toBe(209.99);
+  });
+
+  it("5) diferença paga só com vale-troca não conta em nenhuma loja", () => {
+    const result = run([
+      { id: "VC1", store_id: "st-site", seller_id: "sl-vitoria", sale_type: "online", sales_channel: "link_online", total: 359.99, shipping_cost: 0, payment_details: null, payment_method: "Vale-troca", notes: "🔁 Diferença da troca TD-2026-000291\n✅ Diferença confirmada manualmente (Vale-troca)" },
+      { id: "VC2", store_id: "st-perola", seller_id: "sl-vitoria", sale_type: "exchange", sales_channel: "link_online", total: 100, voucher_amount: 100, shipping_cost: 0, payment_details: null, payment_method: "troca_com_diferenca", notes: "🔁 Troca TD-2026-000002 · Diferença: R$ 100.00" },
+      { id: "VC3", store_id: "st-site", seller_id: "sl-vitoria", sale_type: "online", sales_channel: "link_online", total: 100, shipping_cost: 0, payment_details: null, payment_method: "PIX", notes: "🔁 Diferença da troca TD-2026-000003" },
+    ]);
+    expect(vitoria(result).channels.trocas_link_site).toBe(100);
+    expect(vitoria(result).channels.fisica_perola).toBe(0);
+    expect(vitoria(result).total).toBe(100);
+  });
+});
