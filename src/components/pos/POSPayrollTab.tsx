@@ -166,6 +166,19 @@ export function POSPayrollTab({ periodRange }: Props) {
     },
   ), [result.people]);
 
+  const liveSummaryCards = useMemo(() => {
+    const summaries = [...result.liveByStore];
+    for (const store of stores) {
+      const storeKey = storeKeyFromName(store.name);
+      if ((storeKey === "perola" || storeKey === "centro" || storeKey === "site")
+        && !summaries.some((s) => s.storeId === store.id)) {
+        summaries.push({ storeId: store.id, storeKey, net: 0, participants: 0, quota: 0 });
+      }
+    }
+    const order: Record<StoreKey, number> = { perola: 0, centro: 1, site: 2, other: 3 };
+    return summaries.sort((a, b) => order[a.storeKey] - order[b.storeKey]);
+  }, [result.liveByStore, stores]);
+
 
   const dialogPerson = useMemo(
     () => result.people.find((p) => p.personId === liveDialogPerson) || null,
@@ -425,15 +438,15 @@ export function POSPayrollTab({ periodRange }: Props) {
       ) : (
         <>
           {/* Live pool summary */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {result.liveByStore.map((l) => (
-              <div key={l.storeKey} className="bg-zinc-800/70 border border-zinc-700 rounded-lg p-3">
-                <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-zinc-400 font-semibold">
-                  <Radio className="h-3.5 w-3.5 text-fuchsia-400" /> Live {l.storeKey === "perola" ? "Pérola" : "Centro"}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+            {liveSummaryCards.map((l) => (
+              <div key={l.storeId} className="bg-card border border-border rounded-lg p-3">
+                <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-muted-foreground font-semibold">
+                  <Radio className="h-3.5 w-3.5 text-primary" /> Live {l.storeKey === "perola" ? "Pérola" : l.storeKey === "centro" ? "Centro" : l.storeKey === "site" ? "Site" : stores.find((s) => s.id === l.storeId)?.name || "Outras lojas"}
                 </div>
-                <p className="text-lg font-bold text-zinc-100">{BRL(l.net)}</p>
-                <p className="text-[11px] text-zinc-400">
-                  {l.participants > 0 ? `${l.participants} vendedora(s) · cota ${BRL(l.quota)}` : "Sem participantes selecionadas"}
+                <p className="text-lg font-bold text-card-foreground">{BRL(l.net)}</p>
+                <p className="text-[11px] text-muted-foreground">
+                  {l.storeKey === "site" ? "Só híbridas · fora do rateio das vendedoras de loja" : l.participants > 0 ? `${l.participants} vendedora(s) · cota ${BRL(l.quota)}` : "Sem participantes selecionadas"}
                 </p>
               </div>
             ))}

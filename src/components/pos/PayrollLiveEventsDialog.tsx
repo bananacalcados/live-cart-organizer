@@ -97,7 +97,7 @@ export function PayrollLiveEventsDialog({
                 {events.map((e) => {
                   const info = e.eventId ? eventInfo[e.eventId] : undefined;
                   return (
-                    <tr key={`${e.eventId ?? "sem-evento"}-${e.storeKey}`} className="border-t border-border">
+                    <tr key={`${e.eventId ?? "sem-evento"}-${e.storeId}`} className="border-t border-border">
                       <td className="py-2 pr-2">
                         <Checkbox
                           checked={e.included}
@@ -114,7 +114,7 @@ export function PayrollLiveEventsDialog({
                           </span>
                         )}
                       </td>
-                      <td className="py-2 px-2 capitalize">{e.storeKey === "perola" ? "Pérola" : e.storeKey === "centro" ? "Centro" : "—"}</td>
+                      <td className="py-2 px-2 capitalize">{e.storeKey === "perola" ? "Pérola" : e.storeKey === "centro" ? "Centro" : e.storeKey === "site" ? "Site/Live" : "Outras lojas"}</td>
                       <td className="py-2 px-2 text-right">{BRL(e.net)}</td>
                       <td className="py-2 px-2 text-right">{e.participants}</td>
                       <td className={`py-2 pl-2 text-right font-semibold ${e.included ? "text-emerald-600" : "text-muted-foreground line-through"}`}>

@@ -362,6 +362,8 @@ export function computePayroll(input: ComputeInput): PayrollResult {
 
   // Pool de live agrupado por loja + evento
   const livePool = new Map<string, { storeKey: StoreKey; eventId: string | null; net: number; storeId: string }>();
+  // Todas as lives para híbridas/resumo; separado do pool de cotas das lojas.
+  const allLivePool: typeof livePool = new Map();
   const optOutSet = new Set<string>();
   for (const o of eventOptOuts || []) optOutSet.add(`${o.person_id}::${o.event_id}`);
   const unmappedMap = new Map<string, { id: string; name: string; net: number }>();
@@ -374,17 +376,24 @@ export function computePayroll(input: ComputeInput): PayrollResult {
     const sKey = sale.store_id ? storeKeyById.get(sale.store_id) || "other" : "other";
     const tKey = saleTypeKey(sale);
 
-    // A loja Site/Live não gera comissão nem entra no rateio/híbrida de lives.
-    if (sKey === "site" && tKey === "live") continue;
-
     if (tKey === "live") {
+      const eventId = sale.event_id || null;
+      const allKey = `${sale.store_id || "sem-loja"}::${eventId || "sem-evento"}`;
+      const allInfo = allLivePool.get(allKey) || { storeKey: sKey, eventId, net: 0, storeId: sale.store_id || "" };
+      allInfo.net += net;
+      allLivePool.set(allKey, allInfo);
+      // Site/Live só entra nas híbridas, nunca em crédito direto/cota de loja.
+      if (sKey === "site") continue;
       // Live com vendedora REAL mapeada (evento multi-loja / envio manual):
       // credita direto à vendedora e NÃO entra no rateio, evitando dupla contagem.
       const liveSeller = sale.seller_id ? sellerById.get(sale.seller_id) : undefined;
       if (liveSeller && !isVirtualSeller(liveSeller.name)) {
         const personId = personBySeller.get(liveSeller.id);
         if (personId && rows.has(personId)) {
-          const row = rows.get(personId)!;
+          const row = rows.get(personId);
+          if (!row) continue;
+          // A híbrida receberá esta mesma venda no total completo, com opt-out.
+          if (people.some((p) => p.id === personId && p.receives_all_lives)) continue;
           const chan = (`live_${sKey}`) as ChannelKey;
           if (CHANNEL_KEYS.includes(chan)) row.channels[chan] += net;
           if (sKey !== "other" && !row.stores.includes(sKey)) row.stores.push(sKey);
@@ -421,7 +430,8 @@ export function computePayroll(input: ComputeInput): PayrollResult {
       unmappedMap.set(seller.id, cur);
       continue;
     }
-    const row = rows.get(personId)!;
+    const row = rows.get(personId);
+    if (!row) continue;
     if (sKey === "site") {
       const isExchange = normalizedSaleText(sale.sale_type) === "exchange";
       const isPaymentLink = normalizedSaleText(sale.sales_channel) === "link_online";
@@ -436,7 +446,7 @@ export function computePayroll(input: ComputeInput): PayrollResult {
     if (sKey !== "other" && !row.stores.includes(sKey)) row.stores.push(sKey);
   }
 
-  const liveTotalNet = Array.from(livePool.values()).reduce((a, b) => a + b.net, 0);
+  const liveTotalNet = Array.from(allLivePool.values()).reduce((a, b) => a + b.net, 0);
 
   // 2) Participantes da divisão por loja
   const participantsByStore = new Map<StoreKey, string[]>();
@@ -501,13 +511,26 @@ export function computePayroll(input: ComputeInput): PayrollResult {
     });
   }
 
+  // Cartões mostram todas as lives; cotas seguem calculadas só pelo pool de loja.
+  const allNetByStore = new Map<string, { storeKey: StoreKey; net: number }>();
+  for (const info of allLivePool.values()) {
+    const acc = allNetByStore.get(info.storeId) || { storeKey: info.storeKey, net: 0 };
+    acc.net += info.net;
+    allNetByStore.set(info.storeId, acc);
+  }
+  const liveSummaries = Array.from(allNetByStore, ([storeId, info]) => {
+    const quotaSummary = liveByStore.find((s) => s.storeId === storeId);
+    return { storeId, storeKey: info.storeKey, net: info.net,
+      participants: quotaSummary?.participants || 0, quota: quotaSummary?.quota || 0 };
+  });
+
 
   // 3) Híbridas: total de todas as lives, POR EVENTO, respeitando opt-outs
   for (const p of people) {
     if (!p.is_active || !p.receives_all_lives) continue;
     const row = rows.get(p.id);
     if (!row) continue;
-    for (const info of livePool.values()) {
+    for (const info of allLivePool.values()) {
       const included = !info.eventId || !optOutSet.has(`${p.id}::${info.eventId}`);
       const credited = included ? info.net : 0;
       row.channels.live_all += credited;
@@ -576,7 +599,7 @@ export function computePayroll(input: ComputeInput): PayrollResult {
 
   return {
     people: Array.from(rows.values()).sort((a, b) => b.total - a.total),
-    liveByStore,
+    liveByStore: liveSummaries,
     liveTotalNet,
     unmappedSellers: Array.from(unmappedMap.values()).sort((a, b) => b.net - a.net),
   };

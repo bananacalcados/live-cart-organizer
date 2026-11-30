@@ -106,7 +106,7 @@ describe("computePayroll — divisão de live", () => {
 
     // Pool só contém a live genérica (1000), rateada entre 2 → 500 cada
     const live = res.liveByStore.find((l) => l.storeKey === "perola")!;
-    expect(live.net).toBe(1000);
+    expect(live.net).toBe(1300); // cartão: todas as lives; cota: só o pool genérico
     expect(live.quota).toBe(500);
 
     // Viviane: 300 direto + 500 de cota = 800 (a venda dela conta UMA vez, direto)
@@ -261,15 +261,15 @@ describe("computePayroll — regras Site/Live e vale-troca", () => {
   });
   const vitoria = (result: ReturnType<typeof run>) => result.people.find((p) => p.personId === "p-vitoria")!;
 
-  it("1) live da Site/Live não conta para vendedora, híbrida ou rateio", () => {
+  it("1) live da Site/Live conta só para híbrida, nunca para vendedora ou rateio", () => {
     const result = run([
       { id: "LS1", store_id: "st-site", seller_id: "sl-live", sale_type: "live", total: 1000, shipping_cost: 0, payment_details: null, event_id: "ev-site" },
       { id: "LS2", store_id: "st-site", seller_id: "sl-vitoria", sale_type: "live", total: 200, shipping_cost: 0, payment_details: null, event_id: "ev-site" },
     ]);
     expect(vitoria(result).total).toBe(0);
-    expect(result.people.find((p) => p.personId === "p-jessica")!.total).toBe(0);
-    expect(result.liveTotalNet).toBe(0);
-    expect(result.liveByStore).toEqual([]);
+    expect(result.people.find((p) => p.personId === "p-jessica")?.total).toBe(1200);
+    expect(result.liveTotalNet).toBe(1200);
+    expect(result.liveByStore).toEqual([{ storeKey: "site", storeId: "st-site", net: 1200, participants: 0, quota: 0 }]);
   });
 
   it("2) pedido Shopify ou do canal site não conta mesmo com vendedora real", () => {
@@ -307,5 +307,67 @@ describe("computePayroll — regras Site/Live e vale-troca", () => {
     expect(vitoria(result).channels.trocas_link_site).toBe(100);
     expect(vitoria(result).channels.fisica_perola).toBe(0);
     expect(vitoria(result).total).toBe(100);
+  });
+});
+
+describe("computePayroll — todas as lives das híbridas e resumo", () => {
+  const stores = [
+    { id: "perola", name: "Pérola" }, { id: "centro", name: "Centro" }, { id: "site", name: "Site/Live" },
+  ];
+  const people = [
+    { id: "hybrid", name: "Jessica", is_active: true, receives_all_lives: true, manual_goal_value: null },
+    { id: "store", name: "Emilly", is_active: true, receives_all_lives: false, manual_goal_value: 1000 },
+  ];
+  const sales = stores.map((store, index) => ({
+    id: store.id, store_id: store.id, seller_id: null, sale_type: "live", total: (index + 1) * 1000,
+    shipping_cost: 100, payment_details: null, event_id: store.id,
+  }));
+  const input = { stores, people, sales, sellers: [], peopleSellers: [], scale, goals: [],
+    liveParticipants: stores.map((s) => ({ person_id: "store", store_id: s.id })),
+  };
+
+  it("híbrida recebe Site/Live + Pérola + Centro sem frete", () => {
+    expect(computePayroll(input).people.find((p) => p.personId === "hybrid")?.channels.live_all).toBe(5700);
+  });
+
+  it("vendedora de loja não recebe cota Site/Live mesmo cadastrada como participante", () => {
+    const result = computePayroll(input);
+    const row = result.people.find((p) => p.personId === "store");
+    expect(row?.total).toBe(2800);
+    expect(row?.liveEvents.map((e) => e.storeKey)).toEqual(["perola", "centro"]);
+    expect(result.liveByStore.find((s) => s.storeKey === "site")?.quota).toBe(0);
+  });
+
+  it("resumo e cartões somam todas as lojas, sem aplicar opt-out ao faturamento da loja", () => {
+    const result = computePayroll(input);
+    expect(result.liveByStore.map((s) => s.net)).toEqual([900, 1900, 2900]);
+    expect(result.liveTotalNet).toBe(5700);
+    expect(result.liveByStore.reduce((sum, s) => sum + s.net, 0)).toBe(5700);
+  });
+
+  it("opt-out da híbrida exclui somente aquele evento, inclusive Site/Live", () => {
+    const result = computePayroll({ ...input, eventOptOuts: [{ person_id: "hybrid", event_id: "site" }] });
+    expect(result.people.find((p) => p.personId === "hybrid")?.channels.live_all).toBe(2800);
+    expect(result.liveTotalNet).toBe(5700);
+  });
+
+  it("sem meta não inventa percentual fixo de comissão para híbrida", () => {
+    const row = computePayroll(input).people.find((p) => p.personId === "hybrid");
+    expect(row?.total).toBe(5700);
+    expect(row?.commissionPct).toBe(0);
+    expect(row?.commissionValue).toBe(0);
+  });
+
+  it("live atribuída diretamente à híbrida entra uma única vez em Todas as Lives", () => {
+    const result = computePayroll({ ...input,
+      sales: [{ ...sales[0], seller_id: "hybrid-seller" }],
+      sellers: [{ id: "hybrid-seller", name: "Jessica", store_id: "perola" }],
+      peopleSellers: [{ person_id: "hybrid", seller_id: "hybrid-seller" }],
+    });
+    const row = result.people.find((p) => p.personId === "hybrid");
+    expect(row?.channels.live_all).toBe(900);
+    expect(row?.channels.live_perola).toBe(0);
+    expect(row?.total).toBe(900);
+    expect(result.liveTotalNet).toBe(900);
   });
 });
