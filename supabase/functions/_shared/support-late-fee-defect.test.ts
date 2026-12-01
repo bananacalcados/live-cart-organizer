@@ -56,3 +56,15 @@ Deno.test("defeito aprovado: manda o link normal", async () => {
     deps({ checkEligibility: el("eligible", "defeito_aprovado"), defectPhoto: async () => "https://x/foto.jpg" }), () => {});
   assertEquals(out.link?.tipo, "troca");
 });
+
+Deno.test("dia 5: link normal", async () => {
+  const out = await runAgent(cfg, "x", "", "Ana", triage(), [msg("cliente", "quero trocar, ficou pequeno", "1")], deps(), () => {});
+  assertEquals(out.link?.tipo, "troca");
+});
+Deno.test("dia 30 'não serviu': não é defeito, explica que encerrou e passa para a equipe", async () => {
+  let reason: string | null | undefined = "x";
+  const out = await runAgent(cfg, "x", "", "Ana", triage(), [msg("cliente", "não serviu, quero trocar", "1")],
+    deps({ checkEligibility: async (_r, _t, _d, why) => { reason = why; return { elegivel: "needs_human", motivo: "fora_do_prazo_14d", prazo_ate: null }; } }), () => {});
+  assertEquals(reason, undefined); assertEquals(out.defect, undefined);
+  assertEquals(out.handoff?.motivo, "fora_do_prazo_14d"); assert(out.text.includes("encerrou")); assertEquals(out.link, null);
+});

@@ -10,6 +10,13 @@ describe('Prazos da troca, frete fora do prazo e defeito aprovado', () => {
     if (!line) throw new Error('simulação SQL sem resultado');
     r = JSON.parse(line.trim().slice('RESULT_JSON:'.length));
   }, 120_000);
+  it('faixas: dia 5 normal, dia 10 frete pago, dia 15 encerrado, dia 30 sem defeito encerrado, dia 30 defeito pendente', () => {
+    expect(r.dia5_faixa).toBe('normal');
+    expect(r.dia10_faixa).toBe('fora_prazo_frete_cliente');
+    expect(r.dia15_faixa).toBe('encerrado');
+    expect(r.dia30_nao_serviu).toBe('encerrado');
+    expect(r.dia30_defeito_faixa).toBe('defeito_pendente_aprovacao');
+  });
   it('dia 6: troca normal', () => expect(r.dia6_troca).toBe('eligible|dentro_do_prazo'));
   it('dia 8 e 14: troca só com frete pago pela cliente', () => {
     expect(r.dia8_troca).toBe('paid_shipping|troca_frete_cliente');

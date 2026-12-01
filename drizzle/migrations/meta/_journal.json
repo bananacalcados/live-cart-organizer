@@ -2416,6 +2416,13 @@
       "when": 1796155056088,
       "tag": "0344_exchange_deadlines_defect_approval_late_fee",
       "breakpoints": true
+    },
+    {
+      "idx": 345,
+      "version": "7",
+      "when": 1796155828599,
+      "tag": "0345_exchange_eligibility_faixa",
+      "breakpoints": true
     }
   ]
 }

@@ -32854,6 +32854,15 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      _check_exchange_eligibility_core: {
+        Args: {
+          p_customer_reported_date?: string
+          p_order_ref: string
+          p_reason?: string
+          p_request_type: string
+        }
+        Returns: Json
+      }
       _dispatch_can_read: { Args: Record<PropertyKey, never>; Returns: boolean }
       _erp_fold: { Args: { p: string }; Returns: string }
       _exchange_desk_staff: { Args: { p_uid: string }; Returns: boolean }

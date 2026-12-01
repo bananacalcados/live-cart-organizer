@@ -38,7 +38,7 @@ export function DefectReportPanel() {
     const { error } = await supabase.rpc("product_defect_review", { p_id: r.id, p_approve: approve });
     setBusy(null);
     if (error) { toast.error(error.message); return; }
-    toast.success(approve ? "Defeito confirmado: a Central libera até 90 dias da entrega. Avise a cliente para pedir o link." : "Caso recusado: continua o prazo normal.");
+    toast.success(approve ? "Defeito aprovado: a Central libera até 90 dias da entrega. Avise a cliente para pedir o link." : "Caso recusado: continua o prazo normal.");
     setReload((n) => n + 1);
   };
 
@@ -75,7 +75,7 @@ export function DefectReportPanel() {
       </div>
       <Card className={pending.length ? "border-amber-400" : undefined}>
         <CardHeader><CardTitle className="text-base">Defeitos aguardando aprovação ({pending.length})</CardTitle>
-          <p className="text-xs text-muted-foreground">Do 8º ao 90º dia da entrega, a troca/devolução por defeito só abre depois de "Defeito confirmado". Confira a foto antes.</p>
+          <p className="text-xs text-muted-foreground">Do 8º ao 90º dia da entrega, a troca/devolução por defeito só abre depois de "Aprovar defeito". Confira a foto antes.</p>
         </CardHeader>
         <CardContent>
           {!pending.length ? <p className="text-sm text-muted-foreground">Nenhum caso esperando.</p> : (
@@ -90,7 +90,7 @@ export function DefectReportPanel() {
                     <TableCell className="max-w-xs text-xs">{r.description ?? "—"}</TableCell>
                     <TableCell><Button size="sm" variant="outline" onClick={() => openPhoto(r)}>Ver foto</Button></TableCell>
                     <TableCell className="space-x-2 whitespace-nowrap">
-                      <Button size="sm" disabled={busy === r.id} onClick={() => review(r, true)}>Defeito confirmado</Button>
+                      <Button size="sm" disabled={busy === r.id} onClick={() => review(r, true)}>Aprovar defeito</Button>
                       <Button size="sm" variant="ghost" disabled={busy === r.id} onClick={() => review(r, false)}>Recusar</Button>
                     </TableCell>
                   </TableRow>

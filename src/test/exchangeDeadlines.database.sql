@@ -33,6 +33,11 @@ CREATE FUNCTION t_el(s uuid, tipo text, motivo text DEFAULT NULL) RETURNS text L
   SELECT (e->>'eligible')||'|'||(e->>'reason') FROM (SELECT check_exchange_eligibility(s::text, tipo, NULL, motivo) e) x $$;
 CREATE TEMP TABLE results(caso text, resultado text);
 DO $$ DECLARE s uuid; l jsonb; l2 jsonb; d uuid; BEGIN
+  s := t_sale(5); INSERT INTO results VALUES ('dia5_faixa', check_exchange_eligibility(s::text,'troca')->>'faixa');
+  s := t_sale(10); INSERT INTO results VALUES ('dia10_faixa', check_exchange_eligibility(s::text,'troca')->>'faixa');
+  s := t_sale(15); INSERT INTO results VALUES ('dia15_faixa', check_exchange_eligibility(s::text,'troca')->>'faixa');
+  s := t_sale(30); INSERT INTO results VALUES ('dia30_nao_serviu', check_exchange_eligibility(s::text,'troca')->>'faixa');
+  s := t_sale(30); INSERT INTO results VALUES ('dia30_defeito_faixa', check_exchange_eligibility(s::text,'troca',NULL,'defeito')->>'faixa');
   INSERT INTO results VALUES ('dia6_troca', t_el(t_sale(6),'troca'));
   INSERT INTO results VALUES ('dia8_troca', t_el(t_sale(8),'troca'));
   INSERT INTO results VALUES ('dia14_troca', t_el(t_sale(14),'troca'));

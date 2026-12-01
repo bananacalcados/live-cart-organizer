@@ -500,6 +500,10 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
         out.text = lateFeeOfferText(nome, e.taxa ?? null);
         return out;
       }
+      if (e.motivo === "fora_do_prazo_14d" || e.motivo === "fora_do_prazo") {
+        const h = handoff(e.motivo, triage.justificativa);
+        return { ...h, text: closedDeadlineText(nome) };
+      }
       return handoff(e.motivo, triage.justificativa);
     }
     out.link = { ref: selected.ref, tipo: wanted };
@@ -677,4 +681,7 @@ export function lateFeeAccepted(conv: ConvMessage[]): boolean {
   const t = after.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   if (!t.trim() || /\b(nao|nem|depois|vou pensar)\b/.test(t)) return false;
   return /\b(sim|quero|pode|aceito|ok|beleza|bora|vamos|manda|claro|fechado|isso|pode ser)\b/.test(t);
+}
+export function closedDeadlineText(nome: string | null): string {
+  return `${nome ? `${nome}, ` : ""}o prazo para troca/devolução desse pedido já encerrou 😕 Vou passar seu caso para a nossa equipe, que te responde por aqui.`;
 }
