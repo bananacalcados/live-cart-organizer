@@ -59,9 +59,11 @@ Deno.test("passo 5: insistência depois da oferta manda devolução sem nova ten
   }
 });
 
-Deno.test("passo 6: defeito continua com humano; fora do prazo não gera link", async () => {
-  const sensitive = await runAgent(cfg, "x", "", "Ana", triage(), [msg("cliente", "quero devolver porque descolou", "1")], deps(), () => {});
-  assertEquals(sensitive.handoff?.motivo, "defeito_ou_situacao_sensivel"); assertEquals(sensitive.link, null);
+Deno.test("passo 6: defeito gera link com prazo de defeito; fora do prazo não gera link", async () => {
+  const reasons: unknown[] = [];
+  const defect = await runAgent(cfg, "x", "", "Ana", triage(), [msg("cliente", "quero devolver porque descolou", "1")], deps({ checkEligibility: async (_r: string, _t: string, _d: unknown, reason: unknown) => { reasons.push(reason); return { elegivel: "eligible", motivo: "dentro_do_prazo", prazo_ate: null }; } }), () => {});
+  assertEquals(defect.handoff, null); assertEquals(defect.link?.tipo, "devolucao"); assert(reasons.includes("defeito"));
+  assert(defect.text.includes("foto do defeito"));
   const late = await runAgent(cfg, "x", "", "Ana", triage(), [msg("cliente", "não é original", "1")], deps({ checkEligibility: async () => ({ elegivel: "needs_human", motivo: "fora_do_prazo", prazo_ate: null }) }), () => {});
   assertEquals(late.handoff?.motivo, "fora_do_prazo"); assertEquals(late.link, null);
   const lateBeforeReason = await runAgent(cfg, "x", "", "Ana", triage(), [msg("cliente", "quero devolver", "1")], deps({ checkEligibility: async () => ({ elegivel: "needs_human", motivo: "fora_do_prazo", prazo_ate: null }) }), () => {});

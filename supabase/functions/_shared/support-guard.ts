@@ -125,3 +125,12 @@ export async function runSupportGuardTick(supabase: any, now = Date.now()) {
   }
   return { ok: true };
 }
+
+/** Correios recusando o código da reversa: no máximo 1 alerta a cada 2h, com quantos casos nas últimas 24h. */
+export async function notifyCorreiosRefusal(supabase: any): Promise<boolean> {
+  const { data: n } = await supabase.rpc('support_correios_alert_claim');
+  if (n === null || n === undefined) return false;
+  const { data: s } = await supabase.rpc('support_guard_status');
+  if (!s) return false;
+  return sendAlert(supabase, s, `📦 Correios recusando código da reversa: ${n} cliente(s) relataram nas últimas 24h (serviço suspenso / código não aceito). Conversas estão em Em suporte com motivo correios_recusou_codigo.`);
+}

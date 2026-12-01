@@ -2395,6 +2395,20 @@
       "when": 1795992679861,
       "tag": "0341_pos_mobile_push_targets_identity_dispatch",
       "breakpoints": true
+    },
+    {
+      "idx": 342,
+      "version": "7",
+      "when": 1796153225516,
+      "tag": "0342_support_defects_correios_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 343,
+      "version": "7",
+      "when": 1796153337615,
+      "tag": "0343_support_script_defect_rls",
+      "breakpoints": true
     }
   ]
 }

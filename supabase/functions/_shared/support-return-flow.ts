@@ -1,5 +1,6 @@
 import type { ConvMessage } from "./support-ai.ts";
 import { linkText } from "./support-policy.ts";
+import { isSensitiveText, mentionsDefect } from "./support-sensitivity.ts";
 
 export const RETURN_FLOW_STATES = ["motivo_perguntado", "troca_oferecida", "troca_aceita", "devolucao_confirmada"] as const;
 export type ReturnFlowState = typeof RETURN_FLOW_STATES[number];
@@ -47,7 +48,7 @@ export function isReceiptDateAnswer(text: string): boolean {
 }
 
 export function returnTextNeedsHuman(text: string): boolean {
-  return /\b(defeito|avaria|danificad\w*|quebrad\w*|descol\w*|rasgad\w*|procon|reclame aqui)/i.test(normal(text));
+  return isSensitiveText(text);
 }
 
 export function acceptsExchange(text: string): boolean {
@@ -90,7 +91,12 @@ export function resolveReturnFlow(input: {
     return { kind: "link", linkType: type, state: type === "troca" ? "troca_aceita" : "devolucao_confirmada", reason: flow.reason ?? null,
       text: linkText(type, nome, flow.reason === "originalidade", false) };
   }
-  if (returnTextNeedsHuman(text)) return { kind: "handoff", motive: "defeito_ou_situacao_sensivel" };
+  if (returnTextNeedsHuman(text)) return { kind: "handoff", motive: "situacao_sensivel" };
+  // Defeito: segue direto para o link (prazo de defeito é conferido na elegibilidade); devolução só se ela pediu devolução.
+  if (mentionsDefect(text)) {
+    const type = category === "devolucao" || insistsOnReturn(text) ? "devolucao" : "troca";
+    return { kind: "link", linkType: type, state: type === "troca" ? "troca_aceita" : "devolucao_confirmada", reason: "defeito", text: linkText(type, nome, false, false) };
+  }
   if (input.originality || hasOriginalityClaim(text)) return { kind: "link", linkType: "devolucao", state: "devolucao_confirmada", reason: "originalidade", text: linkText("devolucao", nome, true, false) };
 
   if (flow && isReceiptDateAnswer(text)) {

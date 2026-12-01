@@ -102,10 +102,10 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
 
   const deps: SupportContext["deps"] = {
     orders,
-    checkEligibility: async (ref, tipo, reportedDate) => {
+    checkEligibility: async (ref, tipo, reportedDate, reason) => {
       const id = saleIds.get(ref);
       if (!id) return { elegivel: "needs_human", motivo: "pedido_inexistente", prazo_ate: null };
-      const { data, error } = await sb.rpc("check_exchange_eligibility", { p_order_ref: id, p_request_type: tipo, p_customer_reported_date: reportedDate ?? null });
+      const { data, error } = await sb.rpc("check_exchange_eligibility", { p_order_ref: id, p_request_type: tipo, p_customer_reported_date: reportedDate ?? null, p_reason: reason ?? null });
       if (error) return { elegivel: "needs_human", motivo: "erro_consulta", prazo_ate: null };
       return { elegivel: data?.eligible ?? "needs_human", motivo: data?.reason ?? "", prazo_ate: data?.deadline_at ? String(data.deadline_at).slice(0, 10) : null };
     },

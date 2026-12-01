@@ -11,6 +11,7 @@ import { RefreshCw, ArrowLeftRight, AlertTriangle, TrendingUp, Package } from "l
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { toast } from "sonner";
+import { DefectReportPanel } from "./DefectReportPanel";
 
 type ExchangeRequest = {
   id: string;
@@ -241,6 +242,7 @@ export default function ExchangeDashboard() {
         <TabsList>
           <TabsTrigger value="analytics">📊 Análises</TabsTrigger>
           <TabsTrigger value="list">📋 Solicitações</TabsTrigger>
+          <TabsTrigger value="defects">🛠️ Defeitos</TabsTrigger>
         </TabsList>
 
         {/* Analytics Tab */}
@@ -458,6 +460,10 @@ export default function ExchangeDashboard() {
               </TableBody>
             </Table>
           </div>
+        </TabsContent>
+
+        <TabsContent value="defects">
+          <DefectReportPanel />
         </TabsContent>
       </Tabs>
     </div>

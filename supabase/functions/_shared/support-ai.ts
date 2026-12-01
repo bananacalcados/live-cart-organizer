@@ -8,8 +8,9 @@ import { z } from "npm:zod@3";
 import { createLovableAiGatewayRunIdFetch } from "./run-id.ts";
 import { alreadyResolved, CONSOLIDATION_TEXT, cpfRequestAllowed, isPolicyQuestion, isRefundStatusQuestion, policyAnswerText, linkText, preferredLink, publicCommentReply, silentHandoffText, type SupportFacts, waitingMinutes, withinWindowByShipping } from "./support-policy.ts";
 import { completedRefundText, type SupportRefundConsult } from "./support-refund.ts";
-import { currentCustomerText, resolveReturnFlow, returnFlowContinuation, type ReturnFlowContext, type ReturnFlowState } from "./support-return-flow.ts";
+import { currentCustomerText, insistsOnReturn, resolveReturnFlow, returnFlowContinuation, type ReturnFlowContext, type ReturnFlowState } from "./support-return-flow.ts";
 import { instagramDmHandoff } from "./instagram-support.ts";
+import { correiosRefusedCode, hasDefectPhoto, isSensitiveText, mentionsDefect } from "./support-sensitivity.ts";
 import { MULTI_ORDER_MAX, multiTrackingText, recentTrackableOrders, whichProductQuestion } from "./support-multi-orders.ts";
 
 export const TRIAGE_CATEGORIES = ["venda", "troca", "devolucao", "troca_ou_devolucao_ambiguo", "rastreio", "outro_suporte", "nada"] as const;
@@ -92,7 +93,7 @@ const TRIAGE_SCHEMA = jsonSchema<Triage>({
     motivo_tamanho: { type: "boolean", description: "a cliente cita tamanho/numeração/modelo/ficou pequeno ou grande" },
     facts: { type: "object", additionalProperties: false, required: ["originality", "danger", "selected_ref", "insisted_return", "exchange_offer_made", "same_subject_instance", "confirmed_product"], properties: {
       originality: { type: "boolean", description: "alegação ou suspeita de falsificado, réplica ou não original" },
-      danger: { type: "boolean", description: "defeito/avaria, irritação, Procon/Reclame Aqui, novo pedido de estorno/dinheiro ou assunto não entendido. Pergunta simples sobre status/comprovante de estorno NÃO é risco" },
+      danger: { type: "boolean", description: "SOMENTE ameaça de Procon/advogado/Reclame Aqui/processo, contestação/chargeback no cartão, cliente agressiva/ofensiva ou pedido de indenização, na mensagem atual. Dúvida de procedimento, defeito, insatisfação ou querer devolução em vez de troca NÃO é risco" },
       selected_ref: { type: ["string", "null"], description: "P1/P2 se cliente identificou inequivocamente o pedido; null se não" },
       insisted_return: { type: "boolean", description: "insistiu na devolução depois de oferta humana de troca com link no histórico" },
       exchange_offer_made: { type: "boolean", description: "já houve oferta de troca pela loja nesse mesmo assunto, em qualquer número; não repetir oferta" },
@@ -109,7 +110,7 @@ Leia as últimas mensagens (a mais recente é a última) e o contexto de pedidos
 - devolucao: pede explicitamente devolução/devolver, inclusive por tamanho; a oferta de troca é feita pelo agente, não altere a intenção original.
 - troca_ou_devolucao_ambiguo: fala em trocar/devolver sem dar para saber qual.
 - rastreio: cadê meu pedido, código/link de rastreio, não chegou, quando chega, status da entrega.
-- outro_suporte: extravio, defeito, avaria, pagamento de pedido já feito, reclamação.
+- outro_suporte: extravio, pagamento de pedido já feito, reclamação.
 - nada: saudação, agradecimento, assunto sem relação.
 Considere o histórico unificado e marque fatos do assunto ATUAL, não reclamações antigas já resolvidas. Indique outra instância só se uma pessoa respondeu sobre esse mesmo assunto nas últimas 72h; mensagens automáticas não contam.
 Seja conservador: na dúvida entre troca e devolução use troca_ou_devolucao_ambiguo.
@@ -245,7 +246,7 @@ export function trackingNeedsHuman(t: TrackingInfo): string | null {
 export type AgentDeps = {
   orders: OrderCtx[];
   tracking?: (ref: string) => Promise<TrackingInfo | null>;
-  checkEligibility: (ref: string, tipo: "troca" | "devolucao", reportedDate?: string | null) => Promise<{ elegivel: string; motivo: string; prazo_ate: string | null }>;
+  checkEligibility: (ref: string, tipo: "troca" | "devolucao", reportedDate?: string | null, reason?: string | null) => Promise<{ elegivel: string; motivo: string; prazo_ate: string | null }>;
   sizesInStock: (ref: string, item: string) => Promise<{ tamanhos: string[] } | { erro: string }>;
   offersAlreadyMade: number;
   maxOffers: number;
@@ -270,6 +271,7 @@ export type AgentOutcome = {
   text: string; actions: AgentAction[]; policyAnswer?: boolean;
   link: { ref: string; tipo: "troca" | "devolucao" } | null;
   handoff: { motivo: string; resumo: string } | null;
+  defect?: { photo: boolean; description: string };
   exchangeOffered: boolean;
   tracking: { ref: string; info: TrackingInfo } | null;
   consolidation?: { id: string; label: string } | null;
@@ -300,7 +302,17 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
   if (deps.publicComment) return { ...out, publicComment: true, text: publicCommentReply(nome, deps.supportPhone ?? null), handoff: { motivo: "comentario_publico", resumo: triage.justificativa } };
   if (deps.consolidation) return { ...out, text: CONSOLIDATION_TEXT, consolidation: deps.consolidation };
   const refundQuestion = isRefundStatusQuestion(conv);
-  if (triage.facts?.danger && !refundQuestion && !returnFlowContinuation(deps.returnFlow)) return handoff("situacao_sensivel", triage.justificativa);
+  // Reavaliado a cada mensagem só pelo texto atual da cliente: conversa não "gruda" como sensível.
+  const curText = currentCustomerText(conv);
+  const sensitiveNow = isSensitiveText(curText);
+  triage = { ...triage, facts: { ...(triage.facts ?? {} as SupportFacts), danger: sensitiveNow } as SupportFacts };
+  if (correiosRefusedCode(curText)) return handoff("correios_recusou_codigo", triage.justificativa);
+  if (sensitiveNow && !refundQuestion && !returnFlowContinuation(deps.returnFlow)) return handoff("situacao_sensivel", triage.justificativa);
+  const recentCustomer = conv.filter((m) => m.from === "cliente" && now - Date.parse(m.at) <= 7 * 864e5).map((m) => m.text).concat(curText);
+  const defect = recentCustomer.some(mentionsDefect);
+  if (defect && ["outro_suporte", "nada", "troca_ou_devolucao_ambiguo"].includes(triage.categoria)) triage = { ...triage, categoria: insistsOnReturn(curText) ? "devolucao" : "troca" };
+  if (defect) out.defect = { photo: hasDefectPhoto(recentCustomer), description: recentCustomer.filter(mentionsDefect).slice(-1)[0]?.slice(0, 300) ?? "" };
+  const checkEligibility = (ref: string, tipo: "troca" | "devolucao", date?: string | null) => defect ? deps.checkEligibility(ref, tipo, date ?? null, "defeito") : deps.checkEligibility(ref, tipo, date);
   // Só perguntou SE pode trocar/devolver e nenhum pedido foi entregue: responde a política, sem escalar.
   if (["troca", "devolucao", "troca_ou_devolucao_ambiguo", "outro_suporte", "nada"].includes(triage.categoria) && !returnFlowContinuation(deps.returnFlow)
       && isPolicyQuestion(currentCustomerText(conv))) {
@@ -308,7 +320,7 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
     for (const o of deps.orders.slice(0, 8)) {
       if (o.canal !== "online") continue;
       if (o.entregue_em) { delivered = true; break; }
-      const e = await deps.checkEligibility(o.ref, "troca");
+      const e = await checkEligibility(o.ref, "troca");
       rec("checar_elegibilidade", { pedido: o.ref, tipo: "troca" }, e);
       if (e.motivo !== "sem_data_de_entrega") { delivered = true; break; }
     }
@@ -375,7 +387,7 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
       const listed: OrderCtx[] = [];
       for (const o of deps.orders.slice(0, 8)) {
         if (o.canal !== "online") continue;
-        const e = await deps.checkEligibility(o.ref, tipo ?? "troca");
+        const e = await checkEligibility(o.ref, tipo ?? "troca");
         rec("checar_elegibilidade", { pedido: o.ref, tipo: tipo ?? "troca" }, e);
         if (e.elegivel === "eligible" || e.motivo === "sem_data_de_entrega") listed.push(o);
       }
@@ -398,7 +410,7 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
   if (returnStep?.kind === "handoff") return handoff(returnStep.motive, triage.justificativa);
   const wanted = refundQuestion ? null : returnStep?.kind === "link" ? returnStep.linkType : preferredLink(triage.categoria, triage.facts ?? {}, deps.offersAlreadyMade);
   const eligibilityWithEvidence = async (ref: string, tipo: "troca" | "devolucao") => {
-    let eligibility = await deps.checkEligibility(ref, tipo);
+    let eligibility = await checkEligibility(ref, tipo);
     rec("checar_elegibilidade", { pedido: ref, tipo }, eligibility);
     if (eligibility.elegivel === "eligible" || eligibility.motivo !== "sem_data_de_entrega" || !deps.shippedAt) return { eligibility, askReceivedDate: false };
     const shipped = await deps.shippedAt(ref);
@@ -410,7 +422,7 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
     if (shipped && now > Date.parse(shipped) + 7 * 864e5 && deps.customerReceivedDate) {
       const reported = await deps.customerReceivedDate(ref, shipped);
       if (reported.date) {
-        eligibility = await deps.checkEligibility(ref, tipo, reported.date);
+        eligibility = await checkEligibility(ref, tipo, reported.date);
         rec("data_recebimento_informada", { pedido: ref }, { data: reported.date, elegibilidade: eligibility });
         if (eligibility.elegivel === "eligible") out.prazoPorRecebimentoInformado = true;
         return { eligibility, askReceivedDate: false };
@@ -452,6 +464,7 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
     out.exchangeOffered = false;
     rec("preparar_link", { pedido: selected.ref, tipo: wanted }, { ok: true });
     out.text = returnStep?.kind === "link" ? returnStep.text : linkText(wanted, nome, !!triage.facts?.originality, false);
+    if (out.defect && !out.defect.photo) out.text += " Se puder, me manda também uma foto do defeito 📸";
     return out;
   }
 
@@ -471,7 +484,7 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
       inputSchema: jsonSchema<{ pedido: string; tipo: "troca" | "devolucao" }>({ type: "object", additionalProperties: false, required: ["pedido", "tipo"], properties: { pedido: { type: "string" }, tipo: tipoSchema } }),
       execute: async ({ pedido, tipo }) => {
         if (!refOk(pedido)) return rec("checar_elegibilidade", { pedido, tipo }, { erro: "pedido_inexistente" });
-        return rec("checar_elegibilidade", { pedido, tipo }, await deps.checkEligibility(pedido, tipo));
+        return rec("checar_elegibilidade", { pedido, tipo }, await checkEligibility(pedido, tipo));
       },
     }),
     consultar_numeracoes: tool({

@@ -9,7 +9,7 @@ import {
 import { buildSupportContext } from "../_shared/support-context.ts";
 import { primaryInstance } from "../_shared/support-policy.ts";
 import { budgetGateway } from "../_shared/support-budget-gateway.ts";
-import { notifyAiOutagePause, notifyBudget } from "../_shared/support-guard.ts";
+import { notifyAiOutagePause, notifyBudget, notifyCorreiosRefusal } from "../_shared/support-guard.ts";
 import { hasPendingCustomerRequest, humanRepliedRecently } from "../_shared/support-policy.ts";
 import { runSupportAiWithRetry, SUPPORT_CLAUDE_AGENT_MODEL, SUPPORT_CLAUDE_TRIAGE_MODEL, type SupportAiAttempt } from "../_shared/support-ai-retry.ts";
 import { returnFlowContinuation, type ReturnFlowContext } from "../_shared/support-return-flow.ts";
@@ -169,6 +169,19 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
       return_flow_pending_link: outcome.returnFlowPendingLink ?? null,
       return_flow_continuation: flowContinuation,
     }).eq("id", s.id).eq("status", "processando");
+    if (outcome.handoff?.motivo === "correios_recusou_codigo") {
+      try { await notifyCorreiosRefusal(sb); } catch (err) { console.error("support-correios-alert", (err as Error).message); }
+    }
+    if (outcome.defect && (outcome.link || outcome.handoff)) {
+      const sid = linkSale ?? (orders.length === 1 ? saleIds.get("P1") : null) ?? null;
+      const item = (linkOrder ?? (orders.length === 1 ? orders[0] : null))?.itens?.[0];
+      const { error: dErr } = await sb.from("product_defect_reports").upsert({
+        source: "suporte_ia", source_id: `${s.phone}:${sid ?? "sem_pedido"}`, occurred_at: s.created_at,
+        customer_name: nome, phone: s.phone, sale_id: sid, product_name: item?.produto ?? null, size: item?.tamanho ?? null,
+        description: outcome.defect.description || s.incoming_text?.slice(0, 300) || null,
+      }, { onConflict: "source,source_id", ignoreDuplicates: true });
+      if (dErr) console.error("support-defect-report", dErr.message);
+    }
     // Linha SUPORTE e envio real só passam pelas travas do banco no modo automático.
     if (st.auto_reply_mode === 'auto') {
       await sb.rpc('support_auto_route', { p_id: s.id });

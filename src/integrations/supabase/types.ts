@@ -23457,6 +23457,61 @@ export type Database = {
           },
         ]
       }
+      product_defect_reports: {
+        Row: {
+          color: string | null
+          created_at: string
+          customer_name: string | null
+          description: string | null
+          id: string
+          occurred_at: string
+          phone: string | null
+          photo_url: string | null
+          product_name: string | null
+          sale_id: string | null
+          size: string | null
+          sku: string | null
+          source: string
+          source_id: string
+          supplier: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          color?: string | null
+          created_at?: string
+          customer_name?: string | null
+          description?: string | null
+          id?: string
+          occurred_at?: string
+          phone?: string | null
+          photo_url?: string | null
+          product_name?: string | null
+          sale_id?: string | null
+          size?: string | null
+          sku?: string | null
+          source: string
+          source_id: string
+          supplier?: string | null
+        }
+        Update: {
+          color?: string | null
+          created_at?: string
+          customer_name?: string | null
+          description?: string | null
+          id?: string
+          occurred_at?: string
+          phone?: string | null
+          photo_url?: string | null
+          product_name?: string | null
+          sale_id?: string | null
+          size?: string | null
+          sku?: string | null
+          source?: string
+          source_id?: string
+          supplier?: string | null
+        }
+        Relationships: []
+      }
       product_master_data: {
         Row: {
           brand: string | null
@@ -28034,6 +28089,8 @@ export type Database = {
           central_base_url: string
           central_public_enabled: boolean
           central_require_product_choice: boolean
+          correios_alert_last_at: string | null
+          defect_window_days: number
           exchange_window_days: number
           id: boolean
           max_offer_attempts: number
@@ -28074,6 +28131,8 @@ export type Database = {
           central_base_url?: string
           central_public_enabled?: boolean
           central_require_product_choice?: boolean
+          correios_alert_last_at?: string | null
+          defect_window_days?: number
           exchange_window_days?: number
           id?: boolean
           max_offer_attempts?: number
@@ -28113,6 +28172,8 @@ export type Database = {
           central_base_url?: string
           central_public_enabled?: boolean
           central_require_product_choice?: boolean
+          correios_alert_last_at?: string | null
+          defect_window_days?: number
           exchange_window_days?: number
           id?: boolean
           max_offer_attempts?: number
@@ -33301,6 +33362,7 @@ export type Database = {
         Args: {
           p_customer_reported_date?: string
           p_order_ref: string
+          p_reason?: string
           p_request_type: string
         }
         Returns: Json
@@ -36079,6 +36141,21 @@ export type Database = {
         Args: { p_sale_id: string }
         Returns: undefined
       }
+      product_defect_ranking: {
+        Args: {
+          p_from: string
+          p_group?: string
+          p_limit?: number
+          p_offset?: number
+          p_to: string
+        }
+        Returns: {
+          casos: number
+          chave: string
+          numeracoes: string
+          ultimo: string
+        }[]
+      }
       product_name_key: { Args: { p_name: string }; Returns: string }
       public_catalog_report: {
         Args: { p_event_id: string }
@@ -37189,6 +37266,10 @@ export type Database = {
       }
       support_central_link_options: { Args: { p_phone: string }; Returns: Json }
       support_classify_intent: { Args: { p: string }; Returns: string }
+      support_correios_alert_claim: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       support_cost_claim_direct: { Args: { p_id: string }; Returns: boolean }
       support_cost_dashboard: {
         Args: Record<PropertyKey, never>
