@@ -3,6 +3,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { notifyPaymentConfirmed } from "../_shared/payment-confirmed.ts";
 import { normalizeGatewayPaymentLabel, syncOrderPaymentToPosSale } from "../_shared/payment-method-sync.ts";
+import { closePagarmeRefundsForOrder } from "../_shared/refund-gateways/pagarme-close.ts";
 import { type Decision, alreadyApplied, posAmountOk, expectedOrderAmounts, flagReview, hmacHex, isStrictMode, logVerification, observeSignature, orderAmountOk, pagarmeLookup, requestIp, securityEvent, warnMissingSecretOncePerDay } from "../_shared/webhook-verification.ts";
 
 // REGRA DE NEGÓCIO (NÃO REATIVAR SEM AUTORIZAÇÃO DO USUÁRIO):
@@ -67,6 +68,17 @@ serve(withAccessLog("pagarme-webhook", async (req) => {
     if (!orderData) {
       console.log("No data in payload, ignoring");
       return new Response(JSON.stringify({ ok: true }), { headers: { ...getCorsHeaders(req), "Content-Type": "application/json" } });
+    }
+
+    // Estorno: charge.refunded / charge.partial_canceled (e order.canceled) só disparam
+    // a re-consulta na API; nunca marcam estorno concluído pelo aviso sozinho.
+    if (["charge.refunded", "charge.partial_canceled", "charge.canceled", "order.canceled"].includes(String(eventType))) {
+      const pgOrderId = String(eventType).startsWith("charge.") ? (orderData.order?.id || null) : orderData.id;
+      if (pgOrderId) {
+        try { await closePagarmeRefundsForOrder(supabase, String(pgOrderId), { type: eventType, id: payload.id || null }); }
+        catch (e: any) { console.warn("[pagarme-webhook] refund close", e?.message); }
+      }
+      if (String(eventType).startsWith("charge.")) return new Response(JSON.stringify({ ok: true, refund_check: true }), { headers: { ...getCorsHeaders(req), "Content-Type": "application/json" } });
     }
 
     const ourOrderId = orderData.code || orderData.metadata?.our_order_id;

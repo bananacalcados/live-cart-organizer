@@ -14,6 +14,8 @@ import { checkPayment, executeMpRefund, MAX_REFUND_AGE_DAYS, type MpCheck, type 
 import { appmaxCheckPayment, appmaxExecuteRefund, APPMAX_PARTIAL_ONLY_FULL } from "../_shared/refund-gateways/appmax.ts";
 import { austpayCheckPayment, AUSTPAY_FULL_ONLY } from "../_shared/refund-gateways/austpay.ts";
 import { executeAustpay } from "../_shared/refund-gateways/austpay-close.ts";
+import { pagarmeCheckPayment } from "../_shared/refund-gateways/pagarme.ts";
+import { executePagarme } from "../_shared/refund-gateways/pagarme-close.ts";
 import { runRefundPostActions } from "../_shared/refund-post-actions.ts";
 import { loadMpSalePayments, MP_SALE_AMBIGUOUS } from "../_shared/mp-sale-payment.ts";
 import { ensureRefundReceipt, signedReceiptUrl } from "../_shared/refund-receipt.ts";
@@ -40,7 +42,7 @@ async function loadSource(supabase: any, source: string, id: string): Promise<So
   if (source === "order") {
     const { data } = await supabase
       .from("orders")
-      .select("id, mercadopago_payment_id, mp_account_id, appmax_order_id, austpay_transaction_id, products, discount_type, discount_value, free_shipping, shipping_cost, stage, is_paid, paid_externally, created_at, customer:customers(full_name)")
+      .select("id, mercadopago_payment_id, mp_account_id, appmax_order_id, pagarme_order_id, austpay_transaction_id, products, discount_type, discount_value, free_shipping, shipping_cost, stage, is_paid, paid_externally, created_at, customer:customers(full_name)")
       .eq("id", id)
       .maybeSingle();
     if (!data) return null;
@@ -57,6 +59,7 @@ async function loadSource(supabase: any, source: string, id: string): Promise<So
       paymentId: data.mercadopago_payment_id,
       mpAccountId: data.mp_account_id,
       appmaxOrderId: data.appmax_order_id ? String(data.appmax_order_id) : null,
+      pagarmeOrderId: data.pagarme_order_id ? String(data.pagarme_order_id) : null,
       austpayTransactionId: data.austpay_transaction_id, austpayReferenceIds: [data.id],
       total,
       label: "Pedido da Live",
@@ -70,7 +73,7 @@ async function loadSource(supabase: any, source: string, id: string): Promise<So
   }
   const { data } = await supabase
     .from("pos_sales")
-    .select("id, mercadopago_payment_id, mp_account_id, appmax_order_id, austpay_transaction_id, total, status, payment_method, created_at, paid_at, shipped_at, expedition_stage, customer_name")
+    .select("id, mercadopago_payment_id, mp_account_id, appmax_order_id, pagarme_order_id, source_order_id, austpay_transaction_id, total, status, payment_method, created_at, paid_at, shipped_at, expedition_stage, customer_name")
     .eq("id", id)
     .maybeSingle();
   if (!data) return null;
@@ -78,13 +81,15 @@ async function loadSource(supabase: any, source: string, id: string): Promise<So
   const resolved = payments.get(data.id);
   const ax = (await loadAppmaxIds(supabase, [data])).get(data.id);
   const au = (await loadAustpayIds(supabase, [data])).get(data.id);
+  const pg = (await loadPagarmeIds(supabase, [data])).get(data.id);
   return {
     id: data.id,
     paymentId: resolved?.paymentId ?? null,
     mpAccountId: resolved?.accountId ?? null,
     paymentOrderId: resolved?.orderId,
-    paymentError: resolved?.error || (au?.ambiguous ? "Cobrança AustPay ambígua" : !resolved?.paymentId && ax?.ambiguous ? APPMAX_AMBIGUOUS : undefined),
+    paymentError: resolved?.error || (au?.ambiguous ? "Cobrança AustPay ambígua" : !resolved?.paymentId && ax?.ambiguous ? APPMAX_AMBIGUOUS : !resolved?.paymentId && pg?.ambiguous ? PAGARME_AMBIGUOUS : undefined),
     appmaxOrderId: ax?.id ?? null,
+    pagarmeOrderId: pg?.id ?? null,
     austpayTransactionId: au?.id, austpayReferenceIds: au?.refs,
     total: Number(data.total || 0),
     label: data.payment_method ? `Venda PDV (${data.payment_method})` : "Venda PDV",
@@ -113,6 +118,26 @@ async function loadAppmaxIds(supabase: any, sales: { id: string; appmax_order_id
   return out;
 }
 
+const PAGARME_AMBIGUOUS = "Venda tem mais de um pedido Pagar.me — estorno pelo sistema indisponível";
+
+/** pagarme_order_id da venda, do pedido da live convertido nela ou do pedido de origem (mesma compra), em lote. */
+async function loadPagarmeIds(supabase: any, sales: { id: string; pagarme_order_id?: any; source_order_id?: any }[]): Promise<Map<string, { id: string | null; ambiguous: boolean }>> {
+  const ids = new Map<string, Set<string>>();
+  for (const s of sales) { const set = new Set<string>(); if (s.pagarme_order_id) set.add(String(s.pagarme_order_id)); ids.set(s.id, set); }
+  if (sales.length) {
+    const srcIds = [...new Set(sales.map((s) => s.source_order_id).filter(Boolean))] as string[];
+    const [byLink, bySrc]: any[] = await Promise.all([
+      supabase.from("orders").select("pos_sale_id, pagarme_order_id").in("pos_sale_id", sales.map((s) => s.id)).not("pagarme_order_id", "is", null).limit(500),
+      srcIds.length ? supabase.from("orders").select("id, pagarme_order_id").in("id", srcIds).not("pagarme_order_id", "is", null).limit(500) : Promise.resolve({ data: [] }),
+    ]);
+    for (const o of byLink.data || []) ids.get(o.pos_sale_id)?.add(String(o.pagarme_order_id));
+    for (const o of bySrc.data || []) for (const s of sales) if (s.source_order_id === o.id) ids.get(s.id)?.add(String(o.pagarme_order_id));
+  }
+  const out = new Map<string, { id: string | null; ambiguous: boolean }>();
+  for (const [k, set] of ids) out.set(k, { id: set.size === 1 ? [...set][0] : null, ambiguous: set.size > 1 });
+  return out;
+}
+
 async function loadAustpayIds(sb: any, sales: any[]) {
   const out = new Map<string, { id: string | null; refs: string[]; ambiguous: boolean }>();
   if (!sales.length) return out;
@@ -125,20 +150,23 @@ async function loadAustpayIds(sb: any, sales: any[]) {
   return out;
 }
 
-type GwCheck = { gateway: "mercadopago" | "appmax" | "austpay"; payId: string | null; check: any };
+type GwCheck = { gateway: "mercadopago" | "appmax" | "austpay" | "pagarme"; payId: string | null; check: any };
 
 /** Gateway REAL: MP aprovado manda; Appmax só sem MP válido/aprovado e com pedido pago lá. */
 async function checkAny(supabase: any, src: SourceRow, amount: number | null): Promise<GwCheck> {
   if (src.paymentId && !src.paymentError) {
     const c = await checkPayment(supabase, src, amount);
     const mpNotApproved = c.payment && !["approved", "partially_refunded", "refunded"].includes(c.payment.status);
-    if (!(mpNotApproved && (src.appmaxOrderId || src.austpayTransactionId))) return { gateway: "mercadopago", payId: src.paymentId, check: c };
+    if (!(mpNotApproved && (src.appmaxOrderId || src.austpayTransactionId || src.pagarmeOrderId))) return { gateway: "mercadopago", payId: src.paymentId, check: c };
   }
   if (src.austpayTransactionId && !src.paymentError) {
     return { gateway: "austpay", payId: src.austpayTransactionId, check: await austpayCheckPayment(supabase, src, amount) };
   }
   if (src.appmaxOrderId && !src.paymentError) {
     return { gateway: "appmax", payId: src.appmaxOrderId, check: await appmaxCheckPayment(supabase, src.appmaxOrderId, src.total, amount) };
+  }
+  if (src.pagarmeOrderId && !src.paymentError) {
+    return { gateway: "pagarme", payId: src.pagarmeOrderId, check: await pagarmeCheckPayment(src.pagarmeOrderId, amount) };
   }
   return { gateway: "mercadopago", payId: src.paymentId, check: await checkPayment(supabase, src, amount) };
 }
@@ -261,6 +289,7 @@ serve(withAccessLog("mp-refund", async (req) => {
     }
     if (gateway==='mercadopago' && p && ['approved','partially_refunded','refunded'].includes(p.status)) captured=Number(p.transaction_amount);
     if (gateway==='appmax' && p && (gw.check.ok || /estornado/.test(gw.check.error||''))) captured=Number(p.amount);
+    if (gateway==='pagarme' && p && p.paidCents>0) captured=p.paidCents/100;
     // Other gateways: exact provider IDs persisted on the source, never gateway labels.
     if (captured===null && !src.austpayTransactionId && !src.appmaxOrderId) {
       const lookup=body.source==='order'
@@ -468,6 +497,7 @@ serve(withAccessLog("mp-refund", async (req) => {
     const salePay = await loadMpSalePayments(supabase, [...sales.values()]);
     const saleAx = await loadAppmaxIds(supabase, [...sales.values()]);
     const saleAu = await loadAustpayIds(supabase, [...sales.values()]);
+    const salePg = await loadPagarmeIds(supabase, [...sales.values()]);
 
     const orderTotal = (d: any) => {
       const pt = (Array.isArray(d.products) ? d.products : []).reduce((s: number, p: any) => s + (Number(p?.price) || 0) * (Number(p?.quantity) || 0), 0);
@@ -498,15 +528,18 @@ serve(withAccessLog("mp-refund", async (req) => {
       if (!paymentId && it.source === "pos_sale" && saleAx.get(it.id)?.ambiguous) { res.gateway = "Appmax"; res.reason = MULTI; continue; }
       const au = it.source === "pos_sale" ? saleAu.get(it.id) : { id: row.austpay_transaction_id, refs: [row.id], ambiguous: false };
       if (au?.ambiguous) { res.reason = "Cobrança AustPay ambígua"; continue; }
-      if (!paymentId && !axId && !au?.id) {
+      const pgInfo = it.source === "pos_sale" ? salePg.get(it.id) : { id: row.pagarme_order_id ? String(row.pagarme_order_id) : null, ambiguous: false };
+      if (!paymentId && pgInfo?.ambiguous) { res.gateway = "Pagar.me"; res.reason = MULTI; continue; }
+      const pgId = pgInfo?.id ?? null;
+      if (!paymentId && !axId && !au?.id && !pgId) {
         const g = otherGateway(row) || (it.source === "pos_sale" && row.source_order_id ? otherGateway(srcOrders.get(row.source_order_id) || {}) : null);
         res.gateway = g;
         res.reason = g ? `${g} — em breve` : "Pago fora do sistema / sem transação de gateway";
         continue;
       }
-      res.gateway = paymentId ? "Mercado Pago" : "Appmax";
+      res.gateway = paymentId ? "Mercado Pago" : axId ? "Appmax" : pgId ? "Pagar.me" : "AustPay";
       candidates.push({ res, src: {
-        id: row.id, paymentId: paymentId ? String(paymentId) : null, mpAccountId: accountId, paymentOrderId, appmaxOrderId: axId, austpayTransactionId: au?.id, austpayReferenceIds: au?.refs,
+        id: row.id, paymentId: paymentId ? String(paymentId) : null, mpAccountId: accountId, paymentOrderId, appmaxOrderId: axId, pagarmeOrderId: pgId, austpayTransactionId: au?.id, austpayReferenceIds: au?.refs,
         total: it.source === "order" ? orderTotal(row) : Number(row.total || 0),
         label: "", channel: it.source === "order" ? "live" : "pdv", customerName: null,
         isPaid: true, stageOrStatus: null, shipped: false, createdAt: row.created_at,
@@ -514,7 +547,7 @@ serve(withAccessLog("mp-refund", async (req) => {
     }
 
     // Estornos em andamento por payment_id (cobre pedido↔venda da mesma compra) e Point por payment_id.
-    const payIds = [...new Set(candidates.flatMap((c) => [c.src.paymentId, c.src.appmaxOrderId, c.src.austpayTransactionId]).filter(Boolean) as string[])];
+    const payIds = [...new Set(candidates.flatMap((c) => [c.src.paymentId, c.src.appmaxOrderId, c.src.austpayTransactionId, c.src.pagarmeOrderId]).filter(Boolean) as string[])];
     const [activeR, pointPayR]: any[] = payIds.length ? await Promise.all([
       supabase.from("gateway_refunds").select("payment_id, status").in("payment_id", payIds).in("status", ["aguardando_aprovacao", "processando", "verificar"]).limit(200),
       supabase.from("point_payment_intents").select("mp_payment_id").in("mp_payment_id", payIds).limit(200),
@@ -527,7 +560,7 @@ serve(withAccessLog("mp-refund", async (req) => {
     let checked = 0;
     for (const { res, src } of candidates) {
       if (src.paymentId && pointPays.has(src.paymentId)) { res.gateway = "Point"; res.reason = "Maquininha Point — ainda não suportado"; continue; }
-      const act = (src.paymentId && activeBy.get(src.paymentId)) || (src.appmaxOrderId && activeBy.get(src.appmaxOrderId)) || (src.austpayTransactionId && activeBy.get(src.austpayTransactionId));
+      const act = (src.paymentId && activeBy.get(src.paymentId)) || (src.appmaxOrderId && activeBy.get(src.appmaxOrderId)) || (src.austpayTransactionId && activeBy.get(src.austpayTransactionId)) || (src.pagarmeOrderId && activeBy.get(src.pagarmeOrderId));
       if (act && act!=='aguardando_aprovacao') { res.reason = `Estorno em andamento (${ACTIVE_LABEL[act] || act})`; continue; }
       if (checked >= 10) { res.retry = true; res.reason = RETRY; continue; }
       checked++;
@@ -541,6 +574,16 @@ serve(withAccessLog("mp-refund", async (req) => {
         if (p) { res.method = "cartao"; res.cardLast4 = p.card_data?.last_digits; res.installments = p.installments; res.dateApproved = p.approved_at; }
         res.eligible = !!c.ok; res.remaining = c.remaining; res.reason = c.ok ? undefined : c.error; res.retry = c.retry; (res as any).fullOnly = true;
         if(act){res.eligible=false;res.reason=`Estorno em andamento (${ACTIVE_LABEL[act]||act})`;}
+        continue;
+      }
+      if (gw.gateway === "pagarme") {
+        const c = gw.check; const pp = c.payment;
+        res.gateway = "Pagar.me";
+        if (pp) { res.method = pp.method || undefined; res.cardLast4 = pp.cardLast4; res.installments = pp.installments; res.dateApproved = pp.dateApproved; }
+        if (c.ok) { res.eligible = true; res.remaining = c.remaining; continue; }
+        if (c.retry) { res.retry = true; res.reason = RETRY; continue; }
+        if (/totalmente estornado/.test(c.error || "")) { res.reason = "Já totalmente estornado"; res.remaining = 0; continue; }
+        res.reason = String(c.error || "").replace(/\.$/, "");
         continue;
       }
       if (gw.gateway === "appmax") {
@@ -611,6 +654,16 @@ serve(withAccessLog("mp-refund", async (req) => {
         source: { id: src.id, label: src.label, channel: src.channel, total: src.total, customerName: src.customerName, isPaid: src.isPaid, shipped: src.shipped, stageOrStatus: src.stageOrStatus, createdAt: src.createdAt },
         payment: p ? { id: p.id, status: p.status, method: p.card_data?.brand || "cartao", type: "credit_card", amount: p.approved_amount / 100, dateApproved: p.approved_at, cardLast4: p.card_data?.last_digits, installments: p.installments, accountName: "AustPay" } : null,
         remaining: check.remaining, refundedSoFar: check.refundedSoFar, existingRefunds: existing || [] });
+    }
+    if (gw.gateway === "pagarme") {
+      const pp = check.payment;
+      return json({
+        ok: check.ok, error: check.error, gateway: "Pagar.me",
+        source: { id: src.id, label: src.label, channel: src.channel, total: src.total, customerName: src.customerName, isPaid: src.isPaid, shipped: src.shipped, stageOrStatus: src.stageOrStatus, createdAt: src.createdAt },
+        payment: pp ? { id: pp.chargeId, status: pp.status, method: pp.method === "pix" ? "pix" : pp.cardBrand || pp.method, type: pp.method === "pix" ? "bank_transfer" : pp.method === "debito" ? "debit_card" : "credit_card",
+          amount: pp.paidCents / 100, dateApproved: pp.dateApproved, cardLast4: pp.cardLast4, installments: pp.installments, accountName: "Pagar.me" } : null,
+        remaining: check.remaining ?? null, refundedSoFar: check.refundedSoFar ?? null, existingRefunds: existing || [],
+      });
     }
     if (gw.gateway === "appmax") {
       const ap = check.payment;
@@ -754,6 +807,23 @@ serve(withAccessLog("mp-refund", async (req) => {
       return json({ ...await executeAustpay(supabase, { ...row, id: ins.id }, src), refund_id: ins.id });
     }
     const needsApprovalAx = !isAdmin && (cfg.approval_threshold == null || amount > cfg.approval_threshold);
+    if (gw.gateway === "pagarme") {
+      const pp = check.payment;
+      const pgRow = {
+        ...fiscalAudit, gateway: "pagarme", source, source_id: id, mp_account_id: null, payment_id: String(gw.payId),
+        amount, refund_type: Math.abs(amount - Number(check.remaining)) < 0.01 && !(check.refundedSoFar > 0) ? "integral" : "parcial", reason, reason_text: reasonText,
+        status: needsApprovalAx ? "aguardando_aprovacao" : "processando", idempotency_key: crypto.randomUUID(),
+        card_brand: pp.method === "pix" ? null : (pp.cardBrand || "cartao"), card_last4: pp.cardLast4, installments: pp.installments,
+        requested_by: userId, cancel_order: cancelOrder,
+      };
+      const { data: ins, error: e3 } = await supabase.from("gateway_refunds").insert(pgRow).select("id").single();
+      if (e3) {
+        if (e3.code === "23505" || String(e3.message).includes("gateway_refunds_one_in_flight_per_payment")) return json({ error: "Já existe um estorno em andamento para este pagamento. Aguarde a conclusão antes de pedir outro." }, 409);
+        return json({ error: `Falha ao registrar o estorno: ${e3.message}` }, 500);
+      }
+      if (needsApprovalAx) return json({ ok: true, pending_approval: true, refund_id: ins.id, message: "Estorno registrado e aguardando aprovação de um administrador. Nenhum valor foi movido ainda." });
+      return json({ ...await executePagarme(supabase, { ...pgRow, id: ins.id }, userEmail), refund_id: ins.id });
+    }
     if (gw.gateway === "appmax") {
       const ap = check.payment;
       const axRow = {
@@ -854,6 +924,18 @@ serve(withAccessLog("mp-refund", async (req) => {
       const { data: claimed, error } = await supabase.from("gateway_refunds").update({ ...audit, status: "processando", approved_by: userId, approved_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", row.id).eq("status", "aguardando_aprovacao").select("id").maybeSingle();
       if (error || !claimed) return json({ error: "Esta solicitação já foi processada por outro administrador." }, 409);
       return json(await executeAustpay(supabase, { ...row, status: "processando" }, src));
+    }
+    if (row.gateway === "pagarme") {
+      if (src.paymentError || src.pagarmeOrderId !== row.payment_id) return json({ error: "Pedido Pagar.me não confere com a solicitação." }, 400);
+      const c = await pagarmeCheckPayment(String(row.payment_id), Number(row.amount));
+      if (!c.ok) {
+        if (c.retry) return json({ error: "Não foi possível consultar o Pagar.me agora. Tente aprovar de novo em instantes." }, 503);
+        await supabase.from("gateway_refunds").update({ status: "falhou", error_message: c.error, updated_at: new Date().toISOString() }).eq("id", refundId);
+        return json({ error: c.error }, 400);
+      }
+      const { data: claimed, error: claimError } = await supabase.from("gateway_refunds").update({ ...audit, status: "processando", approved_by: userId, approved_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", refundId).eq("status", "aguardando_aprovacao").select("id").maybeSingle();
+      if (claimError || !claimed) return json({ error: claimError?.message || "Solicitação já processada." }, 409);
+      return json(await executePagarme(supabase, row, userEmail));
     }
     if (row.gateway === "appmax") {
       const c = await appmaxCheckPayment(supabase, String(row.payment_id), src.total, Number(row.amount));

@@ -8,6 +8,7 @@ import { mpGetPayment } from "../_shared/mp-http.ts";
 import { runRefundPostActions } from "../_shared/refund-post-actions.ts";
 import { closeAppmaxRefund } from "../_shared/refund-gateways/appmax-close.ts";
 import { closeAustpayRefund } from "../_shared/refund-gateways/austpay-close.ts";
+import { closePagarmeRefund } from "../_shared/refund-gateways/pagarme-close.ts";
 import { ensureRefundReceipt, RECEIPT_LAYOUT_SINCE } from "../_shared/refund-receipt.ts";
 import { executeReceiptSend, planReceiptSend } from "../_shared/refund-receipt-send.ts";
 import { grantSelfserviceCashback } from "../_shared/selfservice-cashback.ts";
@@ -216,6 +217,20 @@ serve(withAccessLog("mercadopago-poll-pending", async (req) => {
     }
   } catch (err: any) {
     errors.push({ appmax_refunds_sync: err.message });
+  }
+
+  // Pagar.me: re-consulta a charge (só leitura); nunca repete estorno incerto.
+  try {
+    const { data: pgRefunds } = await supabase.from("gateway_refunds").select("*")
+      .eq("gateway", "pagarme").in("status", ["processando", "verificar"])
+      .order("updated_at", { ascending: true }).limit(10);
+    for (const refund of pgRefunds || []) {
+      refundsChecked++;
+      try { if ((await closePagarmeRefund(supabase, refund)) === "done") refundsDone++; }
+      catch (err: any) { errors.push({ refund: refund.id, err: err.message }); }
+    }
+  } catch (err: any) {
+    errors.push({ pagarme_refunds_sync: err.message });
   }
 
   // AustPay: bounded read-only reconciliation, never resubmit uncertain refunds.

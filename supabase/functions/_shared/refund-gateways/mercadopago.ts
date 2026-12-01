@@ -13,6 +13,7 @@ export interface SourceRow {
   austpayTransactionId?: string | null;
   austpayReferenceIds?: string[];
   appmaxOrderId?: string | null;
+  pagarmeOrderId?: string | null;
   id: string;
   paymentOrderId?: string | null;
   paymentError?: string | null;
