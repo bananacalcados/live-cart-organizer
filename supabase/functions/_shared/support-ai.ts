@@ -246,7 +246,11 @@ export function trackingNeedsHuman(t: TrackingInfo): string | null {
 export type AgentDeps = {
   orders: OrderCtx[];
   tracking?: (ref: string) => Promise<TrackingInfo | null>;
-  checkEligibility: (ref: string, tipo: "troca" | "devolucao", reportedDate?: string | null, reason?: string | null) => Promise<{ elegivel: string; motivo: string; prazo_ate: string | null }>;
+  checkEligibility: (ref: string, tipo: "troca" | "devolucao", reportedDate?: string | null, reason?: string | null) => Promise<{ elegivel: string; motivo: string; prazo_ate: string | null; taxa?: number | null }>;
+  /** Foto real (imagem recebida) mais recente da cliente nos últimos 7 dias; texto "mandei a foto" não conta. */
+  defectPhoto?: () => Promise<string | null>;
+  /** Cria/reaproveita o link de pagamento do frete da troca fora do prazo (8º ao 14º dia). */
+  lateFeeLink?: (ref: string) => Promise<{ url: string | null; total: number | null; paid?: boolean; motivo?: string }>;
   sizesInStock: (ref: string, item: string) => Promise<{ tamanhos: string[] } | { erro: string }>;
   offersAlreadyMade: number;
   maxOffers: number;
@@ -271,7 +275,8 @@ export type AgentOutcome = {
   text: string; actions: AgentAction[]; policyAnswer?: boolean;
   link: { ref: string; tipo: "troca" | "devolucao" } | null;
   handoff: { motivo: string; resumo: string } | null;
-  defect?: { photo: boolean; description: string };
+  defect?: { photo: boolean; description: string; photoUrl?: string | null; awaitingApproval?: boolean };
+  lateFee?: { ref: string; url: string; total: number | null } | null;
   exchangeOffered: boolean;
   tracking: { ref: string; info: TrackingInfo } | null;
   consolidation?: { id: string; label: string } | null;
@@ -311,7 +316,11 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
   const recentCustomer = conv.filter((m) => m.from === "cliente" && now - Date.parse(m.at) <= 7 * 864e5).map((m) => m.text).concat(curText);
   const defect = recentCustomer.some(mentionsDefect);
   if (defect && ["outro_suporte", "nada", "troca_ou_devolucao_ambiguo"].includes(triage.categoria)) triage = { ...triage, categoria: insistsOnReturn(curText) ? "devolucao" : "troca" };
-  if (defect) out.defect = { photo: hasDefectPhoto(recentCustomer), description: recentCustomer.filter(mentionsDefect).slice(-1)[0]?.slice(0, 300) ?? "" };
+  if (defect) {
+    // Para liberar 90 dias vale só imagem recebida de verdade; a frase "mandei a foto" sozinha não conta.
+    const photoUrl = deps.defectPhoto ? await deps.defectPhoto() : null;
+    out.defect = { photo: deps.defectPhoto ? !!photoUrl : hasDefectPhoto(recentCustomer), photoUrl, description: recentCustomer.filter(mentionsDefect).slice(-1)[0]?.slice(0, 300) ?? "" };
+  }
   const checkEligibility = (ref: string, tipo: "troca" | "devolucao", date?: string | null) => defect ? deps.checkEligibility(ref, tipo, date ?? null, "defeito") : deps.checkEligibility(ref, tipo, date);
   // Só perguntou SE pode trocar/devolver e nenhum pedido foi entregue: responde a política, sem escalar.
   if (["troca", "devolucao", "troca_ou_devolucao_ambiguo", "outro_suporte", "nada"].includes(triage.categoria) && !returnFlowContinuation(deps.returnFlow)
@@ -402,6 +411,20 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
     } else return handoff("varios_pedidos_sem_identificacao", triage.justificativa);
   }
   if (!selected) selected = deps.orders.find(o => o.ref === triage.facts?.selected_ref);
+  // Cliente aceitou a troca com frete por conta dela (8º ao 14º dia): manda o link do frete; a Central só abre depois de pago.
+  if (selected?.canal === "online" && lateFeeAccepted(conv)) {
+    const e = await checkEligibility(selected.ref, "troca");
+    rec("checar_elegibilidade", { pedido: selected.ref, tipo: "troca" }, e);
+    if (e.elegivel === "paid_shipping") {
+      if (!deps.lateFeeLink) return handoff("troca_frete_cliente_sem_link", triage.justificativa);
+      const fee = await deps.lateFeeLink(selected.ref);
+      rec("link_frete_troca", { pedido: selected.ref }, { ok: !!fee.url, total: fee.total, motivo: fee.motivo ?? null });
+      if (!fee.url) return handoff(fee.motivo ? `frete_troca:${fee.motivo}` : "frete_troca_falhou", triage.justificativa);
+      out.lateFee = { ref: selected.ref, url: fee.url, total: fee.total };
+      out.text = lateFeeLinkText(nome, fee.total, fee.url);
+      return out;
+    }
+  }
   const returnStep = refundQuestion ? null : resolveReturnFlow({
     category: triage.categoria, text: currentCustomerText(conv), nome,
     flow: deps.returnFlow, offersAlreadyMade: deps.offersAlreadyMade, maxOffers: deps.maxOffers,
@@ -459,7 +482,26 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
       out.text = `${nome ? `${nome}, ` : ""}para eu confirmar o prazo, você lembra em qual dia recebeu o pedido? Pode me passar a data, por favor?`;
       return out;
     }
-    if (checked.eligibility.elegivel !== "eligible") return handoff(checked.eligibility.motivo, triage.justificativa);
+    if (checked.eligibility.elegivel !== "eligible") {
+      const e = checked.eligibility;
+      // Defeito fora dos 7 dias: sem foto real, pede a foto; com foto, vai para a equipe aprovar ("Defeito confirmado").
+      if (e.motivo === "defeito_aguardando_aprovacao") {
+        if (!out.defect?.photo) {
+          rec("pedir_foto_defeito", { pedido: selected.ref }, { ok: true });
+          out.text = defectPhotoRequestText(nome);
+          return out;
+        }
+        if (out.defect) out.defect.awaitingApproval = true;
+        return handoff("defeito_aguardando_aprovacao", triage.justificativa);
+      }
+      // Troca do 8º ao 14º dia: oferece só a troca, com frete por conta da cliente.
+      if (e.elegivel === "paid_shipping" && wanted === "troca") {
+        rec("oferecer_troca_frete_cliente", { pedido: selected.ref }, { taxa: e.taxa ?? null });
+        out.text = lateFeeOfferText(nome, e.taxa ?? null);
+        return out;
+      }
+      return handoff(e.motivo, triage.justificativa);
+    }
     out.link = { ref: selected.ref, tipo: wanted };
     out.exchangeOffered = false;
     rec("preparar_link", { pedido: selected.ref, tipo: wanted }, { ok: true });
@@ -614,4 +656,25 @@ export function finalDecision(o: Pick<AgentOutcome, "link" | "handoff"> & { trac
   }
   if (orders.length && orders.every((x) => x.canal === "loja")) return { decision: "presencial", reason: "compra_na_loja" };
   return { decision: "conversa", reason: "ia_conversando" };
+}
+
+export const LATE_FEE_MARKER = "frete por sua conta";
+const brl = (v: number | null) => v == null ? "" : ` (R$ ${v.toFixed(2).replace(".", ",")})`;
+export function lateFeeOfferText(nome: string | null, taxa: number | null): string {
+  return `${nome ? `${nome}, ` : ""}o prazo normal de troca é de 7 dias depois do recebimento e o seu pedido já passou disso 😕 Mas ainda dá pra fazer a TROCA com o ${LATE_FEE_MARKER}${brl(taxa)}, que cobre a devolução e o envio do novo par. Quer seguir assim?`;
+}
+export function lateFeeLinkText(nome: string | null, total: number | null, url: string): string {
+  return `Combinado${nome ? `, ${nome}` : ""}! Segue o link para pagar o frete da troca${brl(total)}: ${url}\nAssim que pagar, me avisa aqui que eu te mando o link para registrar a troca 😊`;
+}
+export function defectPhotoRequestText(nome: string | null): string {
+  return `${nome ? `${nome}, ` : ""}sinto muito pelo defeito 😕 Me manda uma foto mostrando o defeito, por favor? Com a foto, nossa equipe confere e libera a troca/devolução pra você.`;
+}
+/** A última mensagem da loja ofereceu a troca com frete pago e a resposta atual da cliente é um "sim". */
+export function lateFeeAccepted(conv: ConvMessage[]): boolean {
+  const lastStore = [...conv].reverse().find((m) => m.from === "loja");
+  if (!lastStore || !lastStore.text.includes(LATE_FEE_MARKER)) return false;
+  const after = conv.filter((m) => m.from === "cliente" && m.at > lastStore.at).map((m) => m.text).join(" ");
+  const t = after.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (!t.trim() || /\b(nao|nem|depois|vou pensar)\b/.test(t)) return false;
+  return /\b(sim|quero|pode|aceito|ok|beleza|bora|vamos|manda|claro|fechado|isso|pode ser)\b/.test(t);
 }

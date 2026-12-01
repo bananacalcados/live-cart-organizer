@@ -172,15 +172,9 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
     if (outcome.handoff?.motivo === "correios_recusou_codigo") {
       try { await notifyCorreiosRefusal(sb); } catch (err) { console.error("support-correios-alert", (err as Error).message); }
     }
-    if (outcome.defect && (outcome.link || outcome.handoff)) {
-      const sid = linkSale ?? (orders.length === 1 ? saleIds.get("P1") : null) ?? null;
-      const item = (linkOrder ?? (orders.length === 1 ? orders[0] : null))?.itens?.[0];
-      const { error: dErr } = await sb.from("product_defect_reports").upsert({
-        source: "suporte_ia", source_id: `${s.phone}:${sid ?? "sem_pedido"}`, occurred_at: s.created_at,
-        customer_name: nome, phone: s.phone, sale_id: sid, product_name: item?.produto ?? null, size: item?.tamanho ?? null,
-        description: outcome.defect.description || s.incoming_text?.slice(0, 300) || null,
-      }, { onConflict: "source,source_id", ignoreDuplicates: true });
-      if (dErr) console.error("support-defect-report", dErr.message);
+    if (outcome.defect && !dryRun) {
+      try { await recordDefect(sb, s, nome, outcome, linkSale ?? (orders.length === 1 ? saleIds.get("P1") ?? null : null), linkOrder ?? (orders.length === 1 ? orders[0] : null)); }
+      catch (err) { console.error("support-defect-report", (err as Error).message); }
     }
     // Linha SUPORTE e envio real só passam pelas travas do banco no modo automático.
     if (st.auto_reply_mode === 'auto') {
@@ -220,3 +214,37 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
     return fallback(msg.slice(0, 300));
   }
 }));
+
+/** Registra o caso de defeito; com foto real, guarda cópia na pasta privada e deixa aguardando o "Defeito confirmado" da equipe. */
+// deno-lint-ignore no-explicit-any
+async function recordDefect(sb: any, s: any, nome: string | null, outcome: any, sid: string | null, order: any) {
+  const item = order?.itens?.[0];
+  const sourceId = `${s.phone}:${sid ?? "sem_pedido"}`;
+  const { data: existing } = await sb.from("product_defect_reports").select("id,status,photo_path").eq("source", "suporte_ia").eq("source_id", sourceId).maybeSingle();
+  let id = existing?.id as string | undefined;
+  if (!id) {
+    const { data: ins, error } = await sb.from("product_defect_reports").insert({
+      source: "suporte_ia", source_id: sourceId, occurred_at: s.created_at, customer_name: nome, phone: s.phone, sale_id: sid,
+      product_name: item?.produto ?? null, size: item?.tamanho ?? null,
+      description: outcome.defect.description || s.incoming_text?.slice(0, 300) || null, status: "registrado",
+    }).select("id").single();
+    if (error) throw error;
+    id = ins.id;
+  }
+  const photoUrl: string | null = outcome.defect.photoUrl ?? null;
+  if (["aprovado", "recusado"].includes(existing?.status)) return;
+  if (existing?.photo_path) {
+    if (sid && outcome.defect.awaitingApproval && existing.status === "registrado") await sb.from("product_defect_reports").update({ status: "aguardando_aprovacao" }).eq("id", id).eq("status", "registrado");
+    return;
+  }
+  if (!photoUrl) return;
+  const res = await fetch(photoUrl);
+  if (!res.ok) throw new Error(`foto_indisponivel_${res.status}`);
+  const type = res.headers.get("content-type") || "image/jpeg";
+  if (!type.startsWith("image/")) throw new Error("foto_nao_e_imagem");
+  const path = `${id}/${Date.now()}.${type.includes("png") ? "png" : type.includes("webp") ? "webp" : "jpg"}`;
+  const { error: upErr } = await sb.storage.from("defect-photos").upload(path, new Uint8Array(await res.arrayBuffer()), { contentType: type, upsert: false });
+  if (upErr) throw upErr;
+  await sb.from("product_defect_reports").update({ photo_path: path, photo_url: photoUrl, ...(sid && outcome.defect.awaitingApproval ? { status: "aguardando_aprovacao" } : {}) })
+    .eq("id", id).in("status", ["registrado", "aguardando_aprovacao"]);
+}

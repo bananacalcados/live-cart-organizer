@@ -147,7 +147,7 @@ export function isPolicyQuestion(text: string): boolean {
 /** Resposta da política (palavras do Matthews). Loja física: só troca, na loja. */
 export function policyAnswerText(nome: string | null, channels: ("online" | "loja")[]): string {
   const n = nome ? `, ${nome}` : "";
-  const online = "troca e devolução em até 7 dias, contando o dia da entrega do pedido (com defeito, até 90 dias)";
+  const online = "troca e devolução em até 7 dias, contando o dia da entrega do pedido (com defeito confirmado pela equipe com foto, até 90 dias)";
   const loja = "compras feitas na loja têm troca, feita direto na loja";
   const onlyStore = channels.length > 0 && channels.every((c) => c === "loja");
   const mixed = channels.includes("loja") && channels.includes("online");

@@ -107,8 +107,25 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
       if (!id) return { elegivel: "needs_human", motivo: "pedido_inexistente", prazo_ate: null };
       const { data, error } = await sb.rpc("check_exchange_eligibility", { p_order_ref: id, p_request_type: tipo, p_customer_reported_date: reportedDate ?? null, p_reason: reason ?? null });
       if (error) return { elegivel: "needs_human", motivo: "erro_consulta", prazo_ate: null };
-      return { elegivel: data?.eligible ?? "needs_human", motivo: data?.reason ?? "", prazo_ate: data?.deadline_at ? String(data.deadline_at).slice(0, 10) : null };
+      return { elegivel: data?.eligible ?? "needs_human", motivo: data?.reason ?? "", prazo_ate: data?.deadline_at ? String(data.deadline_at).slice(0, 10) : null,
+        taxa: data?.fee != null ? Number(data.fee) : null };
     },
+    defectPhoto: async () => {
+      if (s.channel === "instagram") return null;
+      const { data } = await sb.from("whatsapp_messages").select("media_url").eq("phone", s.phone).eq("direction", "incoming")
+        .eq("media_type", "image").not("media_url", "is", null).gte("created_at", new Date(Date.parse(opts.until ?? new Date().toISOString()) - 7 * 864e5).toISOString())
+        .lte("created_at", opts.until ?? new Date().toISOString()).order("created_at", { ascending: false }).limit(1);
+      return data?.[0]?.media_url ?? null;
+    },
+    // Só no envio real (nunca em simulação/treino): cria ou reaproveita o link do frete da troca fora do prazo.
+    ...(opts.allowReceiptSend === true ? { lateFeeLink: async (ref: string) => {
+      const id = saleIds.get(ref);
+      if (!id) return { url: null, total: null, motivo: "pedido_inexistente" };
+      const { data, error } = await sb.rpc("exchange_late_fee_link", { p_sale: id });
+      if (error || !data?.ok) return { url: null, total: null, motivo: data?.reason ?? "erro_link_frete" };
+      if (data.paid) return { url: null, total: null, paid: true, motivo: "frete_ja_pago" };
+      return { url: `https://checkout.bananacalcados.com.br/checkout-loja/${data.store_id}/${data.sale_id}`, total: Number(data.total) };
+    } } : {}),
     sizesInStock: async (ref, item) => {
       const sku = itemSku.get(`${ref}:${item}`);
       if (!sku) return { erro: "item_sem_codigo" };
@@ -150,6 +167,7 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
         deps.orders.splice(0, deps.orders.length, ...loaded.orders);
         for (const [ref, id] of loaded.saleIds) saleIds.set(ref, id);
         deps.checkEligibility = loaded.deps.checkEligibility;
+        deps.lateFeeLink = loaded.deps.lateFeeLink;
         deps.tracking = loaded.deps.tracking;
         deps.shippedAt = loaded.deps.shippedAt;
         deps.sizesInStock = loaded.deps.sizesInStock;

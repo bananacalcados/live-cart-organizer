@@ -8501,6 +8501,31 @@ export type Database = {
           },
         ]
       }
+      exchange_late_fees: {
+        Row: {
+          amount: number
+          created_at: string
+          fee_sale_id: string
+          id: string
+          sale_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          created_at?: string
+          fee_sale_id: string
+          id?: string
+          sale_id: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          fee_sale_id?: string
+          id?: string
+          sale_id?: string
+        }
+        Relationships: []
+      }
       exchange_message_templates: {
         Row: {
           body: string
@@ -23466,13 +23491,17 @@ export type Database = {
           id: string
           occurred_at: string
           phone: string | null
+          photo_path: string | null
           photo_url: string | null
           product_name: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
           sale_id: string | null
           size: string | null
           sku: string | null
           source: string
           source_id: string
+          status: string
           supplier: string | null
         }
         ComputedFields: never
@@ -23484,13 +23513,17 @@ export type Database = {
           id?: string
           occurred_at?: string
           phone?: string | null
+          photo_path?: string | null
           photo_url?: string | null
           product_name?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           sale_id?: string | null
           size?: string | null
           sku?: string | null
           source: string
           source_id: string
+          status?: string
           supplier?: string | null
         }
         Update: {
@@ -23501,13 +23534,17 @@ export type Database = {
           id?: string
           occurred_at?: string
           phone?: string | null
+          photo_path?: string | null
           photo_url?: string | null
           product_name?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           sale_id?: string | null
           size?: string | null
           sku?: string | null
           source?: string
           source_id?: string
+          status?: string
           supplier?: string | null
         }
         Relationships: []
@@ -28093,6 +28130,8 @@ export type Database = {
           defect_window_days: number
           exchange_window_days: number
           id: boolean
+          late_exchange_fee: number
+          late_exchange_max_days: number
           max_offer_attempts: number
           return_window_days: number
           shadow_at: string | null
@@ -28135,6 +28174,8 @@ export type Database = {
           defect_window_days?: number
           exchange_window_days?: number
           id?: boolean
+          late_exchange_fee?: number
+          late_exchange_max_days?: number
           max_offer_attempts?: number
           return_window_days?: number
           shadow_at?: string | null
@@ -28176,6 +28217,8 @@ export type Database = {
           defect_window_days?: number
           exchange_window_days?: number
           id?: boolean
+          late_exchange_fee?: number
+          late_exchange_max_days?: number
           max_offer_attempts?: number
           return_window_days?: number
           shadow_at?: string | null
@@ -33990,6 +34033,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      exchange_late_fee_link: { Args: { p_sale: string }; Returns: Json }
       exchange_mark_difference_paid: {
         Args: {
           p_installments?: number
@@ -36155,6 +36199,10 @@ export type Database = {
           numeracoes: string
           ultimo: string
         }[]
+      }
+      product_defect_review: {
+        Args: { p_approve: boolean; p_id: string }
+        Returns: Json
       }
       product_name_key: { Args: { p_name: string }; Returns: string }
       public_catalog_report: {
