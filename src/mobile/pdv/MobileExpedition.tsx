@@ -48,7 +48,7 @@ function feedback(ok: boolean) {
 
 type MobileExpOrder = ExpOrder & { exchangeLock?: ExchangeLock };
 function ExchangeBadge({ order }: { order: MobileExpOrder }) {
-  return order.exchangeLock ? <Badge variant="destructive" className="h-auto whitespace-normal">TROCA {order.exchangeLock.code}{!order.exchangeLock.canConclude ? " — AGUARDANDO FINALIZAR A TROCA NO PDV" : ""}</Badge> : null;
+  return order.exchangeLock ? <Badge variant="destructive" className="h-auto whitespace-normal">TROCA {order.exchangeLock.code}{order.exchangeLock.reason ? ` — ${order.exchangeLock.reason}` : ""}</Badge> : null;
 }
 
 function MobileConference({ order, userId, onClose, onRefresh }: { order: MobileExpOrder; userId: string; onClose: () => void; onRefresh: () => void }) {

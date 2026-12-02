@@ -1410,7 +1410,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                             )}
                             {exchangeLocks[o.id] && (
                               <Badge className="bg-destructive text-destructive-foreground text-base font-black px-4 py-2 uppercase">
-                                TROCA {exchangeLocks[o.id].code}{!exchangeLocks[o.id].canConclude ? " — AGUARDANDO FINALIZAR A TROCA NO PDV" : ""}
+                                TROCA {exchangeLocks[o.id].code}{exchangeLocks[o.id].reason ? ` — ${exchangeLocks[o.id].reason}` : ""}
                               </Badge>
                             )}
                             {o.is_test && (

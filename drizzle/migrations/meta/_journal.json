@@ -2472,6 +2472,13 @@
       "when": 1796231258960,
       "tag": "0352_expedition_log_rejected_scan_fix_access",
       "breakpoints": true
+    },
+    {
+      "idx": 353,
+      "version": "7",
+      "when": 1796232434047,
+      "tag": "0353_clearer_troca_lock_message",
+      "breakpoints": true
     }
   ]
 }
