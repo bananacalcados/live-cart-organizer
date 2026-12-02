@@ -65,7 +65,7 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
     nome = conversationName;
   }
   if (opts.saleId || s8.length === 8) {
-    let saleQuery = sb.from("pos_sales").select("id,created_at,sales_channel,status,customer_name,status_cancelamento,shipped_at,expedition_finished_at,expedition_group_id,tracking_code");
+    let saleQuery = sb.from("pos_sales").select("id,created_at,sales_channel,status,customer_name,status_cancelamento,shipped_at,expedition_finished_at,expedition_group_id,tracking_code,payment_method");
     saleQuery = opts.saleId ? saleQuery.eq("id", opts.saleId) : saleQuery.eq("phone_suffix8", s8);
     // Pedido original também pelo telefone da reversa/troca (mesmos 8 dígitos): venda "cancelada por troca/devolução" segue valendo para o suporte.
     const linked = new Set<string>();
@@ -81,7 +81,7 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
       .in("status", ["completed", "paid"]).order("created_at", { ascending: false }).limit(5);
     const extraIds = [...linked].filter((id) => !(sales ?? []).some((x: any) => x.id === id));
     const { data: extra } = extraIds.length
-      ? await sb.from("pos_sales").select("id,created_at,sales_channel,status,customer_name,status_cancelamento,motivo_cancelamento,shipped_at,expedition_finished_at,expedition_group_id,tracking_code").in("id", extraIds).in("status", ["completed", "paid"])
+      ? await sb.from("pos_sales").select("id,created_at,sales_channel,status,customer_name,status_cancelamento,motivo_cancelamento,shipped_at,expedition_finished_at,expedition_group_id,tracking_code,payment_method").in("id", extraIds).in("status", ["completed", "paid"])
       : { data: [] };
     const valid = [...(sales ?? []), ...(extra ?? [])].filter((x: any) => String(x.status_cancelamento ?? "") !== "cancelado" || linked.has(x.id)).slice(0, 5);
     const ids = valid.map((x: any) => x.id);
@@ -111,7 +111,7 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
       });
       const sim = sims.get(x.id);
       return { ref, data: x.created_at.slice(0, 10), canal: ONLINE_CHANNELS.includes(x.sales_channel) ? "online" : "loja", status: x.status,
-        entregue_em: sim?.delivered_at?.slice(0, 10) ?? null, itens: its } as OrderCtx;
+        entregue_em: sim?.delivered_at?.slice(0, 10) ?? null, itens: its, payment_method: x.payment_method ?? null } as OrderCtx;
     });
   }
 

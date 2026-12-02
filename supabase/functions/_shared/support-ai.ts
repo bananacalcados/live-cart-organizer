@@ -7,7 +7,7 @@ import { jsonSchema, Output, stepCountIs, streamText, tool } from "npm:ai@7";
 import { z } from "npm:zod@3";
 import { createLovableAiGatewayRunIdFetch } from "./run-id.ts";
 import { alreadyResolved, CONSOLIDATION_TEXT, cpfRequestAllowed, isPolicyQuestion, isRefundStatusQuestion, policyAnswerText, linkText, preferredLink, publicCommentReply, silentHandoffText, type SupportFacts, waitingMinutes, withinWindowByShipping } from "./support-policy.ts";
-import { completedRefundText, type SupportRefundConsult } from "./support-refund.ts";
+import { completedRefundText, isRefundPolicyQuestion, refundPolicyAnswer, type SupportRefundConsult } from "./support-refund.ts";
 import { currentCustomerText, insistsOnReturn, resolveReturnFlow, returnFlowContinuation, type ReturnFlowContext, type ReturnFlowState } from "./support-return-flow.ts";
 import { instagramDmHandoff } from "./instagram-support.ts";
 import { correiosRefusedCode, hasDefectPhoto, isSensitiveText, mentionsDefect } from "./support-sensitivity.ts";
@@ -22,6 +22,7 @@ export type OrderItem = { item: string; produto: string; tamanho: string | null;
 export type OrderCtx = {
   ref: string; // P1, P2… (o id real fica só no servidor)
   data: string; canal: "online" | "loja"; status: string; entregue_em: string | null; itens: OrderItem[];
+  payment_method?: string | null;
 };
 
 /** Tira CPF, telefones, e-mails e CEPs antes de mandar para o modelo. */
@@ -291,6 +292,7 @@ export type AgentOutcome = {
   prazoPorRecebimentoInformado?: boolean;
   publicComment?: boolean;
   refund?: SupportRefundConsult | null;
+  refundPolicyAnswer?: boolean;
   returnFlowState?: ReturnFlowState | null;
   returnFlowReason?: string | null;
   returnFlowPendingLink?: "troca" | "devolucao" | null;
@@ -331,6 +333,10 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
     return { ...out, correiosAlert: true, text: `${nome ? `${nome}, ` : ""}conferi aqui: seu código de postagem é ${info.codigo}${val}. Do nosso lado está tudo certo e o contrato com os Correios está ativo, sem suspensão nem pendência. ${CORREIOS_RETRY_MARKER} Se recusarem de novo, me manda uma foto da tela com o motivo, tá bom? 😊` };
   }
   if (sensitiveNow && !refundQuestion && !returnFlowContinuation(deps.returnFlow)) return handoff("situacao_sensivel", triage.justificativa);
+  if (deps.orders.length && isRefundPolicyQuestion(conv)) {
+    rec("responder_prazo_reembolso", {}, { pedidos: deps.orders.map((o) => o.ref) });
+    return { ...out, refundPolicyAnswer: true, text: refundPolicyAnswer(nome, deps.orders) };
+  }
   const recentCustomer = conv.filter((m) => m.from === "cliente" && now - Date.parse(m.at) <= 7 * 864e5).map((m) => m.text).concat(curText);
   const defect = recentCustomer.some(mentionsDefect);
   if (defect && ["outro_suporte", "nada", "troca_ou_devolucao_ambiguo"].includes(triage.categoria)) triage = { ...triage, categoria: insistsOnReturn(curText) ? "devolucao" : "troca" };
@@ -686,8 +692,9 @@ CONTEXTO DO SISTEMA (não invente nada além disso):
 }
 
 /** Decisão final é do sistema, a partir das ações validadas. */
-export function finalDecision(o: Pick<AgentOutcome, "link" | "handoff"> & { tracking?: AgentOutcome["tracking"]; consolidation?: AgentOutcome["consolidation"]; resolved?: boolean; policyAnswer?: boolean; prazoPorEnvio?: boolean; prazoPorRecebimentoInformado?: boolean; multiOrders?: AgentOutcome["multiOrders"]; linkGroups?: AgentOutcome["linkGroups"] }, orders: OrderCtx[]): { decision: string; reason: string } {
+export function finalDecision(o: Pick<AgentOutcome, "link" | "handoff"> & { tracking?: AgentOutcome["tracking"]; consolidation?: AgentOutcome["consolidation"]; resolved?: boolean; policyAnswer?: boolean; refundPolicyAnswer?: boolean; prazoPorEnvio?: boolean; prazoPorRecebimentoInformado?: boolean; multiOrders?: AgentOutcome["multiOrders"]; linkGroups?: AgentOutcome["linkGroups"] }, orders: OrderCtx[]): { decision: string; reason: string } {
   if (o.resolved) return { decision: "nada", reason: "caso_ja_resolvido" };
+  if (o.refundPolicyAnswer) return { decision: "conversa", reason: "prazo_reembolso_respondido" };
   if (o.policyAnswer) return { decision: "conversa", reason: "politica_troca_respondida" };
   if (o.consolidation) return { decision: "consolidar_em_outra_instancia", reason: "atendimento_humano_mesmo_assunto:" + o.consolidation.id };
   if (o.handoff) return { decision: "fila", reason: "ia_escalou:" + o.handoff.motivo };

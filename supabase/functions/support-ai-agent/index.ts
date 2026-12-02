@@ -8,6 +8,7 @@ import {
 } from "../_shared/support-ai.ts";
 import { buildSupportContext } from "../_shared/support-context.ts";
 import { primaryInstance } from "../_shared/support-policy.ts";
+import { isRefundPolicyQuestion } from "../_shared/support-refund.ts";
 import { budgetGateway } from "../_shared/support-budget-gateway.ts";
 import { notifyAiOutagePause, notifyBudget, notifyCorreiosRefusal } from "../_shared/support-guard.ts";
 import { hasPendingCustomerRequest, humanRepliedRecently } from "../_shared/support-policy.ts";
@@ -106,7 +107,7 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
     });
     ctx.configure(triage.facts ?? {}, triage.categoria);
     const base = { triage, triage_category: triage.categoria, triage_confidence: triage.confianca, intent: triageToIntent(triage.categoria) };
-    if (triageIgnores(triage.categoria) && !flowContinuation) {
+    if (triageIgnores(triage.categoria) && !flowContinuation && !isRefundPolicyQuestion(conv)) {
       await flushLogs();
       if (!dryRun) await sb.from("support_auto_suggestions").update({ ...base, ai_status: "ok", status: "ignorada", reason: "triagem_" + triage.categoria })
         .eq("id", s.id).eq("status", "processando");
@@ -161,7 +162,7 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
       link_type: outcome.link?.tipo ?? null, customer_name: nome,
       // Um grupo de pedidos por pacote físico; o banco cria um link (agrupado ou não) por grupo.
       link_groups: outcome.linkGroups?.length ? outcome.linkGroups.map((g) => g.refs.map((r) => saleIds.get(r)).filter(Boolean)) : null,
-      would_route_support: !outcome.policyAnswer && shouldRouteSupport(triage.categoria, !!outcome.handoff),
+      would_route_support: !(outcome.policyAnswer || outcome.refundPolicyAnswer) && shouldRouteSupport(triage.categoria, !!outcome.handoff),
       prazo_por_envio: !!outcome.prazoPorEnvio,
       tracking_info: outcome.tracking ? { pedido: outcome.tracking.ref, ...outcome.tracking.info } : null,
       other_instances: ctx.otherInstances, consolidation_target: outcome.consolidation ?? null,
