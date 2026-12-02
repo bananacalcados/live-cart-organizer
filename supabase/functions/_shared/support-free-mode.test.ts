@@ -41,3 +41,16 @@ Deno.test("coorte estável perto de 20%", () => {
   assert(n > 300 && n < 500, String(n));
   assertEquals(inFreeModeCohort("5527999686545", 20), inFreeModeCohort("5527999686545", 20));
 });
+
+import { freeModeReplaces } from "./support-free-mode.ts";
+Deno.test("coorte livre: responde de verdade só sem ação nem caso protegido", () => {
+  const free = { text: "Seu pedido está a caminho 😊", handoff: null };
+  if (!freeModeReplaces({ handoff: null }, free)) throw new Error("devia responder");
+  if (!freeModeReplaces({ handoff: { motivo: "ia_sem_resposta" } }, free)) throw new Error("devia resolver em vez de escalar");
+  if (freeModeReplaces({ link: { ref: "P1" } }, free)) throw new Error("link do fluxo deve prevalecer");
+  if (freeModeReplaces({ tracking: {} }, free)) throw new Error("rastreio do fluxo deve prevalecer");
+  if (freeModeReplaces({ correiosAlert: true }, free)) throw new Error("Correios recusou deve prevalecer");
+  if (freeModeReplaces({ handoff: { motivo: "sensivel_procon" } }, free)) throw new Error("sensível vai pra equipe");
+  if (freeModeReplaces({ handoff: { motivo: "nf_reduzida" } }, free)) throw new Error("NF reduzida vai pra equipe");
+  if (freeModeReplaces({ handoff: null }, { text: "x", handoff: "estorno" })) throw new Error("livre pediu equipe");
+});

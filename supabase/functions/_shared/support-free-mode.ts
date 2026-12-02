@@ -120,3 +120,17 @@ ${rules}
   log({ kind: "agente", model: modelName, ok: true, ms: Date.now() - t0 });
   return { text, tools: used, handoff };
 }
+
+// Coorte da conversa livre (support_settings.free_mode_pct): a resposta livre só substitui o texto do fluxo
+// quando o fluxo não tem ação automática nem caso protegido; ações existentes e travas continuam valendo.
+const PROTECTED_HANDOFF = /sensiv|sensív|humano|atendente|equipe_pedida|nf_|correios|comentario|estorno|defeito|chargeback|procon|juridic|advog|agress|indeniz|ameaca/i;
+export function freeModeReplaces(o: {
+  link?: unknown; linkGroups?: unknown[] | null; tracking?: unknown; refundPolicyAnswer?: boolean; policyAnswer?: boolean;
+  consolidation?: unknown; resolved?: boolean; defect?: unknown; correiosAlert?: boolean; publicComment?: boolean;
+  multiOrders?: unknown; lateFee?: unknown; returnFlowPendingLink?: unknown; handoff?: { motivo: string } | null;
+}, free: { text: string; handoff: string | null } | null): boolean {
+  if (!free || free.handoff || !free.text?.trim()) return false;
+  if (o.link || o.linkGroups?.length || o.tracking || o.refundPolicyAnswer || o.policyAnswer || o.consolidation || o.resolved
+    || o.defect || o.correiosAlert || o.publicComment || o.multiOrders || o.lateFee || o.returnFlowPendingLink) return false;
+  return !o.handoff || !PROTECTED_HANDOFF.test(o.handoff.motivo);
+}

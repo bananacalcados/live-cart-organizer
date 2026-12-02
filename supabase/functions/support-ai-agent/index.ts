@@ -16,7 +16,7 @@ import { runSupportAiWithRetry, SUPPORT_CLAUDE_AGENT_MODEL, SUPPORT_CLAUDE_TRIAG
 import { currentCustomerText, returnFlowContinuation, type ReturnFlowContext } from "../_shared/support-return-flow.ts";
 import { languageModel } from "../_shared/support-ai.ts";
 import {
-  humanHandoffText, inFreeModeCohort, invoiceCheckText, invoiceDecision, invoiceSendText, isClosingThanks, isHumanRequest, isInvoiceRequest,
+  humanHandoffText, inFreeModeCohort, freeModeReplaces, invoiceCheckText, invoiceDecision, invoiceSendText, isClosingThanks, isHumanRequest, isInvoiceRequest,
   rulesBlock, runFreeAgent, withAiDisclosure,
 } from "../_shared/support-free-mode.ts";
 
@@ -193,6 +193,36 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
       await sb.from("support_auto_suggestions").update({ ...base, ai_status: "ok", status: "ignorada", decision: "nada", reason: dec.reason }).eq("id", s.id).eq("status", "processando");
       return json({ ignored: "caso_ja_resolvido" });
     }
+    // Coorte da conversa livre (free_mode_pct): responde de verdade quando o fluxo não tem ação/caso protegido; tudo registrado.
+    let free: { text: string; tools: string[]; handoff: string | null } | null = null; let freeApplied = false;
+    if (inFreeModeCohort(s.phone, st.free_mode_pct ?? 0)) {
+      const t0 = Date.now(); const freeModel = st.ai_agent_model;
+      try {
+        free = await runFreeAgent(languageModel({ ...cfg, guardedFetch: budgetGateway(sb, meta, "agente") }, freeModel), rules, nome, conv, {
+          ...ctx.deps, orders, invoice: invoiceFor,
+          credits: async () => {
+            const [{ data: cb }, { data: vc }] = await Promise.all([
+              sb.rpc("available_cashbacks_for_phone", { p_phone: s.phone }),
+              sb.rpc("available_vouchers_for_target", { p_phone: s.phone, p_limit: 10 }),
+            ]);
+            return { cashback: (cb ?? []).map((c: any) => ({ valor: c.cashback_amount, compra_minima: c.min_purchase, validade: c.expires_at })), vale_troca: (vc ?? []).filter((v: any) => v.is_available).map((v: any) => ({ saldo: v.saldo, validade: v.validade })) };
+          },
+          exchanges: async () => {
+            const ids = [...saleIds.values()];
+            if (!ids.length) return [];
+            const { data } = await sb.from("correios_reverse_shipments").select("status,created_at,valid_until,codigo_objeto").in("sale_id", ids).order("created_at", { ascending: false }).limit(10);
+            return (data ?? []).map((r: any) => ({ status: r.status, codigo: r.codigo_objeto, valido_ate: r.valid_until }));
+          },
+        } as any, log, freeModel, cfg.timeoutMs, true);
+        freeApplied = freeModeReplaces({ ...outcome, handoff: outcome.handoff }, free);
+        await sb.from("support_ai_attempts").insert({ suggestion_id: s.id, kind: "conversa_livre", attempt: 1, model: freeModel, ok: true, duration_ms: Date.now() - t0,
+          response_text: free.text.slice(0, 2000), tools_used: free.tools,
+          outcome: (free.handoff ? "equipe:" + free.handoff : "resolvida_sem_equipe") + (freeApplied ? "|enviada" : "|fluxo_atual:" + dec.reason).slice(0, 120) });
+      } catch (err) {
+        await sb.from("support_ai_attempts").insert({ suggestion_id: s.id, kind: "conversa_livre", attempt: 1, model: freeModel, ok: false, duration_ms: Date.now() - t0,
+          error: String((err as Error)?.message || err).slice(0, 300), outcome: "falha" });
+      }
+    }
     const linkSale = outcome.link ? saleIds.get(outcome.link.ref) : null;
     const linkRef = outcome.link?.ref;
     const linkOrder = linkRef ? orders.find((o) => o.ref === linkRef) : null;
@@ -200,14 +230,14 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
     await sb.from("support_auto_suggestions").update({
       ...base,
       intent: outcome.link ? outcome.link.tipo : base.intent,
-      ai_status: "ok", status: "nova", decision: dec.decision, reason: dec.reason,
-      suggested_text: dec.decision === "conversa" || dec.decision === "enviar_link" ? disclose(outcome.text) : outcome.text, agent_actions: outcome.actions, exchange_offered: outcome.exchangeOffered,
-      handoff_summary: outcome.handoff?.resumo ?? null, script_version: script?.version ?? null,
+      ai_status: "ok", status: "nova", decision: freeApplied ? "conversa" : dec.decision, reason: freeApplied ? "conversa_livre" : dec.reason,
+      suggested_text: freeApplied ? disclose(free!.text) : dec.decision === "conversa" || dec.decision === "enviar_link" ? disclose(outcome.text) : outcome.text, agent_actions: outcome.actions, exchange_offered: outcome.exchangeOffered,
+      handoff_summary: freeApplied ? null : outcome.handoff?.resumo ?? null, script_version: script?.version ?? null,
       sale_id: linkSale ?? (orders.length === 1 ? saleIds.get("P1") : null), sale_channel: linkOrder ? "online" : null,
       link_type: outcome.link?.tipo ?? null, customer_name: nome,
       // Um grupo de pedidos por pacote físico; o banco cria um link (agrupado ou não) por grupo.
       link_groups: outcome.linkGroups?.length ? outcome.linkGroups.map((g) => g.refs.map((r) => saleIds.get(r)).filter(Boolean)) : null,
-      would_route_support: !(outcome.policyAnswer || outcome.refundPolicyAnswer) && shouldRouteSupport(triage.categoria, !!outcome.handoff),
+      would_route_support: !freeApplied && !(outcome.policyAnswer || outcome.refundPolicyAnswer) && shouldRouteSupport(triage.categoria, !!outcome.handoff),
       prazo_por_envio: !!outcome.prazoPorEnvio,
       tracking_info: outcome.tracking ? { pedido: outcome.tracking.ref, ...outcome.tracking.info } : null,
       other_instances: ctx.otherInstances, consolidation_target: outcome.consolidation ?? null,
@@ -224,39 +254,12 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
       try { await recordDefect(sb, s, nome, outcome, linkSale ?? (orders.length === 1 ? saleIds.get("P1") ?? null : null), linkOrder ?? (orders.length === 1 ? orders[0] : null)); }
       catch (err) { console.error("support-defect-report", (err as Error).message); }
     }
-    // Modo sombra da conversa livre: só registra resposta e ferramentas para revisão; nada é enviado.
-    if (inFreeModeCohort(s.phone, st.free_mode_pct ?? 0)) {
-      const t0 = Date.now(); const freeModel = st.ai_agent_model;
-      try {
-        const free = await runFreeAgent(languageModel({ ...cfg, guardedFetch: budgetGateway(sb, meta, "agente") }, freeModel), rules, nome, conv, {
-          ...ctx.deps, orders, invoice: invoiceFor,
-          credits: async () => {
-            const [{ data: cb }, { data: vc }] = await Promise.all([
-              sb.rpc("available_cashbacks_for_phone", { p_phone: s.phone }),
-              sb.rpc("available_vouchers_for_target", { p_phone: s.phone, p_limit: 10 }),
-            ]);
-            return { cashback: (cb ?? []).map((c: any) => ({ valor: c.cashback_amount, compra_minima: c.min_purchase, validade: c.expires_at })), vale_troca: (vc ?? []).filter((v: any) => v.is_available).map((v: any) => ({ saldo: v.saldo, validade: v.validade })) };
-          },
-          exchanges: async () => {
-            const ids = [...saleIds.values()];
-            if (!ids.length) return [];
-            const { data } = await sb.from("correios_reverse_shipments").select("status,created_at,valid_until,codigo_objeto").in("sale_id", ids).order("created_at", { ascending: false }).limit(10);
-            return (data ?? []).map((r: any) => ({ status: r.status, codigo: r.codigo_objeto, valido_ate: r.valid_until }));
-          },
-        } as any, log, freeModel, cfg.timeoutMs, true);
-        await sb.from("support_ai_attempts").insert({ suggestion_id: s.id, kind: "conversa_livre", attempt: 1, model: freeModel, ok: true, duration_ms: Date.now() - t0,
-          response_text: free.text.slice(0, 2000), tools_used: free.tools, outcome: free.handoff ? "equipe:" + free.handoff : "resolvida_sem_equipe" });
-      } catch (err) {
-        await sb.from("support_ai_attempts").insert({ suggestion_id: s.id, kind: "conversa_livre", attempt: 1, model: freeModel, ok: false, duration_ms: Date.now() - t0,
-          error: String((err as Error)?.message || err).slice(0, 300), outcome: "falha" });
-      }
-    }
     // Linha SUPORTE e envio real só passam pelas travas do banco no modo automático.
     if (st.auto_reply_mode === 'auto') {
       await sb.rpc('support_auto_route', { p_id: s.id });
       const { data: queued, error: queueError } = await sb.rpc('support_suggestion_auto_enqueue', { p_id: s.id });
-      if (queueError) return json({ ok: true, decision: dec.decision, queue_error: queueError.message });
-      return json({ ok: true, decision: dec.decision, queued });
+      if (queueError) return json({ ok: true, decision: freeApplied ? "conversa_livre" : dec.decision, queue_error: queueError.message });
+      return json({ ok: true, decision: freeApplied ? "conversa_livre" : dec.decision, queued });
     }
     return json({ ok: true, decision: dec.decision });
   } catch (e) {
