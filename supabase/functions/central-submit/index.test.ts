@@ -40,3 +40,10 @@ Deno.test('troca repassa tamanho desejado e produto ao banco, que decide pelo in
 Deno.test('pedido de tamanho acima de 200 caracteres é recusado',async()=>{
  let calls=0;const db={rpc:async()=>{calls++;return {data:null,error:null};}};const r=await centralHandler('submit',db,async()=>true,async()=>true)(new Request('http://localhost',{method:'POST',body:JSON.stringify({token,type:'troca',item_id:item,quantity:1,reason:'tamanho',detail:'Ficou pequeno',unused:true,desired:'x'.repeat(201)})}));await r.text();assert(r.status===400);assert(calls===0);
 });
+
+Deno.test('link agrupado aceita envio sem quantidade no topo (só items)', async () => {
+  let called = '';
+  const db = { rpc: async (n: string) => { called = n; return n === 'central_submit_group_atomic' ? { data: { id: 'x', existing: false }, error: null } : { data: null, error: null }; } };
+  const res = await centralHandler('submit', db, async () => true, async () => true)(new Request('http://localhost', { method: 'POST', body: JSON.stringify({ token: 'a'.repeat(43), type: 'devolucao', items: [{ item_id: crypto.randomUUID(), quantity: 1 }], reason: 'tamanho', detail: 'ficou pequeno', unused: true }) }));
+  if (res.status !== 200 || called !== 'central_submit_group_atomic') throw new Error('status ' + res.status + ' ' + called);
+});
