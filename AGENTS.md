@@ -74,6 +74,7 @@
 - ERP product source: switches default shopify; ERP-only ids erp-product:/erp-variant:, promo key erp:<master>; public pages use service-only erp_catalog_public_items.
 - Live catalog: own tables; catalog orders skip cart-notify; public via live-catalog; one open cart/customer. Editors reuse EventCatalogManager (wizard Crossell).
 - PDV revenue/commission reads sales via lib/pos/commissionSales (live by expedition finish) + saleNet so screens agree.
+- Seller PIN: only via RPCs pos_seller_verify_pin/set_pin/pin_status; never select pin_code in browser.
 - Chat side panels: EmbeddedDialog inside a Dialog root (DialogTitle throws otherwise).
 ## Permanent security rules
 - New public tables: RLS, no anon, explicit policies/grants; backups/temp are service_role-only.
@@ -83,5 +84,4 @@
 - Frontend edge calls always use the session token.
 - Finish with zero no-RLS tables; anon EXECUTE only for the documented public list.
 - Code search: RPC search_product_code_keys (fuzzy, cap 200).
-- Seller PIN is checked/changed only via RPCs pos_seller_verify_pin/pos_seller_set_pin/pos_seller_pin_status; never select pin_code in the browser (Folha access hardening phase 1).
 - Escala: see src/components/pos/escala/AGENTS.md.
