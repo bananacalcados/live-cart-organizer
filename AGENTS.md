@@ -74,7 +74,6 @@
 - ERP product source: switches default shopify; ERP-only ids erp-product:/erp-variant:, promo key erp:<master>; public pages use service-only erp_catalog_public_items.
 - Live catalog: own tables; catalog orders skip cart-notify; public via live-catalog; one open cart/customer. Editors reuse EventCatalogManager (wizard Crossell).
 - PDV revenue/commission reads sales via lib/pos/commissionSales (live by expedition finish) + saleNet so screens agree.
-- Seller PIN: only via RPCs pos_seller_verify_pin/set_pin/pin_status; never select pin_code in browser.
 - Chat side panels: EmbeddedDialog inside a Dialog root (DialogTitle throws otherwise).
 ## Permanent security rules
 - New public tables: RLS, no anon, explicit policies/grants; backups/temp are service_role-only.
