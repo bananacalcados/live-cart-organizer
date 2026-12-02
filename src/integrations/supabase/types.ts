@@ -34437,6 +34437,10 @@ export type Database = {
         }
         Returns: Json
       }
+      erp_photo_color_key: {
+        Args: { p_color: string; p_master: string }
+        Returns: string
+      }
       escala_aprovar_excecao: {
         Args: { p_aprovar: boolean; p_id: string; p_justificativa?: string }
         Returns: Json

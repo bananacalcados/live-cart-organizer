@@ -84,3 +84,4 @@
 - Finish with zero no-RLS tables; anon EXECUTE only for the documented public list.
 - Code search: RPC search_product_code_keys (fuzzy, cap 200).
 - Escala: see src/components/pos/escala/AGENTS.md.
+- ERP photo color: every DB path picks product_color_photos via erp_photo_color_key (always photo_color_slug), color photo first then "geral", because product_color_codes.color_key can hold raw labels like "branco/marinho".
