@@ -9570,20 +9570,25 @@ export type Database = {
           barcode: string | null
           code_read: string | null
           created_at: string
+          expected_product: string | null
+          expected_sku: string | null
           expedition_order_id: string | null
           expedition_order_item_id: string | null
           flow: string
           id: string
+          input_kind: string | null
           method: string
           operator_id: string | null
           operator_name: string | null
           product_name: string | null
           quantity: number
+          release_reason: string | null
           sale_id: string | null
           sale_item_id: string | null
           sku: string | null
           stage: string
           store_id: string | null
+          validation: string | null
           variant_code: string | null
           variant_id: string | null
           variant_name: string | null
@@ -9593,20 +9598,25 @@ export type Database = {
           barcode?: string | null
           code_read?: string | null
           created_at?: string
+          expected_product?: string | null
+          expected_sku?: string | null
           expedition_order_id?: string | null
           expedition_order_item_id?: string | null
           flow: string
           id?: string
+          input_kind?: string | null
           method: string
           operator_id?: string | null
           operator_name?: string | null
           product_name?: string | null
           quantity?: number
+          release_reason?: string | null
           sale_id?: string | null
           sale_item_id?: string | null
           sku?: string | null
           stage: string
           store_id?: string | null
+          validation?: string | null
           variant_code?: string | null
           variant_id?: string | null
           variant_name?: string | null
@@ -9615,20 +9625,25 @@ export type Database = {
           barcode?: string | null
           code_read?: string | null
           created_at?: string
+          expected_product?: string | null
+          expected_sku?: string | null
           expedition_order_id?: string | null
           expedition_order_item_id?: string | null
           flow?: string
           id?: string
+          input_kind?: string | null
           method?: string
           operator_id?: string | null
           operator_name?: string | null
           product_name?: string | null
           quantity?: number
+          release_reason?: string | null
           sale_id?: string | null
           sale_item_id?: string | null
           sku?: string | null
           stage?: string
           store_id?: string | null
+          validation?: string | null
           variant_code?: string | null
           variant_id?: string | null
           variant_name?: string | null
@@ -20969,6 +20984,7 @@ export type Database = {
           cst_pis: string | null
           expedition_completed_qty: number
           expedition_conference_qty: number
+          expedition_legacy_completed_qty: number
           expedition_picked_qty: number
           expedition_waiting_qty: number
           fiscal_unit_price: number | null
@@ -20986,8 +21002,9 @@ export type Database = {
           unidade_comercial: string | null
           unit_price: number
           variant_name: string | null
+          _exp_item_needed: number | null
         }
-        ComputedFields: never
+        ComputedFields: "_exp_item_needed"
         Insert: {
           aliq_cofins?: number | null
           aliq_icms?: number | null
@@ -21005,6 +21022,7 @@ export type Database = {
           cst_pis?: string | null
           expedition_completed_qty?: number
           expedition_conference_qty?: number
+          expedition_legacy_completed_qty?: number
           expedition_picked_qty?: number
           expedition_waiting_qty?: number
           fiscal_unit_price?: number | null
@@ -21040,6 +21058,7 @@ export type Database = {
           cst_pis?: string | null
           expedition_completed_qty?: number
           expedition_conference_qty?: number
+          expedition_legacy_completed_qty?: number
           expedition_picked_qty?: number
           expedition_waiting_qty?: number
           fiscal_unit_price?: number | null
@@ -21298,6 +21317,9 @@ export type Database = {
           expedition_group_id: string | null
           expedition_stage: string | null
           expedition_status: string
+          expedition_stock_missing: boolean
+          expedition_stock_missing_at: string | null
+          expedition_stock_missing_note: string | null
           expedition_waiting_products: boolean
           external_order_id: string | null
           external_source: string | null
@@ -21415,6 +21437,9 @@ export type Database = {
           expedition_group_id?: string | null
           expedition_stage?: string | null
           expedition_status?: string
+          expedition_stock_missing?: boolean
+          expedition_stock_missing_at?: string | null
+          expedition_stock_missing_note?: string | null
           expedition_waiting_products?: boolean
           external_order_id?: string | null
           external_source?: string | null
@@ -21530,6 +21555,9 @@ export type Database = {
           expedition_group_id?: string | null
           expedition_stage?: string | null
           expedition_status?: string
+          expedition_stock_missing?: boolean
+          expedition_stock_missing_at?: string | null
+          expedition_stock_missing_note?: string | null
           expedition_waiting_products?: boolean
           external_order_id?: string | null
           external_source?: string | null
@@ -32866,6 +32894,24 @@ export type Database = {
       _dispatch_can_read: { Args: Record<PropertyKey, never>; Returns: boolean }
       _erp_fold: { Args: { p: string }; Returns: string }
       _exchange_desk_staff: { Args: { p_uid: string }; Returns: boolean }
+      _exp_code_known: { Args: { p_code: string }; Returns: boolean }
+      _exp_item_codes: {
+        Args: { p_barcode: string; p_sku: string }
+        Returns: string[]
+      }
+      _exp_item_needed: {
+        Args: {
+          i: Omit<
+            Database["public"]["Tables"]["pos_sale_items"]["Row"],
+            Database["public"]["Tables"]["pos_sale_items"]["ComputedFields"]
+          >
+        }
+        Returns: number
+      }
+      _exp_item_valid_units: { Args: { p_item: string }; Returns: number }
+      _exp_norm: { Args: { p: string }; Returns: string }
+      _exp_read_name: { Args: { p_code: string }; Returns: string }
+      _exp_scan_keys: { Args: { p_code: string }; Returns: string[] }
       _group_draft_owner: { Args: { p_id: string }; Returns: string }
       _group_draft_signature: { Args: { p_id: string }; Returns: string }
       _is_group_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
@@ -34077,6 +34123,55 @@ export type Database = {
         }
         Returns: Json
       }
+      expedition_clear_stock_missing: {
+        Args: { p_note: string; p_operator_name?: string; p_sale_id: string }
+        Returns: Json
+      }
+      expedition_divergence_report: {
+        Args: {
+          p_from: string
+          p_limit?: number
+          p_offset?: number
+          p_to: string
+        }
+        Returns: {
+          dia: string
+          divergencias: number
+          expedidor: string
+          faltas_estoque: number
+          leituras_ok: number
+          liberacoes: number
+        }[]
+      }
+      expedition_mark_stock_missing: {
+        Args: {
+          p_note?: string
+          p_operator_name?: string
+          p_sale_id: string
+          p_sale_item_id: string
+        }
+        Returns: Json
+      }
+      expedition_register_scan: {
+        Args: {
+          p_code: string
+          p_input_kind?: string
+          p_operator_name?: string
+          p_sale_ids: string[]
+          p_stage?: string
+        }
+        Returns: Json
+      }
+      expedition_release_unit: {
+        Args: {
+          p_operator_name?: string
+          p_password: string
+          p_reason: string
+          p_sale_item_id: string
+        }
+        Returns: Json
+      }
+      expedition_scan_pending: { Args: { p_sale_ids: string[] }; Returns: Json }
       expedition_update_sale_items: {
         Args: { p_items: Json; p_sale_id: string }
         Returns: Json

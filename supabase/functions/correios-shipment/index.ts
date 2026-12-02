@@ -229,6 +229,13 @@ Deno.serve(withAccessLog("correios-shipment", async (req) => {
       if (!resolved.sender) { if (b.dry_run) return reply({ dry_run: true, ok: false, problems: [resolved.problem], summary: { ...summaryBase, nfes: nfes.map((n) => ({ numero: n.numero, serie: n.serie, chave: n.chave })) } }); throw fail(resolved.problem || 'Emitente não encontrado'); }
       const { payload, problems } = buildPrePostagemPayload({ sender: resolved.sender, sale, serviceCode: String(option.service_code), pkg: quote.package as any, nfes, reference: sale.id.slice(0, 8) });
       const summary = { ...summaryBase, remetente: { nome: payload.remetente.nome, cnpj: payload.remetente.cpfCnpj }, nfes: nfes.map((n) => ({ numero: n.numero, serie: n.serie, chave: n.chave })) };
+      // Bipagem obrigatória da caixa: sem leitura válida de cada unidade não sai etiqueta de envio.
+      const { data: scan, error: scanErr } = await userClient.rpc('expedition_scan_pending', { p_sale_ids: ids });
+      if (scanErr) throw new Error('Não foi possível conferir a bipagem dos itens');
+      const pendingScan = ((scan as any)?.items || []).filter((i: any) => Number(i.valid) < Number(i.needed));
+      const scanProblem = (scan as any)?.stock_missing ? 'Pedido travado por falta de estoque: fale com a cliente antes de gerar a etiqueta'
+        : pendingScan.length ? `Bipe a caixa antes de gerar a etiqueta: ${pendingScan.map((i: any) => `${i.product_name} (${i.valid}/${i.needed})`).join(', ')}` : null;
+      if (scanProblem) { if (b.dry_run) return reply({ dry_run: true, ok: false, problems: [scanProblem], payload, summary }); throw fail(scanProblem); }
       if (b.dry_run) return reply({ dry_run: true, simulated: !!b.simulate_service_code, ok: !problems.length, problems, payload, summary });
       if (problems.length) throw fail(problems.join('; '));
       const ins = await db.from('correios_shipments').insert({ sale_id: sale.id, group_id: sale.expedition_group_id, sale_ids: ids, servico_codigo: option.service_code, servico_nome: option.service, status: 'criada', request: payload, nfe_chaves: nfes.map((n) => n.chave), package: quote.package, price: option.price, created_by: userId }).select('*').single();

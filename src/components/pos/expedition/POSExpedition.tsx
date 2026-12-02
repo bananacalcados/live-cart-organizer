@@ -29,6 +29,7 @@ import {
   mergeExpeditionGroup,
 } from "./expeditionTypes";
 import { ExpConferenceDialog } from "./ExpConferenceDialog";
+import { ExpDivergenceReport } from "./ExpDivergenceReport";
 import { ExpAvulsoEditDialog } from "./ExpAvulsoEditDialog";
 import { ExpOrderEditDialog } from "./ExpOrderEditDialog";
 import { ExpItemsEditDialog } from "./ExpItemsEditDialog";
@@ -737,6 +738,11 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
     <div className="flex flex-col h-full bg-pos-bg">
       {allStores && !showExchanges && eventStoreIds.map(id => <StoreEventListener key={id} storeId={id} refresh={() => void loadRef.current()} />)}
       {!showExchanges && <SupportGuardBanner className="m-3 mb-0" />}
+      {!showExchanges && orders.some((o) => o.expedition_stock_missing) && (
+        <div className="m-3 mb-0 rounded-lg border-4 border-destructive bg-destructive/10 p-3 text-base font-black text-destructive">
+          ⛔ {orders.filter((o) => o.expedition_stock_missing).length} pedido(s) travado(s) por FALTA DE ESTOQUE: falar com a cliente antes de enviar. Proibido mandar outro modelo.
+        </div>
+      )}
       {/* Header */}
       <div className="px-4 py-4 border-b border-pos-border bg-pos-card">
         <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -750,6 +756,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
             </p>
           </div>
           <div className={`flex items-center gap-2 flex-wrap ${showExchanges ? "hidden" : ""}`}>
+            <ExpDivergenceReport />
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-pos-muted-text" />
               <Input
@@ -1387,6 +1394,11 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                                 {isWaitingIncomplete(o)
                                   ? "AGUARDANDO RESTANTE DOS PRODUTOS"
                                   : "COMPLETO — PRONTO PARA CONFERÊNCIA"}
+                              </Badge>
+                            )}
+                            {o.expedition_stock_missing && (
+                              <Badge className="bg-destructive text-destructive-foreground text-base font-black px-4 py-2 uppercase">
+                                ⛔ FALTA DE ESTOQUE — FALAR COM A CLIENTE (NÃO TROCAR O MODELO)
                               </Badge>
                             )}
                             {o.expedition_waiting_products && stage !== "aguardando" && (

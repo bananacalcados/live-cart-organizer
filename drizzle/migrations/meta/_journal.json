@@ -2423,6 +2423,13 @@
       "when": 1796155828599,
       "tag": "0345_exchange_eligibility_faixa",
       "breakpoints": true
+    },
+    {
+      "idx": 346,
+      "version": "7",
+      "when": 1796220587792,
+      "tag": "0346_expedition_box_scan_required",
+      "breakpoints": true
     }
   ]
 }

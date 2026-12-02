@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 
-export type ProtectedArea = "fiscal" | "folha" | "rh";
+export type ProtectedArea = "fiscal" | "folha" | "rh" | "expedicao";
 
 const key = (area: ProtectedArea) => `area-unlocked:${area}`;
 

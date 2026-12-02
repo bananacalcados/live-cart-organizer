@@ -93,48 +93,56 @@ async function scan(input: HTMLElement, code: string) {
   fireEvent.keyDown(input, { key: "Enter" });
 }
 
-describe("PDV — conferência", () => {
-  it("código antigo registra o texto original e a linha inteira com quantidade 2", async () => {
-    renderPos(2);
-    await scan(await screen.findByPlaceholderText("Bipe o código de barras..."), " 7891234567895 ");
-    expect(await screen.findByText("BIPADO")).toBeInTheDocument();
-    await waitFor(() => expect(scanEntries).toHaveLength(1));
-    expect(scanEntries[0]).toMatchObject({ flow: "pos", stage: "conferencia", method: "codigo_antigo", code_read: " 7891234567895 ", quantity: 2, sale_id: "sale1", sale_item_id: "i1", store_id: "store1" });
-  });
+describe("PDV — conferência com bipagem obrigatória da caixa", () => {
+  const typeCode = (input: HTMLElement, code: string, gapMs: number) => {
+    let t = 1000;
+    const spy = vi.spyOn(performance, "now").mockImplementation(() => (t += gapMs));
+    for (const ch of code) { fireEvent.keyDown(input, { key: ch }); }
+    fireEvent.change(input, { target: { value: code } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    spy.mockRestore();
+  };
+  const pending = (valid: number) => ({ data: { stock_missing: false, items: [{ id: "i1", product_name: "Tênis Teste", valid, needed: 1, has_real_code: true }] }, error: null });
 
-  it("etiqueta nova registra variação resolvida", async () => {
-    rpc.mockResolvedValue({ data: [resolved], error: null });
+  it("não existe mais marcar manual nem vincular código", async () => {
+    rpc.mockImplementation(async (name: string) => name === "expedition_scan_pending" ? pending(0) : { data: null, error: null });
     renderPos();
-    await scan(await screen.findByPlaceholderText("Bipe o código de barras..."), "T101-37");
-    await waitFor(() => expect(scanEntries).toHaveLength(1));
-    expect(scanEntries[0]).toMatchObject({ method: "etiqueta_nova", code_read: "T101-37", variant_code: "T101-37", variant_id: "v1", quantity: 1 });
+    expect(await screen.findByText(/FALTA BIPAR/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Marcar manual" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Bipar" })).toBeNull();
   });
 
-  it("marcar manual registra manual e código nulo", async () => {
-    renderPos(2);
-    fireEvent.click(await screen.findByRole("button", { name: "Marcar manual" }));
-    await waitFor(() => expect(scanEntries).toHaveLength(1));
-    expect(scanEntries[0]).toMatchObject({ method: "manual", code_read: null, quantity: 2 });
-  });
-
-  it("vincular e bipar registra somente depois do vínculo", async () => {
+  it("código digitado não conta e não chega ao servidor", async () => {
+    rpc.mockImplementation(async (name: string) => name === "expedition_scan_pending" ? pending(0) : { data: null, error: null });
     renderPos();
-    await scan(await screen.findByPlaceholderText("Bipe o código de barras..."), "9999");
-    expect(await screen.findByText(/Vincular código 9999/)).toBeInTheDocument();
-    expect(scanEntries).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "VINCULAR E BIPAR" }));
-    await waitFor(() => expect(scanEntries).toHaveLength(1));
-    expect(scanEntries[0]).toMatchObject({ method: "vincular", code_read: "9999", barcode: "9999", quantity: 1 });
+    typeCode(await screen.findByPlaceholderText(/Bipe a etiqueta da caixa/), "7891234567895", 250);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/digitado não vale/)));
+    expect(rpc.mock.calls.some(([n]) => n === "expedition_register_scan")).toBe(false);
   });
 
-  it("rejeição do insert mantém o item bipado e não mostra erro", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    scanInsert = (entry) => { scanEntries.push(entry); return Promise.reject(new Error("offline")); };
+  it("leitura do leitor vai para o servidor e marca a caixa bipada", async () => {
+    let valid = 0;
+    rpc.mockImplementation(async (name: string) => {
+      if (name === "expedition_scan_pending") return pending(valid);
+      if (name === "expedition_register_scan") { valid = 1; return { data: { status: "ok", product_name: "Tênis Teste", valid: 1, needed: 1 }, error: null }; }
+      return { data: null, error: null };
+    });
     renderPos();
-    await scan(await screen.findByPlaceholderText("Bipe o código de barras..."), "7891234567895");
-    expect(await screen.findByText("BIPADO")).toBeInTheDocument();
-    await waitFor(() => expect(warn).toHaveBeenCalled());
-    expect(toast.error).not.toHaveBeenCalled();
+    typeCode(await screen.findByPlaceholderText(/Bipe a etiqueta da caixa/), "7891234567895", 5);
+    expect(await screen.findByText(/CAIXA BIPADA/)).toBeInTheDocument();
+    expect(rpc).toHaveBeenCalledWith("expedition_register_scan", expect.objectContaining({ p_sale_ids: ["sale1"], p_code: "7891234567895", p_input_kind: "leitor" }));
+  });
+
+  it("produto de outro modelo mostra o alerta vermelho e não conta", async () => {
+    rpc.mockImplementation(async (name: string) => {
+      if (name === "expedition_scan_pending") return pending(0);
+      if (name === "expedition_register_scan") return { data: { status: "divergencia", read_name: "Samba 2040 Nude", expected: "Tênis Teste" }, error: null };
+      return { data: null, error: null };
+    });
+    renderPos();
+    typeCode(await screen.findByPlaceholderText(/Bipe a etiqueta da caixa/), "7890000000035", 5);
+    expect(await screen.findByText(/PRODUTO ERRADO/)).toBeInTheDocument();
+    expect(screen.getByText(/FALTA BIPAR/)).toBeInTheDocument();
   });
 });
 

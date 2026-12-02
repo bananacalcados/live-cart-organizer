@@ -1,5 +1,8 @@
 import { finishExpedition } from "@/lib/pos/expeditionActions";
-import { matchExpeditionScan } from "@/lib/pos/expeditionScanMatch";
+import { clearStockMissing, createScannerGuard, loadBoxScanPending, markStockMissing, playWrongProductAlarm, registerBoxScan, releaseBoxScan, type BoxScanPending } from "@/lib/pos/boxScan";
+import { ProductLabelPrintDialog } from "@/components/inventory/ProductLabelPrintDialog";
+import { useTeamIdentity } from "@/hooks/chat/useTeamIdentity";
+import { Textarea } from "@/components/ui/textarea";
 import { useItemPhotos } from "@/hooks/useItemPhotos";
 import { itemPhotoKey } from "@/lib/pos/itemPhotoCache";
 import { ItemPhotoThumb } from "@/components/pos/ItemPhotoThumb";
@@ -13,7 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { CheckCircle2, Loader2, ScanBarcode, FileText, Truck, Send, Link2, Pencil, Copy, Download, FileCode2 } from "lucide-react";
+import { CheckCircle2, Loader2, ScanBarcode, FileText, Truck, Send, AlertTriangle, Printer, ShieldCheck, PackageX, Pencil, Copy, Download, FileCode2 } from "lucide-react";
 import { openFiscalDocument } from "@/lib/openFiscalDocument";
 
 import { ExpOrder, brl, isCarrierWithTracking, isMototaxi, isPickup, trackingLink } from "./expeditionTypes";
@@ -33,9 +36,6 @@ import { sendTrackingWhatsApp } from "@/lib/pos/trackingSend";
 import { trackingCarrierFor } from "@/lib/logistics/trackingInput";
 import { attachRealTracking, getPublicTrackingCode, publicTrackingUrl } from "@/lib/shipmentTracking";
 import { TrackingVarValues, formatShippingAddress, renderTrackingMessage } from "@/lib/pos/trackingMessage";
-import { isNewStockLabelCode, resolveStockLabelCode, type ResolvedStockCode } from "@/lib/inventoryStockCode";
-import { itemMatchesResolvedStockLabel } from "@/lib/stockLabelMatch";
-import { logExpeditionScan, type ExpeditionScanMethod } from "@/lib/expeditionScanLog";
 
 
 interface Props {
@@ -179,9 +179,22 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
   const [numbers, setNumbers] = useState<UazapiNumberOption[]>([]);
   const [numberId, setNumberId] = useState<string>("");
   const [showEdit, setShowEdit] = useState(false);
-  const [linkCode, setLinkCode] = useState<string | null>(null);
-  const [linkItemId, setLinkItemId] = useState<string>("");
-  const [linking, setLinking] = useState(false);
+  // Bipagem obrigatória da caixa: contagem vem do servidor, nunca de clique.
+  const { senderName: operatorName } = useTeamIdentity();
+  const scanGuard = useRef(createScannerGuard());
+  const [scanCounts, setScanCounts] = useState<Record<string, BoxScanPending["items"][number]>>({});
+  const [stockMissing, setStockMissing] = useState<boolean>(!!order.expedition_stock_missing);
+  const [wrongAlert, setWrongAlert] = useState<{ read: string; expected: string } | null>(null);
+  const [scanBusy, setScanBusy] = useState(false);
+  const [releaseItem, setReleaseItem] = useState<ExpOrder["items"][number] | null>(null);
+  const [releasePwd, setReleasePwd] = useState("");
+  const [releaseReason, setReleaseReason] = useState("");
+  const [stockItem, setStockItem] = useState<ExpOrder["items"][number] | null>(null);
+  const [stockNote, setStockNote] = useState("");
+  const [resolveOpen, setResolveOpen] = useState(false);
+  const [resolveNote, setResolveNote] = useState("");
+  const [labelItem, setLabelItem] = useState<ExpOrder["items"][number] | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
   const [templates, setTemplates] = useState<TrackingTemplate[]>([]);
   const [templateId, setTemplateId] = useState<string>("");
   const [showTplEditor, setShowTplEditor] = useState(false);
@@ -237,102 +250,98 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
     [order.items, checks],
   );
 
-  const logPosScan = (
-    item: ExpOrder["items"][number],
-    method: ExpeditionScanMethod,
-    codeRead: string | null,
-    resolved: ResolvedStockCode | null = null,
-  ) => {
-    logExpeditionScan({
-      flow: "pos",
-      stage: "conferencia",
-      method,
-      code_read: codeRead,
-      variant_code: resolved?.code || null,
-      variant_id: resolved?.variant_id || null,
-      sale_id: item.sale_id || order.id,
-      sale_item_id: item.id,
-      product_name: item.product_name,
-      variant_name: item.variant_name,
-      sku: item.sku,
-      barcode: item.barcode,
-      quantity: Math.max(1, Number(item.expedition_conference_qty) || Number(item.quantity) || 1),
-      store_id: storeId || order.store_id || null,
-    });
-  };
-
-  const handleScan = async (raw?: string, methodOverride?: ExpeditionScanMethod) => {
-    const rawCode = raw ?? scanInput;
-    const code = rawCode.replace(/\s/g, "");
-    if (!code) return;
-    let result: Awaited<ReturnType<typeof matchExpeditionScan>> = { item: undefined, resolved: null, alreadyScanned: false };
-    try { result = await matchExpeditionScan(order.items, rawCode, item => !checks[item.id]?.scanned, storeId || order.store_id || null); }
-    catch { /* Same legacy behavior: resolver failure follows code-not-found path. */ }
-    const { item, resolved } = result;
-
-    if (item) {
-      setChecks((p) => ({ ...p, [item.id]: { ...p[item.id], scanned: true } }));
-      logPosScan(item, methodOverride || (resolved ? "etiqueta_nova" : "codigo_antigo"), methodOverride === "manual" ? null : rawCode, methodOverride ? null : resolved);
-      setScanInput("");
-      toast.success(`Bipado: ${item.product_name}`);
-      return;
-    }
-    if (order.items.some((i) => i.barcode === code) || (resolved && order.items.some((i) => itemMatchesResolvedStockLabel(i, resolved)))) {
-      toast.error("Este código já foi bipado");
-      setScanInput("");
-      return;
-    }
-    // Código não vinculado (ex.: produto veio da Shopify/Tiny com outro GTIN).
-    // Buscamos o produto no catálogo do PDV e oferecemos vincular ao item do pedido.
-    let found: any = null;
+  const refreshScanCounts = async () => {
     try {
-      const { data } = await supabase
-        .from("pos_products")
-        .select("name, sku, barcode")
-        .or(`barcode.eq.${code},sku.eq.${code}`)
-        .limit(1)
-        .maybeSingle();
-      found = data;
-    } catch {
-      /* ignore */
-    }
-    const pending = order.items.filter((i) => !checks[i.id]?.scanned);
-    if (!pending.length) {
-      toast.error("Todos os itens deste pedido já foram bipados");
-      setScanInput("");
-      return;
-    }
-    setLinkItemId(pending.length === 1 ? pending[0].id : "");
-    setLinkCode(code);
-    toast.info(found ? `Código de "${found.name}" não vinculado a este pedido` : "Código não encontrado no pedido");
-  };
-
-  const confirmLink = async () => {
-    if (!linkCode || !linkItemId) return toast.error("Selecione o item correspondente");
-    setLinking(true);
-    try {
-      const { error } = await supabase
-        .from("pos_sale_items")
-        .update({ barcode: linkCode })
-        .eq("id", linkItemId);
-      if (error) throw error;
-      const it = order.items.find((i) => i.id === linkItemId);
-      if (it) {
-        it.barcode = linkCode;
-        logPosScan(it, "vincular", linkCode);
-      }
-      setChecks((p) => ({ ...p, [linkItemId]: { ...p[linkItemId], scanned: true } }));
-      toast.success("Código vinculado ao item e bipado");
-      setLinkCode(null);
-      setLinkItemId("");
-      setScanInput("");
+      const pending = await loadBoxScanPending(groupIds);
+      const map = Object.fromEntries(pending.items.map((i) => [i.id, i]));
+      setScanCounts(map);
+      setStockMissing(pending.stock_missing);
+      setChecks((p) => {
+        const next = { ...p };
+        for (const it of order.items) {
+          const c = map[it.id];
+          if (next[it.id]) next[it.id] = { ...next[it.id], scanned: !!c && Number(c.valid) >= Number(c.needed) };
+        }
+        return next;
+      });
     } catch (e: any) {
-      toast.error(e.message || "Erro ao vincular código");
-    } finally {
-      setLinking(false);
+      toast.error(e.message || "Não consegui carregar a bipagem");
     }
   };
 
+  useEffect(() => {
+    if (open) void refreshScanCounts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, order.id]);
+
+  const handleScan = async (inputKind: "leitor" | "camera" = "leitor") => {
+    const code = scanInput.replace(/\s/g, "");
+    setScanInput("");
+    if (!code || scanBusy) return;
+    setScanBusy(true);
+    try {
+      const r = await registerBoxScan(groupIds, code, inputKind, operatorName);
+      if (r.status === "ok") {
+        setWrongAlert(null);
+        toast.success(`Caixa conferida: ${r.product_name} (${r.valid}/${r.needed})`);
+      } else if (r.status === "repetido") {
+        toast.error("Essa caixa já foi bipada — todas as unidades desse produto já estão conferidas");
+      } else {
+        playWrongProductAlarm();
+        setWrongAlert({
+          read: r.status === "desconhecido" ? `Código ${code} não cadastrado` : `${r.read_name || "Outro produto"} (código ${code})`,
+          expected: r.expected || "—",
+        });
+      }
+      await refreshScanCounts();
+    } catch (e: any) {
+      toast.error(e.message || "Não consegui registrar a leitura");
+    } finally {
+      setScanBusy(false);
+    }
+  };
+
+  const confirmRelease = async () => {
+    if (!releaseItem) return;
+    if (releaseReason.trim().length < 5) return toast.error("Informe o motivo da liberação");
+    setActionBusy(true);
+    try {
+      await releaseBoxScan(releaseItem.id, releasePwd, releaseReason.trim(), operatorName);
+      toast.success("Unidade liberada sem bipar — registrado");
+      setReleaseItem(null); setReleasePwd(""); setReleaseReason("");
+      await refreshScanCounts();
+    } catch (e: any) {
+      toast.error(e.message || "Não foi possível liberar");
+    } finally { setActionBusy(false); }
+  };
+
+  const confirmStockMissing = async () => {
+    if (!stockItem) return;
+    setActionBusy(true);
+    try {
+      await markStockMissing(stockItem.sale_id || order.id, stockItem.id, stockNote.trim(), operatorName);
+      toast.warning("Pedido travado por falta de estoque. A equipe precisa falar com a cliente.");
+      setStockItem(null); setStockNote("");
+      await refreshScanCounts();
+      onRefresh?.();
+    } catch (e: any) {
+      toast.error(e.message || "Não foi possível marcar a falta");
+    } finally { setActionBusy(false); }
+  };
+
+  const confirmResolve = async () => {
+    if (resolveNote.trim().length < 5) return toast.error("Conte o que foi combinado com a cliente");
+    setActionBusy(true);
+    try {
+      for (const sid of groupIds) await clearStockMissing(sid, resolveNote.trim(), operatorName);
+      toast.success("Falta de estoque resolvida");
+      setResolveOpen(false); setResolveNote("");
+      await refreshScanCounts();
+      onRefresh?.();
+    } catch (e: any) {
+      toast.error(e.message || "Não foi possível destravar");
+    } finally { setActionBusy(false); }
+  };
 
   const emitNfe = async () => {
     if (emissionLock.current) return;
@@ -460,7 +469,8 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
   };
 
   const finish = async () => {
-    if (!allScanned) return toast.error("Bipe todos os itens antes de finalizar");
+    if (stockMissing) return toast.error("Pedido travado por falta de estoque: fale com a cliente antes");
+    if (!allScanned) return toast.error("Bipe a caixa de todos os pares antes de finalizar");
     if (!allChecked) return toast.error("Confirme o checklist de todos os itens");
     if (!carrier) return toast.error("Selecione a forma de envio");
     if (isCarrierWithTracking(carrier) && !tracking.trim())
@@ -512,17 +522,35 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
                 autoFocus
                 value={scanInput}
                 onChange={(e) => setScanInput(e.target.value)}
+                onPaste={(e) => { e.preventDefault(); toast.error("Não dá para colar: bipe a caixa com o leitor"); }}
+                onDrop={(e) => e.preventDefault()}
+                autoComplete="off"
                 onKeyDown={(e) => {
+                  scanGuard.current.keyDown(e.key);
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    handleScan();
+                    const code = scanInput.replace(/\s/g, "");
+                    if (!scanGuard.current.take(code)) {
+                      setScanInput("");
+                      toast.error("Código digitado não vale. Bipe a etiqueta da caixa com o leitor.");
+                      return;
+                    }
+                    void handleScan("leitor");
                   }
                 }}
-                placeholder="Bipe o código de barras..."
+                placeholder="Bipe a etiqueta da caixa com o leitor..."
                 className="h-12 text-lg font-bold"
+                disabled={scanBusy}
               />
-              <Button size="lg" onClick={() => handleScan()}>Bipar</Button>
             </div>
+            <p className="mt-1 text-sm font-semibold text-pos-muted-text">Só vale a leitura do leitor. Digitar ou colar o código não conta.</p>
+            {stockMissing && (
+              <div className="mt-3 rounded-lg border-4 border-destructive bg-destructive/10 p-3">
+                <p className="text-lg font-black text-destructive flex items-center gap-2"><PackageX className="h-6 w-6" /> FALTA DE ESTOQUE — PEDIDO TRAVADO</p>
+                <p className="text-sm font-semibold">Fale com a cliente. É proibido mandar outro modelo no lugar.{order.expedition_stock_missing_note ? ` (${order.expedition_stock_missing_note})` : ""}</p>
+                <Button size="sm" variant="outline" className="mt-2" onClick={() => setResolveOpen(true)}>Resolver falta de estoque</Button>
+              </div>
+            )}
 
             <div className="mt-3 space-y-2">
               {order.items.map((it) => {
@@ -542,15 +570,34 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-lg font-black">{it.quantity}x {brl(it.unit_price)}</span>
-                        {c?.scanned ? (
-                          <Badge className="bg-exp-done text-white text-sm font-bold">BIPADO</Badge>
-                        ) : (
-                          <Button size="sm" variant="outline" onClick={() => handleScan(it.barcode || "", "manual")}>
-                            Marcar manual
-                          </Button>
-                        )}
+                        {(() => {
+                          const sc = scanCounts[it.id];
+                          const needed = sc ? Number(sc.needed) : Number(it.quantity) || 0;
+                          const valid = sc ? Math.min(Number(sc.valid), needed) : 0;
+                          return c?.scanned ? (
+                            <Badge className="bg-exp-done text-white text-sm font-bold">CAIXA BIPADA {valid}/{needed}</Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-sm font-bold border-destructive text-destructive">FALTA BIPAR {valid}/{needed}</Badge>
+                          );
+                        })()}
                       </div>
                     </div>
+                    {!c?.scanned && (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {scanCounts[it.id] && !scanCounts[it.id].has_real_code && (
+                          <Badge variant="destructive" className="text-xs">Sem código real cadastrado — imprima a etiqueta</Badge>
+                        )}
+                        <Button size="sm" variant="outline" onClick={() => setLabelItem(it)} disabled={!it.sku}>
+                          <Printer className="h-4 w-4 mr-1" /> Imprimir etiqueta
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => setStockItem(it)}>
+                          <PackageX className="h-4 w-4 mr-1" /> Falta de estoque
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setReleaseItem(it)}>
+                          <ShieldCheck className="h-4 w-4 mr-1" /> Liberar sem bipar (admin)
+                        </Button>
+                      </div>
+                    )}
                     {/* Cor e tamanho em destaque: é aqui que o envio sai errado. */}
                     <div className="mt-3 grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-3">
                       <div className="rounded-lg border-4 border-exp-check bg-exp-check/10 px-4 py-2 min-w-0">
@@ -769,51 +816,73 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
           </Button>
         </div>
 
-        {/* Vincular código de barras desconhecido a um item do pedido */}
-        <Dialog open={!!linkCode} onOpenChange={(v) => !v && setLinkCode(null)}>
-          <DialogContent className="max-w-lg">
+        {/* Produto errado: alerta vermelho grande, a leitura não conta. */}
+        <Dialog open={!!wrongAlert} onOpenChange={(v) => !v && setWrongAlert(null)}>
+          <DialogContent className="max-w-xl border-8 border-destructive bg-destructive text-destructive-foreground">
             <DialogHeader>
-              <DialogTitle className="text-xl font-black flex items-center gap-2">
-                <Link2 className="h-5 w-5 text-exp-check" /> Vincular código {linkCode}
+              <DialogTitle className="text-3xl font-black flex items-center gap-3">
+                <AlertTriangle className="h-10 w-10" /> PRODUTO ERRADO — não confere com o pedido
               </DialogTitle>
             </DialogHeader>
-            <div className="space-y-3">
-              <p className="text-base font-semibold text-pos-muted-text">
-                Este código não está cadastrado no item. Selecione o produto correspondente para vincular
-                permanentemente — as próximas bipagens vão funcionar.
-              </p>
-              <Select value={linkItemId} onValueChange={setLinkItemId}>
-                <SelectTrigger className="h-12 text-base">
-                  <SelectValue placeholder="Selecione o item do pedido" />
-                </SelectTrigger>
-                <SelectContent>
-                  {order.items
-                    .filter((i) => !checks[i.id]?.scanned)
-                    .map((i) => (
-                      <SelectItem key={i.id} value={i.id} className="text-base">
-                        {[
-                          i.product_name,
-                          variantColorLabel(i.variant_name, i.size),
-                          i.size && `Tam ${i.size}`,
-                        ]
-                          .filter(Boolean)
-                          .join(" • ")}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-              <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setLinkCode(null)}>
-                  Cancelar
-                </Button>
-                <Button onClick={confirmLink} disabled={linking} className="font-black bg-exp-check text-white">
-                  {linking ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <Link2 className="h-4 w-4 mr-1" />}
-                  VINCULAR E BIPAR
-                </Button>
-              </div>
+            <div className="space-y-2 text-lg font-bold">
+              <p>Lido: {wrongAlert?.read}</p>
+              <p>O pedido espera: {wrongAlert?.expected}</p>
+              <p className="text-base">Essa leitura não contou e ficou registrada como divergência. Separe o produto certo.</p>
+            </div>
+            <Button size="lg" variant="secondary" className="font-black" onClick={() => setWrongAlert(null)}>Entendi</Button>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog open={!!releaseItem} onOpenChange={(v) => { if (!v) { setReleaseItem(null); setReleasePwd(""); setReleaseReason(""); } }}>
+          <DialogContent className="max-w-lg">
+            <DialogHeader><DialogTitle className="text-xl font-black">Liberar sem bipar — {releaseItem?.product_name}</DialogTitle></DialogHeader>
+            <p className="text-sm font-semibold text-pos-muted-text">Só para quem tem permissão (padrão: admin). Libera 1 unidade e fica registrado com o motivo.</p>
+            <div className="space-y-2">
+              <Label>Senha de liberação da Expedição</Label>
+              <Input type="password" autoComplete="off" value={releasePwd} onChange={(e) => setReleasePwd(e.target.value)} />
+              <Label>Motivo (obrigatório)</Label>
+              <Textarea value={releaseReason} onChange={(e) => setReleaseReason(e.target.value)} placeholder="Ex.: caixa sem etiqueta e produto conferido visualmente pelo admin" />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setReleaseItem(null)}>Cancelar</Button>
+              <Button onClick={confirmRelease} disabled={actionBusy || !releasePwd || releaseReason.trim().length < 5}>
+                {actionBusy && <Loader2 className="h-4 w-4 animate-spin mr-1" />} Liberar 1 unidade
+              </Button>
             </div>
           </DialogContent>
         </Dialog>
+
+        <Dialog open={!!stockItem} onOpenChange={(v) => { if (!v) { setStockItem(null); setStockNote(""); } }}>
+          <DialogContent className="max-w-lg">
+            <DialogHeader><DialogTitle className="text-xl font-black">Falta de estoque — {stockItem?.product_name}</DialogTitle></DialogHeader>
+            <p className="text-sm font-semibold">O pedido fica travado e aparece um alerta para a equipe falar com a cliente. Não mande outro modelo no lugar.</p>
+            <Textarea value={stockNote} onChange={(e) => setStockNote(e.target.value)} placeholder="Observação (opcional): onde procurou, tamanho que faltou..." />
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setStockItem(null)}>Cancelar</Button>
+              <Button variant="destructive" onClick={confirmStockMissing} disabled={actionBusy}>Travar por falta de estoque</Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog open={resolveOpen} onOpenChange={setResolveOpen}>
+          <DialogContent className="max-w-lg">
+            <DialogHeader><DialogTitle className="text-xl font-black">Resolver falta de estoque</DialogTitle></DialogHeader>
+            <Textarea value={resolveNote} onChange={(e) => setResolveNote(e.target.value)} placeholder="O que foi combinado com a cliente? (ex.: aceitou esperar a reposição)" />
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setResolveOpen(false)}>Cancelar</Button>
+              <Button onClick={confirmResolve} disabled={actionBusy || resolveNote.trim().length < 5}>Destravar pedido</Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        {labelItem && (
+          <ProductLabelPrintDialog
+            masterSku={String(labelItem.sku || "").split("-")[0] || labelItem.sku || null}
+            productName={labelItem.product_name || undefined}
+            open={!!labelItem}
+            onOpenChange={(v) => { if (!v) { setLabelItem(null); void refreshScanCounts(); } }}
+          />
+        )}
 
         {showEdit && (
           <ExpOrderEditDialog

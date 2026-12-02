@@ -127,6 +127,8 @@ export interface ExpOrder {
   shipped_source?: string | null;
   /** Pedido avançou com produto faltando — aviso grande "AGUARDANDO PRODUTO PRA FAZER ENVIO". */
   expedition_waiting_products?: boolean | null;
+  expedition_stock_missing?: boolean | null;
+  expedition_stock_missing_note?: string | null;
 
   shipping_carrier: string | null;
   shipping_cost: number | null;
@@ -308,7 +310,7 @@ export async function fetchExpeditionOrders(
     if (!pageIds.length) return [];
   }
   const SALE_COLS =
-    "id, store_id, created_at, paid_at, total, discount, subtotal, status, sale_type, payment_method, payment_method_detail, payment_gateway, payment_details, notes, customer_id, customer_name, customer_phone, customer_email, customer_cpf, shipping_address, shipping_notes, shipping_cost, seller_id, event_id, source_order_id, expedition_stage, expedition_group_id, expedition_finished_at, shipped_at, shipped_source, shipping_carrier, tracking_code, tracking_carrier, courier_name, pickup_store_id, has_gift, gift_description, gift_added_at, gift_after_completion, payment_on_delivery, expected_payment_method, delivery_payment_received_at, delivery_payment_method, pickup_date, is_store_pickup, is_sedex, shipping_type, sales_channel, expedition_waiting_products";
+    "id, store_id, created_at, paid_at, total, discount, subtotal, status, sale_type, payment_method, payment_method_detail, payment_gateway, payment_details, notes, customer_id, customer_name, customer_phone, customer_email, customer_cpf, shipping_address, shipping_notes, shipping_cost, seller_id, event_id, source_order_id, expedition_stage, expedition_group_id, expedition_finished_at, shipped_at, shipped_source, shipping_carrier, tracking_code, tracking_carrier, courier_name, pickup_store_id, has_gift, gift_description, gift_added_at, gift_after_completion, payment_on_delivery, expected_payment_method, delivery_payment_received_at, delivery_payment_method, pickup_date, is_store_pickup, is_sedex, shipping_type, sales_channel, expedition_waiting_products, expedition_stock_missing, expedition_stock_missing_note";
 
 
   const itemStage = stage === "separacao" || stage === "aguardando" || stage === "conferencia";
@@ -532,6 +534,8 @@ export function mergeExpeditionGroup(list: ExpOrder[]): ExpOrder {
       sorted.map((o) => o.gift_description).filter(Boolean).join(" | ") || master.gift_description,
     gift_after_completion: sorted.some((o) => !!o.gift_after_completion),
     expedition_waiting_products: sorted.some((o) => !!o.expedition_waiting_products),
+    expedition_stock_missing: sorted.some((o) => !!o.expedition_stock_missing),
+    expedition_stock_missing_note: sorted.map((o) => o.expedition_stock_missing_note).filter(Boolean).join(" | ") || null,
     payment_on_delivery: sorted.some((o) => !!o.payment_on_delivery),
     expected_payment_method:
       sorted.find((o) => o.payment_on_delivery && o.expected_payment_method)?.expected_payment_method ||
