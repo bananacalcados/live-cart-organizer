@@ -39,3 +39,45 @@ Deno.test("troca com vários pedidos: pergunta qual produto, sem link", async ()
   assert(out.text.includes("Tênis A") && out.text.includes("Tênis B") && !out.text.includes("Tênis C"));
   assertEquals(finalDecision(out, orders as any).reason, "perguntou_qual_produto");
 });
+
+const asked = (txt: string, at: string) => ({ from: "loja" as const, text: txt, at });
+const keyOf = (m: Record<string, string>) => (r: string) => m[r] ?? null;
+Deno.test("'Todos' depois da lista de 4 do mesmo pacote: um link agrupado, sem repetir a pergunta", async () => {
+  const orders = [o("P1", "Tenis New Balance Luxo 530", "2026-11-16"), o("P2", "Tenis New Balance 9060 Beatriz", "2026-11-16"), o("P3", "Tenis Adidas Samba Com Renda", "2026-11-16"), o("P4", "Tenis New Balance Luxo 530", "2026-11-16")];
+  const conv2 = [
+    { from: "cliente" as const, text: "quero devolver", at: "2026-12-01T18:29:00Z" },
+    asked("Hayslana, qual destes produtos você quer devolver?\n• ...", "2026-12-01T18:29:30Z"),
+    { from: "cliente" as const, text: "Todos 🥺", at: "2026-12-01T18:30:00Z" },
+    { from: "cliente" as const, text: "Vocês não vão me responder nada?", at: "2026-12-02T17:36:00Z" },
+  ];
+  const deps = { ...base(orders, {}), now: Date.parse("2026-12-02T18:00:00Z"), shipmentKey: keyOf({ P1: "g:1", P2: "g:1", P3: "g:1", P4: "g:1" }) };
+  const out = await runAgent(cfg, "x", "", "Hayslana", tri("devolucao"), conv2, deps as any, () => {});
+  assertEquals(out.handoff, null);
+  assertEquals(out.linkGroups, [{ refs: ["P1", "P2", "P3", "P4"], tipo: "devolucao" }]);
+  assertEquals(finalDecision(out, orders as any), { decision: "enviar_link", reason: "link_agrupado_envio" });
+  assertStringIncludes(out.text, "{{link1}}");
+  assert(!out.text.includes("qual destes produtos"));
+});
+Deno.test("2 pedidos de envios diferentes: 2 links, um por envio", async () => {
+  const orders = [o("P1", "Tênis Nike Air"), o("P2", "Sandália Bege")];
+  const conv2 = [asked("Ana, qual destes produtos você quer devolver?", "2026-11-17T10:00:00Z"), { from: "cliente" as const, text: "os dois", at: "2026-11-17T10:01:00Z" }];
+  const out = await runAgent(cfg, "x", "", "Ana", tri("devolucao"), conv2, { ...base(orders, {}), shipmentKey: keyOf({ P1: "g:1", P2: "g:2" }) } as any, () => {});
+  assertEquals(out.linkGroups?.map((g) => g.refs), [["P1"], ["P2"]]);
+  assertEquals(finalDecision(out, orders as any).reason, "links_por_envio");
+  assert(out.text.includes("{{link1}}") && out.text.includes("{{link2}}"));
+});
+Deno.test("citando dois produtos pelo nome seleciona só esses", async () => {
+  const orders = [o("P1", "Tênis Nike Air"), o("P2", "Sandália Bege"), o("P3", "Bota Preta")];
+  const conv2 = [asked("qual destes produtos você quer devolver?", "2026-11-17T10:00:00Z"), { from: "cliente" as const, text: "a sandália e a bota preta", at: "2026-11-17T10:01:00Z" }];
+  const out = await runAgent(cfg, "x", "", null, tri("devolucao"), conv2, { ...base(orders, {}), shipmentKey: keyOf({ P2: "g:1", P3: "g:1" }) } as any, () => {});
+  assertEquals(out.linkGroups, [{ refs: ["P2", "P3"], tipo: "devolucao" }]);
+});
+Deno.test("resposta que não dá para entender depois da pergunta: equipe, nunca a mesma pergunta de novo", async () => {
+  const orders = [o("P1", "Tênis A"), o("P2", "Tênis B"), o("P3", "Tênis C"), o("P4", "Tênis D")];
+  const conv2 = [asked("qual destes produtos você quer devolver?", "2026-11-17T10:00:00Z"), { from: "cliente" as const, text: "Oi", at: "2026-11-17T10:01:00Z" }];
+  const out = await runAgent(cfg, "x", "", null, tri("devolucao"), conv2, base(orders, {}) as any, () => {});
+  assertEquals(out.handoff?.motivo, "selecao_produto_nao_entendida");
+  assert(!out.text.includes("qual destes produtos"));
+  const two = await runAgent(cfg, "x", "", null, tri("devolucao"), [conv2[0], { from: "cliente" as const, text: "os dois", at: "2026-11-17T10:01:00Z" }], base(orders, {}) as any, () => {});
+  assertEquals(two.handoff?.motivo, "selecao_produto_nao_entendida");
+});

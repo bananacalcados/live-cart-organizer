@@ -7,6 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
+import CentralGroupForm, { type CentralGroupSubmit } from '@/components/central/CentralGroupForm';
 import { centralCall, type CentralContext, type CentralOption, type CentralResult, type CentralType } from '@/lib/centralApi';
 
 const labels: Record<string, string> = {
@@ -88,6 +89,16 @@ export default function CentralPublicPage({ type }: { type: CentralType }) {
     finally { setBusy(false); }
   }
 
+  async function submitGroup(data: CentralGroupSubmit) {
+    if (busy) return;
+    setBusy(true); setError('');
+    try {
+      setResult(await centralCall<CentralResult>('central-submit', { token, type, ...data }));
+      setContext(await centralCall<CentralContext>('central-resolve', { token, type }));
+    } catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível enviar.'); }
+    finally { setBusy(false); }
+  }
+
   return <div className="min-h-screen bg-background text-foreground">
     <header className="border-b"><div className="mx-auto flex max-w-xl items-center gap-3 px-4 py-4">
       <img src="/images/banana-logo.png" alt="Banana Calçados" className="h-12 w-12 object-contain" />
@@ -141,7 +152,8 @@ export default function CentralPublicPage({ type }: { type: CentralType }) {
               </div> : <p className="text-sm">Aguarde as orientações da nossa equipe para devolver o produto.</p>}
             </div>)}
           </section>}
-          {!allBusy && <section className="space-y-5">
+          {context.group && !allBusy && <CentralGroupForm type={type} items={context.items} ordersCount={context.orders_count || 2} busy={busy} onSubmit={submitGroup} />}
+          {!context.group && !allBusy && <section className="space-y-5">
             {context.progress.length > 0 && <h2 className="text-lg font-bold">Solicitar para outro item</h2>}
             <div className="space-y-2"><label className="font-semibold" htmlFor="central-item">Qual produto?</label>
               <Select value={item} onValueChange={v => { setItem(v); setResult(null); setChosen(''); setQuantity(1); setStage(1); setOptions([]); setShowExchangeOffer(false); }}>

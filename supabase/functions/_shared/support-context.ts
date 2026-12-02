@@ -43,7 +43,7 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
     }
   } else conv = await loadConversation(sb, s.phone, s.whatsapp_number_id, opts.until);
   let s8 = s.channel === "instagram" ? "" : String(s.phone || "").replace(/\D/g, "").slice(-8);
-  const saleIds = new Map<string, string>(); const saleShip = new Map<string, string | null>(); const itemSku = new Map<string, string | null>();
+  const saleIds = new Map<string, string>(); const saleShip = new Map<string, string | null>(); const shipKeys = new Map<string, string | null>(); const itemSku = new Map<string, string | null>();
   const sims = new Map<string, any>();
   let reverseRows: any[] = [];
   let orders: OrderCtx[] = []; let nome: string | null = null;
@@ -65,7 +65,7 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
     nome = conversationName;
   }
   if (opts.saleId || s8.length === 8) {
-    let saleQuery = sb.from("pos_sales").select("id,created_at,sales_channel,status,customer_name,status_cancelamento,shipped_at,expedition_finished_at");
+    let saleQuery = sb.from("pos_sales").select("id,created_at,sales_channel,status,customer_name,status_cancelamento,shipped_at,expedition_finished_at,expedition_group_id,tracking_code");
     saleQuery = opts.saleId ? saleQuery.eq("id", opts.saleId) : saleQuery.eq("phone_suffix8", s8);
     // Pedido original também pelo telefone da reversa/troca (mesmos 8 dígitos): venda "cancelada por troca/devolução" segue valendo para o suporte.
     const linked = new Set<string>();
@@ -81,11 +81,11 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
       .in("status", ["completed", "paid"]).order("created_at", { ascending: false }).limit(5);
     const extraIds = [...linked].filter((id) => !(sales ?? []).some((x: any) => x.id === id));
     const { data: extra } = extraIds.length
-      ? await sb.from("pos_sales").select("id,created_at,sales_channel,status,customer_name,status_cancelamento,motivo_cancelamento,shipped_at,expedition_finished_at").in("id", extraIds).in("status", ["completed", "paid"])
+      ? await sb.from("pos_sales").select("id,created_at,sales_channel,status,customer_name,status_cancelamento,motivo_cancelamento,shipped_at,expedition_finished_at,expedition_group_id,tracking_code").in("id", extraIds).in("status", ["completed", "paid"])
       : { data: [] };
     const valid = [...(sales ?? []), ...(extra ?? [])].filter((x: any) => String(x.status_cancelamento ?? "") !== "cancelado" || linked.has(x.id)).slice(0, 5);
     const ids = valid.map((x: any) => x.id);
-    for (const x of valid) saleShip.set(x.id, x.shipped_at ?? null); // só data de envio real (sem ela → análise humana)
+    for (const x of valid) { saleShip.set(x.id, x.shipped_at ?? null); shipKeys.set(x.id, x.expedition_group_id ? `g:${x.expedition_group_id}` : x.tracking_code ? `t:${x.tracking_code}` : null); } // só data de envio real (sem ela → análise humana)
     const [{ data: items }, { data: simRows }] = await Promise.all([
       ids.length ? sb.from("pos_sale_items").select("sale_id,product_name,size,variant_name,quantity,sku").in("sale_id", ids) : Promise.resolve({ data: [] }),
       ids.length ? sb.from("shipment_simulations").select("id,sale_id,tracking_code,stage,stage_history,posted_at,delivered_at,incident_type,merged_into_id,real_events,created_at").in("sale_id", ids) : Promise.resolve({ data: [] }),
@@ -156,6 +156,8 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
       return t?.enviado_em ?? saleShip.get(id) ?? null;
     },
     customerReceivedDate: async (_ref, shippedAt) => customerReceiptFromConversation(conv, shippedAt, Date.parse(opts.until ?? new Date().toISOString())),
+    // Mesmo pacote = mesmo grupo de expedição ou mesmo rastreio (pedidos unificados).
+    shipmentKey: (ref) => { const id = saleIds.get(ref); return id ? shipKeys.get(id) ?? null : null; },
     tracking: async (ref) => trackingFromSim(sims.get(saleIds.get(ref) ?? ""), opts.shareLastEvent),
     consultRefund: async (ref) => {
       const id = saleIds.get(ref);

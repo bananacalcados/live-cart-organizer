@@ -21,6 +21,8 @@ const body = z.discriminatedUnion('action', [
     package: z.object({ peso_g: z.number().int().min(100).max(30000), c: z.number().min(15).max(100), l: z.number().min(10).max(100), a: z.number().min(1).max(100) }).optional(),
     return_items: z.array(z.object({ sale_item_id: z.string().uuid(), quantidade: z.number().int().min(1).max(99) })).min(1).max(30),
     reason: z.string().max(200).optional().nullable(), sale_id: z.string().uuid(), dry_run: z.boolean().optional(),
+    // Pacote com vários pedidos: um só código; cada pedido extra ganha a própria linha e a própria nota de devolução.
+    extra_sales: z.array(z.object({ sale_id: z.string().uuid(), return_items: z.array(z.object({ sale_item_id: z.string().uuid(), quantidade: z.number().int().min(1).max(99) })).min(1).max(30) })).max(9).optional(),
   }),
   z.object({ action: z.literal('sales'), phone: z.string().min(8).max(20) }),
   z.object({ action: z.literal('retry'), id: z.string().uuid() }),
@@ -145,50 +147,26 @@ Deno.serve(withAccessLog("correios-reverse", async (req) => {
       const settings = await loadCorreiosSettings(db);
       const store = { ...(settings.remetente as any), nome: (settings.remetente as any)?.nome_etiqueta || 'Banana Calçados' };
       const markErr = async (msg: string) => { await db.from('correios_reverse_shipments').update({ status: 'erro', error_message: msg, updated_at: new Date().toISOString() }).eq('id', row.id); throw Object.assign(fail(msg, 502), { marked: true }); };
-      let nf: any = null;
-      try {
-        // Pré-checagem completa (XML/original, endereço, CFOP/CST e devolucao-guard) antes de qualquer emissão real.
-        const preReq = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/nfe-devolucao-emitir`, { method: 'POST', headers: { ...(await internalCallHeaders()), 'Content-Type': 'application/json' }, body: JSON.stringify({ reverse_shipment_id: row.id, dry_run: true }) });
-        const pre = await preReq.json().catch(() => null);
-        if (pre?.skip) await markErr('A venda não tem NF-e autorizada; sem ela não dá para emitir a nota de devolução');
-        if (pre?.precheck_ok !== true || pre?.decision?.action === 'block') {
-          await markErr(String(pre?.precheck_error || pre?.warning || pre?.error || 'Pré-checagem da nota de devolução não passou').slice(0, 500));
-        }
-        const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/nfe-devolucao-emitir`, { method: 'POST', headers: { ...(await internalCallHeaders()), 'Content-Type': 'application/json' }, body: JSON.stringify({ reverse_shipment_id: row.id }) });
-        nf = await r.json().catch(() => null);
-      } catch (e) { nf = { error: e instanceof Error ? e.message : String(e) }; }
-      if (nf?.skip) await markErr('A venda não tem NF-e autorizada; sem ela não dá para emitir a nota de devolução');
-      if (nf?.status !== 'authorized') await markErr(nf?.contingencia ? 'Nota de devolução na fila da SEFAZ (fora do ar). Tente "Tentar de novo" em alguns minutos' : `Nota de devolução não autorizada: ${String(nf?.error || nf?.message || 'erro desconhecido').slice(0, 220)}`);
-      const { data: doc } = await db.from('fiscal_documents').select('id,numero,chave_acesso').eq('id', nf.document_id).maybeSingle();
-      if (!doc?.chave_acesso || !doc?.numero) await markErr('Nota de devolução autorizada sem número/chave — confira no Fiscal');
-      row.devolucao_doc_id = doc!.id;
-      // Vincula a nota à troca/devolução ABERTA da mesma venda (só se for uma e ainda sem nota),
-      // para a conferência reconhecer a nota e nunca emitir outra.
-      try {
-        const { data: open } = await db.from('trocas_devolucoes').select('id, devolucao_doc_id')
-          .eq('pedido_original_id', row.sale_id).not('status', 'in', '(concluida,cancelada)').limit(2);
-        const alvo = (open || []).length === 1 ? open![0] : null;
-        let livre = !!alvo && !alvo.devolucao_doc_id;
-        if (alvo?.devolucao_doc_id) {
-          const { data: cur } = await db.from('fiscal_documents').select('status').eq('id', alvo.devolucao_doc_id).maybeSingle();
-          livre = !cur || !['authorized', 'pending_sefaz'].includes(String(cur.status));
-        }
-        if (alvo && livre) {
-          await db.from('fiscal_documents').update({ troca_devolucao_id: alvo.id }).eq('id', doc!.id).is('troca_devolucao_id', null);
-          await db.from('trocas_devolucoes').update({ devolucao_doc_id: doc!.id, chave_devolucao: doc!.chave_acesso }).eq('id', alvo.id);
-        }
-      } catch (e) { console.error('[correios-reverse] vínculo com troca falhou', e); }
+      const doc = await emitReturnNf(row, markErr);
+      row.devolucao_doc_id = doc.id;
+      // Reversa agrupada: cada pedido do mesmo pacote tem a própria nota (linhas-membro), mesma pré-postagem.
+      const { data: members } = await db.from('correios_reverse_shipments').select('*').eq('group_parent_id', row.id).order('created_at');
+      for (const m of members || []) {
+        const memberErr = async (msg: string) => { await db.from('correios_reverse_shipments').update({ status: 'erro', error_message: msg, updated_at: new Date().toISOString() }).eq('id', m.id); return markErr(`Pedido agrupado: ${msg}`); };
+        const md = await emitReturnNf(m, memberErr);
+        m.devolucao_doc_id = md.id;
+      }
       // Quem recebe a mercadoria é quem emitiu a nota de entrada: o CNPJ do destinatário precisa ser o da chave da nota.
       // A NF pode ser de CNPJ diferente do contrato (Correios aceitam). O DESTINATÁRIO da pré-postagem,
       // porém, precisa ser um CNPJ vinculado ao cartão: se o emitente da nota não for, usa o destinatário padrão.
       const emitCnpj = String(doc!.chave_acesso).slice(6, 20);
       const { data: cfgRow } = await db.from('app_settings').select('value').eq('key', 'correios_reverse_allowed_cnpjs').maybeSingle();
       store.cnpj = reverseDestinationCnpj(emitCnpj, reverseAllowedCnpjs(cfgRow?.value, String((settings.token_meta as any)?.cnpj || '')));
-      const diag = { cartao_postagem: settings.cartao_postagem, contrato: settings.contrato, destinatario_cnpj: store.cnpj, nf_emitente_cnpj: emitCnpj, nf_numero: doc!.numero };
+      const diag = { cartao_postagem: settings.cartao_postagem, contrato: settings.contrato, destinatario_cnpj: store.cnpj, nf_emitente_cnpj: emitCnpj, nf_numero: doc!.numero, agrupada: (members || []).map((m: any) => m.sale_id) };
       const ad = row.address || {};
       const cust = { nome: row.customer_name, cpf: row.customer_cpf, telefone: row.customer_phone, email: row.request?.remetente?.email || null, cep: ad.cep, logradouro: ad.logradouro, numero: ad.numero, complemento: ad.complemento, bairro: ad.bairro, cidade: ad.cidade, uf: ad.uf };
       const valid = reverseValidity(new Date());
-      const decl = (row.return_items || []).map((i: any) => ({ conteudo: i.nome, quantidade: i.quantidade, valor: i.valor_pago }));
+      const decl = [row, ...(members || [])].flatMap((r: any) => (r.return_items || []).map((i: any) => ({ conteudo: i.nome, quantidade: i.quantidade, valor: i.valor_pago })));
       const { payload, problems } = buildReversePayload({ customer: cust, store, serviceCode: row.servico_codigo, pkg: row.package || REVERSE_DEFAULT_PACKAGE, items: decl, validUntilBr: valid.br, reference: row.idempotency_key.slice(0, 8), invoice: { numero: doc!.numero, chave: doc!.chave_acesso } });
       if (problems.length) await markErr(problems.join('; '));
       await db.from('correios_reverse_shipments').update({ request: payload, valid_until: valid.iso, status: 'criada', error_message: null, updated_at: new Date().toISOString() }).eq('id', row.id);
@@ -205,8 +183,49 @@ Deno.serve(withAccessLog("correios-reverse", async (req) => {
         await markErr(e instanceof Error ? e.message : 'Correios: falha ao criar a reversa');
       }
       try { row = await emitLabel(row); }
-      catch (e) { if ((e as any)?.noPdf) return row; const msg = e instanceof Error ? e.message : 'Falha ao emitir etiqueta'; await db.from('correios_reverse_shipments').update({ error_message: msg }).eq('id', row.id); row.error_message = msg; }
+      catch (e) { if (!(e as any)?.noPdf) { const msg = e instanceof Error ? e.message : 'Falha ao emitir etiqueta'; await db.from('correios_reverse_shipments').update({ error_message: msg }).eq('id', row.id); row.error_message = msg; } }
+      if ((members || []).length) {
+        await db.from('correios_reverse_shipments').update({ prepostagem_id: row.prepostagem_id, codigo_objeto: row.codigo_objeto, valid_until: row.valid_until, status: row.status === 'erro' ? 'criada' : row.status, label_path: row.label_path ?? null, error_message: null, response: { agrupada_em: row.id, diag }, updated_at: new Date().toISOString() }).eq('group_parent_id', row.id);
+      }
       return row;
+    };
+
+    // Emite (ou reaproveita) a NF-e de devolução de UMA linha (venda) e liga à troca aberta dessa venda.
+    const emitReturnNf = async (row: any, markErr: (msg: string) => Promise<never>) => {
+      let nf: any = null;
+      try {
+        // Pré-checagem completa (XML/original, endereço, CFOP/CST e devolucao-guard) antes de qualquer emissão real.
+        const preReq = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/nfe-devolucao-emitir`, { method: 'POST', headers: { ...(await internalCallHeaders()), 'Content-Type': 'application/json' }, body: JSON.stringify({ reverse_shipment_id: row.id, dry_run: true }) });
+        const pre = await preReq.json().catch(() => null);
+        if (pre?.skip) await markErr('A venda não tem NF-e autorizada; sem ela não dá para emitir a nota de devolução');
+        if (pre?.precheck_ok !== true || pre?.decision?.action === 'block') {
+          await markErr(String(pre?.precheck_error || pre?.warning || pre?.error || 'Pré-checagem da nota de devolução não passou').slice(0, 500));
+        }
+        const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/nfe-devolucao-emitir`, { method: 'POST', headers: { ...(await internalCallHeaders()), 'Content-Type': 'application/json' }, body: JSON.stringify({ reverse_shipment_id: row.id }) });
+        nf = await r.json().catch(() => null);
+      } catch (e) { nf = { error: e instanceof Error ? e.message : String(e) }; }
+      if (nf?.skip) await markErr('A venda não tem NF-e autorizada; sem ela não dá para emitir a nota de devolução');
+      if (nf?.status !== 'authorized') await markErr(nf?.contingencia ? 'Nota de devolução na fila da SEFAZ (fora do ar). Tente "Tentar de novo" em alguns minutos' : `Nota de devolução não autorizada: ${String(nf?.error || nf?.message || 'erro desconhecido').slice(0, 220)}`);
+      const { data: doc } = await db.from('fiscal_documents').select('id,numero,chave_acesso').eq('id', nf.document_id).maybeSingle();
+      if (!doc?.chave_acesso || !doc?.numero) await markErr('Nota de devolução autorizada sem número/chave — confira no Fiscal');
+      await db.from('correios_reverse_shipments').update({ devolucao_doc_id: doc!.id }).eq('id', row.id);
+      // Vincula a nota à troca/devolução ABERTA da mesma venda (só se for uma e ainda sem nota),
+      // para a conferência reconhecer a nota e nunca emitir outra.
+      try {
+        const { data: open } = await db.from('trocas_devolucoes').select('id, devolucao_doc_id')
+          .eq('pedido_original_id', row.sale_id).not('status', 'in', '(concluida,cancelada)').limit(2);
+        const alvo = (open || []).length === 1 ? open![0] : null;
+        let livre = !!alvo && !alvo.devolucao_doc_id;
+        if (alvo?.devolucao_doc_id) {
+          const { data: cur } = await db.from('fiscal_documents').select('status').eq('id', alvo.devolucao_doc_id).maybeSingle();
+          livre = !cur || !['authorized', 'pending_sefaz'].includes(String(cur.status));
+        }
+        if (alvo && livre) {
+          await db.from('fiscal_documents').update({ troca_devolucao_id: alvo.id }).eq('id', doc!.id).is('troca_devolucao_id', null);
+          await db.from('trocas_devolucoes').update({ devolucao_doc_id: doc!.id, chave_devolucao: doc!.chave_acesso }).eq('id', alvo.id);
+        }
+      } catch (e) { console.error('[correios-reverse] vínculo com troca falhou', e); }
+      return doc!;
     };
 
     if (b.action === 'create') {
@@ -224,6 +243,17 @@ Deno.serve(withAccessLog("correios-reverse", async (req) => {
       const { data: saleItems } = await db.from('pos_sale_items').select('id,product_name,quantity,unit_price,sku,barcode').eq('sale_id', sale.id).limit(200);
       const ret = reverseReturnItems(saleItems || [], b.return_items, Number(sale.discount || 0));
       if (ret.problems.length) throw fail(ret.problems.join('; '));
+      // Pedidos extras do mesmo pacote: mesmo telefone, itens validados pela própria venda.
+      const extras: { sale_id: string; items: any[] }[] = [];
+      for (const x of b.extra_sales || []) {
+        if (x.sale_id === sale.id || extras.some((e) => e.sale_id === x.sale_id)) throw fail('Pedido repetido na reversa agrupada');
+        const { data: xs } = await db.from('pos_sales').select('id,discount,phone_suffix8').eq('id', x.sale_id).maybeSingle();
+        if (!xs || (xs.phone_suffix8 && xs.phone_suffix8 !== key)) throw fail('Pedido agrupado não é deste telefone');
+        const { data: xi } = await db.from('pos_sale_items').select('id,product_name,quantity,unit_price,sku,barcode').eq('sale_id', xs.id).limit(200);
+        const xr = reverseReturnItems(xi || [], x.return_items, Number(xs.discount || 0));
+        if (xr.problems.length) throw fail(xr.problems.join('; '));
+        extras.push({ sale_id: xs.id, items: xr.items });
+      }
       const cpf = String(b.customer.cpf || '').replace(/\D/g, '');
       if (cpf.length !== 11) throw fail('CPF da cliente é obrigatório: ela é a remetente e a nota de devolução sai no nome dela');
       const settings = await loadCorreiosSettings(db);
@@ -231,9 +261,9 @@ Deno.serve(withAccessLog("correios-reverse", async (req) => {
       const valid = reverseValidity(new Date());
       const pkg = b.package || REVERSE_DEFAULT_PACKAGE;
       // Prévia sem nota (a nota real entra em finish): valida os dados antes de emitir qualquer documento fiscal.
-      const decl = ret.items.map((i) => ({ conteudo: i.nome, quantidade: i.quantidade, valor: i.valor_pago }));
+      const decl = [...ret.items, ...extras.flatMap((e) => e.items)].map((i: any) => ({ conteudo: i.nome, quantidade: i.quantidade, valor: i.valor_pago }));
       const { payload, problems } = buildReversePayload({ customer: b.customer, store, serviceCode: svc.codigo, pkg, items: decl, validUntilBr: valid.br, reference: b.idempotency_key.slice(0, 8) });
-      if (b.dry_run) return reply({ dry_run: true, ok: !problems.length, problems, payload, return_items: ret.items });
+      if (b.dry_run) return reply({ dry_run: true, ok: !problems.length, problems, payload, return_items: ret.items, extra_sales: extras });
       if (problems.length) throw fail(problems.join('; '));
       const ins = await db.from('correios_reverse_shipments').insert({
         created_by: userId, customer_name: b.customer.nome, customer_phone: b.customer.telefone, customer_cpf: cpf,
@@ -244,6 +274,18 @@ Deno.serve(withAccessLog("correios-reverse", async (req) => {
         const { data: again } = await db.from('correios_reverse_shipments').select('*').eq('idempotency_key', b.idempotency_key).maybeSingle();
         if (again) return reply({ item: await withUrl(again), existing: true });
         throw new Error('Não foi possível registrar a reversa');
+      }
+      if (extras.length) {
+        const base = ins.data;
+        const { error: memErr } = await db.from('correios_reverse_shipments').insert(extras.map((e, n) => ({
+          created_by: userId, customer_name: base.customer_name, customer_phone: base.customer_phone, customer_cpf: base.customer_cpf, address: base.address,
+          sale_id: e.sale_id, return_items: e.items, reason: base.reason, servico_codigo: base.servico_codigo, servico_nome: base.servico_nome, package: base.package,
+          valid_until: base.valid_until, idempotency_key: `${b.idempotency_key}-m${n + 1}`.slice(0, 120), group_parent_id: base.id, status: 'criada',
+        })));
+        if (memErr) {
+          await db.from('correios_reverse_shipments').update({ status: 'erro', error_message: 'Falha ao registrar os pedidos agrupados' }).eq('id', base.id);
+          throw new Error('Não foi possível registrar os pedidos agrupados da reversa');
+        }
       }
       return reply({ item: await withUrl(await finish(ins.data)) });
     }

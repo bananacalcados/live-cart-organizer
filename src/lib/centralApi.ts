@@ -1,7 +1,7 @@
 import { supabase } from '@/integrations/supabase/client';
 
 export type CentralType = 'troca' | 'devolucao';
-export interface CentralItem { id: string; name: string; size: string | null; quantity: number; open?: boolean }
+export interface CentralItem { id: string; name: string; size: string | null; quantity: number; open?: boolean; order_label?: string }
 export interface CentralOption { id: string; name: string; size: string | null; color: string | null; image_url: string | null; in_stock: boolean; same_product: boolean }
 export interface CentralSimulation {
   dry_run: boolean;
@@ -25,7 +25,7 @@ export interface CentralResult {
 export interface CentralContext {
   first_name: string; type: CentralType; items: CentralItem[]; delivered_at: string | null; deadline_at: string | null;
   shipped_at?: string | null; requires_received_date?: boolean; received_date_min?: string | null; received_date_max?: string | null;
-  eligibility: string; used: boolean; require_product_choice?: boolean; is_test?: boolean; test_simulation?: CentralSimulation | null;
+  eligibility: string; used: boolean; group?: boolean; orders_count?: number; require_product_choice?: boolean; is_test?: boolean; test_simulation?: CentralSimulation | null;
   progress: { id: string; item_id: string | null; item_name?: string | null; item_size?: string | null; status: string; type: string; reason: string | null; reverse_code?: string | null; reverse_valid_until?: string | null }[];
 }
 

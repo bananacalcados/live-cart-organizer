@@ -4,7 +4,8 @@ import { CENTRAL_PENDING_TEXT } from './central-auto-reverse.ts';
 
 const base = z.object({ token: z.string().min(32).max(128).regex(/^[A-Za-z0-9_-]+$/), type: z.enum(['troca','devolucao']) });
 const resolveSchema = base.extend({ item_id: z.string().uuid().optional(), search: z.string().trim().max(100).default(''), offset: z.number().int().min(0).max(10000).default(0) });
-const submitSchema = base.extend({ item_id: z.string().uuid(), quantity: z.number().int().min(1).max(100), reason: z.enum(['tamanho','defeito','nao_gostou','produto_errado','outro']), detail: z.string().trim().min(3).max(1000), replacement_id: z.string().uuid().nullable().optional(), unused: z.boolean(), desired: z.string().trim().max(200).nullable().optional(), received_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() });
+const groupItems = z.array(z.object({ item_id: z.string().uuid(), quantity: z.number().int().min(1).max(100) })).min(1).max(20);
+const submitSchema = base.extend({ items: groupItems.optional(), item_id: z.string().uuid().optional(), quantity: z.number().int().min(1).max(100), reason: z.enum(['tamanho','defeito','nao_gostou','produto_errado','outro']), detail: z.string().trim().min(3).max(1000), replacement_id: z.string().uuid().nullable().optional(), unused: z.boolean(), desired: z.string().trim().max(200).nullable().optional(), received_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() });
 type Db = { rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: any; error: any }> };
 const response = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
 export async function hashCentralToken(token: string) {
@@ -32,7 +33,7 @@ export function settingsFlag(db: { from: (t: string) => any }) {
     return !error && data?.central_public_enabled === true;
   };
 }
-export function centralHandler(kind: 'resolve' | 'submit', db: Db, enabled: () => Promise<boolean>, limiter: CentralLimiter = dbLimiter(db), autoReverse: (requestId: string, type: 'troca' | 'devolucao') => Promise<Record<string, unknown> | null> = async () => null) {
+export function centralHandler(kind: 'resolve' | 'submit', db: Db, enabled: () => Promise<boolean>, limiter: CentralLimiter = dbLimiter(db), autoReverse: (requestId: string, type: 'troca' | 'devolucao', groupKey?: string | null) => Promise<Record<string, unknown> | null> = async () => null) {
   return async (req: Request) => {
     if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
     if (req.method !== 'POST') return response({ error: 'Solicitação inválida.' },405);
@@ -62,8 +63,15 @@ export function centralHandler(kind: 'resolve' | 'submit', db: Db, enabled: () =
       if (kind==='submit') {
         const s = submitSchema.parse(body);
         if (s.type==='devolucao' && s.replacement_id) return response({ error: 'Devolução não tem escolha de produto novo.' },400);
+        if (s.items) {
+          // Link agrupado (pacote com vários pedidos): vários itens num envio só.
+          name='central_submit_group_atomic';
+          Object.assign(args,{ p_items:s.items,p_reason:s.reason,p_detail:s.detail,p_unused:s.unused });
+        } else {
+        if (!s.item_id) return response({ error: 'Escolha um item.' },400);
         name='central_submit_atomic';
         Object.assign(args,{ p_item:s.item_id,p_quantity:s.quantity,p_reason:s.reason,p_detail:s.detail,p_replacement:s.replacement_id ?? null,p_unused:s.unused,p_desired:s.type==='troca' ? (s.desired || null) : null,p_received_date:s.received_date ?? null });
+        }
         // Sem escolha obrigatória, o banco aprova e marca "produto novo a separar"; a conferência continua obrigatória.
       } else {
         const r=resolveSchema.parse(body);
@@ -78,7 +86,7 @@ export function centralHandler(kind: 'resolve' | 'submit', db: Db, enabled: () =
       }
       if (kind === 'submit' && data.id && !data.error) {
         try {
-          const automatic = await autoReverse(String(data.id), body.type);
+          const automatic = await autoReverse(String(data.id), body.type, typeof data.group_key === 'string' ? data.group_key : null);
           if (automatic) Object.assign(data, automatic);
         } catch {
           Object.assign(data, { status: 'escalado', reason: CENTRAL_PENDING_TEXT });

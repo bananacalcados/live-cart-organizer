@@ -4665,6 +4665,7 @@ export type Database = {
           customer_phone: string
           devolucao_doc_id: string | null
           error_message: string | null
+          group_parent_id: string | null
           id: string
           idempotency_key: string | null
           label_path: string | null
@@ -4694,6 +4695,7 @@ export type Database = {
           customer_phone: string
           devolucao_doc_id?: string | null
           error_message?: string | null
+          group_parent_id?: string | null
           id?: string
           idempotency_key?: string | null
           label_path?: string | null
@@ -4722,6 +4724,7 @@ export type Database = {
           customer_phone?: string
           devolucao_doc_id?: string | null
           error_message?: string | null
+          group_parent_id?: string | null
           id?: string
           idempotency_key?: string | null
           label_path?: string | null
@@ -9062,6 +9065,7 @@ export type Database = {
           fit_area: string | null
           fit_detail: string | null
           frenet_quote_id: string | null
+          group_key: string | null
           id: string
           intent_confirmation_note: string | null
           intent_confirmation_required: boolean
@@ -9130,6 +9134,7 @@ export type Database = {
           fit_area?: string | null
           fit_detail?: string | null
           frenet_quote_id?: string | null
+          group_key?: string | null
           id?: string
           intent_confirmation_note?: string | null
           intent_confirmation_required?: boolean
@@ -9197,6 +9202,7 @@ export type Database = {
           fit_area?: string | null
           fit_detail?: string | null
           frenet_quote_id?: string | null
+          group_key?: string | null
           id?: string
           intent_confirmation_note?: string | null
           intent_confirmation_required?: boolean
@@ -28145,6 +28151,7 @@ export type Database = {
           id: string
           incoming_text: string | null
           intent: string
+          link_groups: Json | null
           link_type: string | null
           message_row_id: string | null
           mode_at_creation: string
@@ -28201,6 +28208,7 @@ export type Database = {
           id?: string
           incoming_text?: string | null
           intent: string
+          link_groups?: Json | null
           link_type?: string | null
           message_row_id?: string | null
           mode_at_creation: string
@@ -28256,6 +28264,7 @@ export type Database = {
           id?: string
           incoming_text?: string | null
           intent?: string
+          link_groups?: Json | null
           link_type?: string | null
           message_row_id?: string | null
           mode_at_creation?: string
@@ -28436,6 +28445,7 @@ export type Database = {
           created_by_user: string | null
           customer_phone: string | null
           expires_at: string
+          group_sale_ids: string[] | null
           id: string
           is_test: boolean
           order_ref: string
@@ -28452,6 +28462,7 @@ export type Database = {
           created_by_user?: string | null
           customer_phone?: string | null
           expires_at?: string
+          group_sale_ids?: string[] | null
           id?: string
           is_test?: boolean
           order_ref: string
@@ -28467,6 +28478,7 @@ export type Database = {
           created_by_user?: string | null
           customer_phone?: string | null
           expires_at?: string
+          group_sale_ids?: string[] | null
           id?: string
           is_test?: boolean
           order_ref?: string
@@ -33321,6 +33333,17 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      _central_group_context: {
+        Args: { p_link: string; p_type: string }
+        Returns: Json
+      }
+      _central_group_delivery: {
+        Args: { p_sales: string[] }
+        Returns: {
+          delivered_at: string
+          delivered_source: string
+        }[]
+      }
       _check_exchange_eligibility_core: {
         Args: {
           p_customer_reported_date?: string
@@ -33394,6 +33417,10 @@ export type Database = {
       _pos_ids_for_variants: {
         Args: { p_gtins: string[]; p_skus: string[]; p_tiny: string[] }
         Returns: string[]
+      }
+      _support_hold_to_team: {
+        Args: { p_id: string; p_reason: string }
+        Returns: Json
       }
       _support_move_to_support_line: {
         Args: { p_by: string; p_number: string; p_phone: string }
@@ -33761,6 +33788,21 @@ export type Database = {
         Args: { p_hash: string; p_type: string }
         Returns: Json
       }
+      central_group_reverse_finish: {
+        Args: {
+          p_code: string
+          p_error: string
+          p_group_key: string
+          p_lead_reverse: string
+          p_message?: string
+          p_valid_until: string
+        }
+        Returns: Json
+      }
+      central_group_reverse_prepare: {
+        Args: { p_group_key: string }
+        Returns: Json
+      }
       central_link_access: {
         Args: { p_hash: string; p_type: string }
         Returns: string
@@ -33845,6 +33887,17 @@ export type Database = {
             }
             Returns: Json
           }
+      central_submit_group_atomic: {
+        Args: {
+          p_detail: string
+          p_hash: string
+          p_items: Json
+          p_reason: string
+          p_type: string
+          p_unused: boolean
+        }
+        Returns: Json
+      }
       central_test_link_ok: { Args: { p_hash: string }; Returns: boolean }
       central_test_simulation_finish: {
         Args: { p_request_id: string; p_simulation: Json }
@@ -34252,6 +34305,15 @@ export type Database = {
           p_target_path: string
         }
         Returns: string
+      }
+      create_support_group_link: {
+        Args: {
+          p_created_by_kind: string
+          p_customer_phone?: string
+          p_request_type: string
+          p_sale_ids: string[]
+        }
+        Returns: Json
       }
       create_support_link: {
         Args: {
@@ -38049,6 +38111,7 @@ export type Database = {
           id: string
           incoming_text: string | null
           intent: string
+          link_groups: Json | null
           link_type: string | null
           message_row_id: string | null
           mode_at_creation: string
@@ -38167,6 +38230,7 @@ export type Database = {
         Args: { p_id: string }
         Returns: undefined
       }
+      support_shipment_group: { Args: { p_sale: string }; Returns: string[] }
       support_staff_central_link: {
         Args: { p_phone?: string; p_sale_id: string; p_type: string }
         Returns: Json
@@ -38207,6 +38271,7 @@ export type Database = {
           id: string
           incoming_text: string | null
           intent: string
+          link_groups: Json | null
           link_type: string | null
           message_row_id: string | null
           mode_at_creation: string

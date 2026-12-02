@@ -11,7 +11,7 @@ import { completedRefundText, type SupportRefundConsult } from "./support-refund
 import { currentCustomerText, insistsOnReturn, resolveReturnFlow, returnFlowContinuation, type ReturnFlowContext, type ReturnFlowState } from "./support-return-flow.ts";
 import { instagramDmHandoff } from "./instagram-support.ts";
 import { correiosRefusedCode, hasDefectPhoto, isSensitiveText, mentionsDefect } from "./support-sensitivity.ts";
-import { MULTI_ORDER_MAX, multiTrackingText, recentTrackableOrders, whichProductQuestion } from "./support-multi-orders.ts";
+import { MULTI_ORDER_MAX, WHICH_PRODUCT_MARK, groupByShipment, groupedLinkText, multiTrackingText, parseProductSelection, recentTrackableOrders, whichProductQuestion } from "./support-multi-orders.ts";
 
 export const TRIAGE_CATEGORIES = ["venda", "troca", "devolucao", "troca_ou_devolucao_ambiguo", "rastreio", "outro_suporte", "nada"] as const;
 export type TriageCategory = typeof TRIAGE_CATEGORIES[number];
@@ -246,6 +246,8 @@ export function trackingNeedsHuman(t: TrackingInfo): string | null {
 export type AgentDeps = {
   orders: OrderCtx[];
   tracking?: (ref: string) => Promise<TrackingInfo | null>;
+  /** Chave do pacote físico (pedidos despachados juntos compartilham). */
+  shipmentKey?: (ref: string) => string | null;
   checkEligibility: (ref: string, tipo: "troca" | "devolucao", reportedDate?: string | null, reason?: string | null) => Promise<{ elegivel: string; motivo: string; prazo_ate: string | null; taxa?: number | null }>;
   /** Foto real (imagem recebida) mais recente da cliente nos últimos 7 dias; texto "mandei a foto" não conta. */
   defectPhoto?: () => Promise<string | null>;
@@ -293,6 +295,8 @@ export type AgentOutcome = {
   returnFlowReason?: string | null;
   returnFlowPendingLink?: "troca" | "devolucao" | null;
   multiOrders?: "rastreio_varios_pedidos" | "perguntou_qual_produto";
+  /** Um link por pacote físico (refs P1…); 2+ pedidos no mesmo pacote = link agrupado. */
+  linkGroups?: { refs: string[]; tipo: "troca" | "devolucao" }[] | null;
 };
 
 export const CORREIOS_RETRY_MARKER = "Pode tentar postar de novo?";
@@ -416,6 +420,25 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
         const e = await checkEligibility(o.ref, tipo ?? "troca");
         rec("checar_elegibilidade", { pedido: o.ref, tipo: tipo ?? "troca" }, e);
         if (e.elegivel === "eligible" || e.motivo === "sem_data_de_entrega") listed.push(o);
+      }
+      // Já perguntamos "qual destes produtos": lê as respostas dela desde a pergunta e nunca repete a pergunta.
+      const askedAt = [...conv].reverse().find((m) => m.from !== "cliente" && m.text.includes(WHICH_PRODUCT_MARK))?.at;
+      if (askedAt && listed.length >= 2) {
+        const replies = conv.filter((m) => m.from === "cliente" && Date.parse(m.at) > Date.parse(askedAt)).map((m) => m.text);
+        let picked: OrderCtx[] | "ambiguous" | null = null;
+        for (const r of replies) { const p = parseProductSelection(r, listed); if (p) picked = p; }
+        if (picked === "ambiguous" || !picked) return handoff("selecao_produto_nao_entendida", triage.justificativa);
+        if (picked.length >= 2) {
+          if (!tipo) return handoff("varios_produtos_sem_tipo", triage.justificativa);
+          const groups = groupByShipment(picked, deps.shipmentKey ?? (() => null));
+          if (groups.length > MULTI_ORDER_MAX) return handoff("varios_pedidos_mais_de_4", triage.justificativa);
+          rec("preparar_link_por_envio", { pedidos: picked.map((o) => o.ref), tipo }, { envios: groups.map((g) => g.map((o) => o.ref)) });
+          out.linkGroups = groups.map((g) => ({ refs: g.map((o) => o.ref), tipo }));
+          out.link = { ref: picked[0].ref, tipo };
+          out.text = groupedLinkText(nome, tipo, groups);
+          return out;
+        }
+        listed.splice(0, listed.length, picked[0]);
       }
       if (listed.length === 1) {
         // Só um elegível: segue o fluxo normal com ele.
@@ -663,11 +686,12 @@ CONTEXTO DO SISTEMA (não invente nada além disso):
 }
 
 /** Decisão final é do sistema, a partir das ações validadas. */
-export function finalDecision(o: Pick<AgentOutcome, "link" | "handoff"> & { tracking?: AgentOutcome["tracking"]; consolidation?: AgentOutcome["consolidation"]; resolved?: boolean; policyAnswer?: boolean; prazoPorEnvio?: boolean; prazoPorRecebimentoInformado?: boolean; multiOrders?: AgentOutcome["multiOrders"] }, orders: OrderCtx[]): { decision: string; reason: string } {
+export function finalDecision(o: Pick<AgentOutcome, "link" | "handoff"> & { tracking?: AgentOutcome["tracking"]; consolidation?: AgentOutcome["consolidation"]; resolved?: boolean; policyAnswer?: boolean; prazoPorEnvio?: boolean; prazoPorRecebimentoInformado?: boolean; multiOrders?: AgentOutcome["multiOrders"]; linkGroups?: AgentOutcome["linkGroups"] }, orders: OrderCtx[]): { decision: string; reason: string } {
   if (o.resolved) return { decision: "nada", reason: "caso_ja_resolvido" };
   if (o.policyAnswer) return { decision: "conversa", reason: "politica_troca_respondida" };
   if (o.consolidation) return { decision: "consolidar_em_outra_instancia", reason: "atendimento_humano_mesmo_assunto:" + o.consolidation.id };
   if (o.handoff) return { decision: "fila", reason: "ia_escalou:" + o.handoff.motivo };
+  if (o.linkGroups?.length) return { decision: "enviar_link", reason: o.linkGroups.length > 1 ? "links_por_envio" : o.linkGroups[0].refs.length > 1 ? "link_agrupado_envio" : "um_pedido_elegivel" };
   if (o.link) return { decision: "enviar_link", reason: o.prazoPorRecebimentoInformado ? "prazo_pela_data_informada_pela_cliente" : o.prazoPorEnvio ? "prazo_garantido_pela_data_de_envio" : "um_pedido_elegivel" };
   if (o.multiOrders) return { decision: "conversa", reason: o.multiOrders };
   if (o.tracking) {

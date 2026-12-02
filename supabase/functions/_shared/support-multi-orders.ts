@@ -44,3 +44,46 @@ export function whichProductQuestion(nome: string | null, tipo: "troca" | "devol
   const lines = orders.map((o) => `• ${productSummary(o)} (${o.data.split("-").reverse().slice(0, 2).join("/")})`);
   return `${nome ? `${nome}, ` : ""}qual destes produtos você quer ${acao}?\n${lines.join("\n")}`.slice(0, 950);
 }
+
+export const WHICH_PRODUCT_MARK = "qual destes produtos você quer";
+const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const GENERIC = new Set(["com", "para", "the", "produto", "item", "itens", "modelo"]);
+const COUNT: Record<string, number> = { dois: 2, duas: 2, "2": 2, tres: 3, "3": 3, quatro: 4, "4": 4 };
+
+/** Resposta da cliente à lista: "todos", "os dois/três/quatro" ou citando produtos. "ambiguous" quando não dá para ter certeza. */
+export function parseProductSelection(text: string, listed: OrderCtx[]): OrderCtx[] | "ambiguous" | null {
+  const t = fold(text || "");
+  if (!t.trim() || !listed.length) return null;
+  if (/\b(todos|todas|tudo|ambos|ambas)\b/.test(t)) return listed;
+  const n = t.match(/\b(?:os|as|esses|essas|os\s+meus|as\s+minhas)?\s*(dois|duas|tres|quatro|[234])\b(?!\s*\/)/);
+  if (n && /\b(os|as|esses|essas|quero|devolver|trocar|pares|produtos|pedidos)\b/.test(t)) {
+    return COUNT[n[1]] === listed.length ? listed : "ambiguous";
+  }
+  const tokens = listed.map((o) => new Set(fold(o.itens.map((i) => i.produto || "").join(" ")).split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !GENERIC.has(w))));
+  const distinct = tokens.map((set, i) => [...set].filter((w) => tokens.every((other, j) => j === i || !other.has(w))));
+  const hit = listed.filter((_, i) => distinct[i].some((w) => new RegExp(`\\b${w}\\b`).test(t)));
+  return hit.length ? hit : null;
+}
+
+/** Agrupa os pedidos pelo pacote físico: mesmo grupo de expedição/rastreio = um link só. */
+export function groupByShipment(orders: OrderCtx[], key: (ref: string) => string | null): OrderCtx[][] {
+  const groups: { k: string | null; o: OrderCtx[] }[] = [];
+  for (const o of orders) {
+    const k = key(o.ref);
+    const g = k ? groups.find((x) => x.k === k) : null;
+    if (g) g.o.push(o); else groups.push({ k, o: [o] });
+  }
+  return groups.map((g) => g.o);
+}
+
+export function groupedLinkText(nome: string | null, tipo: "troca" | "devolucao", groups: OrderCtx[][]): string {
+  const acao = tipo === "devolucao" ? "devolver" : "trocar";
+  const hi = `${nome ? `${nome}, ` : ""}pode sim! 😊`;
+  if (groups.length === 1) {
+    const g = groups[0];
+    const juntos = g.length > 1 ? ` Como os ${g.length} pedidos vieram no mesmo pacote, é um link só:` : "";
+    return `${hi}${juntos} marque os itens que vai ${acao} e gere um único código de postagem:\n{{link1}}`;
+  }
+  const lines = groups.map((g, i) => `• ${g.map((o) => productSummary(o)).join(" e ")}${g.length > 1 ? " (vieram juntos)" : ""}: {{link${i + 1}}}`);
+  return `${hi} Como eles vieram em envios diferentes, é um link por envio:\n${lines.join("\n")}`.slice(0, 950);
+}

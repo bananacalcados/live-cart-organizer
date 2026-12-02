@@ -139,3 +139,34 @@ export async function runCentralAutoReverse(db: Db, requestId: string, invoke: I
   }).catch(() => null);
   return { status: 'escalado', reason: CENTRAL_PENDING_TEXT };
 }
+
+/** Pacote com vários pedidos: UMA reversa/código, uma nota de devolução por pedido (linhas-membro). */
+export async function runCentralGroupReverse(db: Db, groupKey: string, invoke: Invoke, requestType: 'troca' | 'devolucao' = 'devolucao') {
+  let prep: any;
+  try { prep = await rpc(db, 'central_group_reverse_prepare', { p_group_key: groupKey }); }
+  catch (e) { prep = { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+  if (prep?.skipped) return null;
+  if (prep?.existing && prep?.reverse_code) return { status: 'aguardando_postagem', reverse_code: prep.reverse_code };
+  if (!prep?.ok || prep?.pending) return { status: 'escalado', reason: CENTRAL_PENDING_TEXT };
+  const sent = await invoke('correios-reverse', {
+    action: 'create', idempotency_key: prep.idempotency_key, customer: prep.customer, service_code: prep.service_code,
+    return_items: prep.return_items, reason: prep.reason, sale_id: prep.sale_id, extra_sales: prep.extra_sales || [],
+  });
+  const item = sent.data?.item;
+  const code = item?.codigo_objeto || null;
+  const validUntil = item?.valid_until || null;
+  const providerError = sent.error || sent.data?.error || (item?.status === 'erro' ? item?.error_message : null) || null;
+  if (code && validUntil && !providerError) {
+    const message = centralReverseMessage(requestType, code, validUntil);
+    const done = await rpc(db, 'central_group_reverse_finish', {
+      p_group_key: groupKey, p_lead_reverse: item.id, p_code: code, p_valid_until: validUntil, p_error: null, p_message: message,
+    });
+    return { ...done, reverse_code: code, reverse_valid_until: validUntil };
+  }
+  const reason = String(providerError || 'Os Correios não retornaram o código de postagem').slice(0, 800);
+  if (isTechnicalReverseError(reason) && (await recentTechnicalFailures(db)) >= 3) {
+    await rpc(db, 'support_emergency_pause', { p_reason: `${TECH_PAUSE_PREFIX}: ${reason}` }).catch(() => null);
+  }
+  await rpc(db, 'central_group_reverse_finish', { p_group_key: groupKey, p_lead_reverse: item?.id || null, p_code: null, p_valid_until: null, p_error: reason }).catch(() => null);
+  return { status: 'escalado', reason: CENTRAL_PENDING_TEXT };
+}

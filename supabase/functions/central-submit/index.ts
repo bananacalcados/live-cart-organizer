@@ -1,6 +1,6 @@
 import { logClient, withAccessLog } from '../_shared/withAccessLog.ts';
 import { centralHandler, settingsFlag } from '../_shared/central-handler.ts';
-import { runCentralAutoReverse, CENTRAL_PENDING_TEXT } from '../_shared/central-auto-reverse.ts';
+import { runCentralAutoReverse, runCentralGroupReverse, CENTRAL_PENDING_TEXT } from '../_shared/central-auto-reverse.ts';
 import { internalCallHeaders } from '../_shared/requireAuth.ts';
 const db=logClient();
 if (!db) throw new Error('Central indisponível');
@@ -14,7 +14,7 @@ const invoke = async (name: string, body: Record<string, unknown>) => {
   return { data: res.data, error: detail };
 };
 // A Central continua fechada; a automação só roda para links admitidos pela trava existente.
-Deno.serve(withAccessLog('central-submit',centralHandler('submit',db as any,settingsFlag(db as any),undefined,async (id, type) => {
-  try { return await runCentralAutoReverse(db as any, id, invoke, type); }
+Deno.serve(withAccessLog('central-submit',centralHandler('submit',db as any,settingsFlag(db as any),undefined,async (id, type, groupKey) => {
+  try { return groupKey ? await runCentralGroupReverse(db as any, groupKey, invoke, type) : await runCentralAutoReverse(db as any, id, invoke, type); }
   catch { return { status: 'escalado', reason: CENTRAL_PENDING_TEXT }; }
 })));

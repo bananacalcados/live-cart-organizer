@@ -159,6 +159,8 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
       handoff_summary: outcome.handoff?.resumo ?? null, script_version: script?.version ?? null,
       sale_id: linkSale ?? (orders.length === 1 ? saleIds.get("P1") : null), sale_channel: linkOrder ? "online" : null,
       link_type: outcome.link?.tipo ?? null, customer_name: nome,
+      // Um grupo de pedidos por pacote físico; o banco cria um link (agrupado ou não) por grupo.
+      link_groups: outcome.linkGroups?.length ? outcome.linkGroups.map((g) => g.refs.map((r) => saleIds.get(r)).filter(Boolean)) : null,
       would_route_support: !outcome.policyAnswer && shouldRouteSupport(triage.categoria, !!outcome.handoff),
       prazo_por_envio: !!outcome.prazoPorEnvio,
       tracking_info: outcome.tracking ? { pedido: outcome.tracking.ref, ...outcome.tracking.info } : null,
