@@ -73,13 +73,9 @@ export function POSSellerPrivatePanel({ open, onClose, storeId, period, periodSt
   const handlePinComplete = async (value: string) => {
     setPin(value);
     if (value.length === 4) {
-      const { data: sellers } = await supabase
-        .from("pos_sellers")
-        .select("id, name, pin_code")
-        .eq("store_id", storeId)
-        .eq("is_active", true);
-
-      const match = (sellers || []).find((s: any) => s.pin_code === value);
+      const { data: matches, error: pinError } = await supabase.rpc("pos_seller_verify_pin" as any, { p_store_id: storeId, p_pin: value });
+      if (pinError) { toast.error("Não foi possível conferir o PIN. Tente de novo."); setPin(""); return; }
+      const match = ((matches as any[]) || [])[0];
       if (match) {
         setAuthenticatedSeller({ id: match.id, name: match.name });
         // Load goals and prizes

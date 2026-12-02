@@ -36755,6 +36755,24 @@ export type Database = {
           sale_id: string
         }[]
       }
+      pos_seller_pin_status: {
+        Args: { p_store_id: string }
+        Returns: {
+          has_pin: boolean
+          id: string
+        }[]
+      }
+      pos_seller_set_pin: {
+        Args: { p_pin: string; p_seller_id: string }
+        Returns: undefined
+      }
+      pos_seller_verify_pin: {
+        Args: { p_pin: string; p_store_id: string }
+        Returns: {
+          id: string
+          name: string
+        }[]
+      }
       pos_shipments_page: {
         Args: {
           p_filter?: string

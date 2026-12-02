@@ -83,4 +83,5 @@
 - Frontend edge calls always use the session token.
 - Finish with zero no-RLS tables; anon EXECUTE only for the documented public list.
 - Code search: RPC search_product_code_keys (fuzzy, cap 200).
+- Seller PIN is checked/changed only via RPCs pos_seller_verify_pin/pos_seller_set_pin/pos_seller_pin_status; never select pin_code in the browser (Folha access hardening phase 1).
 - Escala: see src/components/pos/escala/AGENTS.md.

@@ -551,8 +551,12 @@ export function POSConfig({ storeId }: Props) {
   };
 
   const loadSellers = async () => {
-    const { data } = await supabase.from('pos_sellers').select('id, name, is_active, pin_code').eq('store_id', storeId).order('name');
-    setSellers(data || []);
+    const [{ data }, { data: pinStatus }] = await Promise.all([
+      supabase.from('pos_sellers').select('id, name, is_active').eq('store_id', storeId).order('name'),
+      supabase.rpc('pos_seller_pin_status' as any, { p_store_id: storeId }),
+    ]);
+    const hasPin = new Map(((pinStatus as any[]) || []).map((r: any) => [r.id, !!r.has_pin]));
+    setSellers((data || []).map((s: any) => ({ ...s, has_pin: hasPin.get(s.id) || false, pin_code: '' })));
   };
 
   const loadInvoiceConfig = async () => {
@@ -1162,13 +1166,17 @@ export function POSConfig({ storeId }: Props) {
                   <Input
                     type="text"
                     maxLength={4}
-                    placeholder="PIN"
+                    placeholder={(s as any).has_pin ? '••••' : 'PIN'}
+                    title={(s as any).has_pin ? 'PIN definido — digite 4 números para trocar' : 'Sem PIN'}
                     value={s.pin_code || ''}
                     onChange={async (e) => {
                       const val = e.target.value.replace(/\D/g, '').slice(0, 4);
                       setSellers(prev => prev.map(sel => sel.id === s.id ? { ...sel, pin_code: val } : sel));
-                      if (val.length === 4 || val.length === 0) {
-                        await supabase.from('pos_sellers').update({ pin_code: val || null } as any).eq('id', s.id);
+                      if (val.length === 4) {
+                        const { error } = await supabase.rpc('pos_seller_set_pin' as any, { p_seller_id: s.id, p_pin: val });
+                        if (error) { toast.error('Não foi possível salvar o PIN'); return; }
+                        setSellers(prev => prev.map(sel => sel.id === s.id ? { ...sel, pin_code: '', has_pin: true } as any : sel));
+                        toast.success('PIN salvo');
                       }
                     }}
                     className="w-16 h-7 text-xs text-center bg-pos-white/5 border-pos-orange/30 text-pos-white focus:border-pos-orange"
