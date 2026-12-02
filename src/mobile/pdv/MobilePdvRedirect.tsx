@@ -5,7 +5,7 @@ import { Smartphone, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { isMobileDevice, readEnv } from "@/mobile/inventory/redirect";
-import { dismissPdvInvite, parsePdvRedirectMode, readPdvInviteDismissed, readPdvPref, setPdvDesktopPreference, shouldAutoOpenMobilePdv, shouldShowPdvInvite } from "./redirect";
+import { dismissPdvInvite, parsePdvRedirectMode, readPdvInviteDismissed, readPdvPref, setPdvDesktopPreference, shouldAutoOpenMobilePdv, shouldShowPdvBackToMobile, shouldShowPdvInvite } from "./redirect";
 
 /** app_settings.pos_mobile_redirect: 'off' (padrão) nada, 'invite' faixa, 'auto' desvia. Computador não consulta nada. */
 export function MobilePdvRedirect({ children }: { children: ReactNode }) {
@@ -21,9 +21,17 @@ export function MobilePdvRedirect({ children }: { children: ReactNode }) {
     },
   });
   if (!mobile || !mode) return <>{children}</>;
-  if (shouldAutoOpenMobilePdv({ ...env, pref: readPdvPref() }, mode)) return <Navigate to="/m/pdv" replace />;
+  const pdvEnv = { ...env, pref: readPdvPref() };
+  if (shouldAutoOpenMobilePdv(pdvEnv, mode)) return <Navigate to="/m/pdv" replace />;
   return (
     <>
+      {shouldShowPdvBackToMobile(pdvEnv, mode) && (
+        <div className="sticky top-0 z-50 flex items-center gap-2 border-b bg-primary p-3 text-primary-foreground">
+          <Smartphone className="h-5 w-5 shrink-0" />
+          <p className="min-w-0 flex-1 text-sm font-semibold">Você está na versão completa</p>
+          <Button variant="secondary" className="h-12 px-5 text-base font-bold" onClick={() => { setPdvDesktopPreference(false); navigate("/m/pdv"); }}>Voltar para versão celular</Button>
+        </div>
+      )}
       {shouldShowPdvInvite(env, mode, dismissed) && (
         <div className="sticky top-0 z-50 flex items-center gap-2 border-b bg-primary p-3 text-primary-foreground">
           <Smartphone className="h-5 w-5 shrink-0" />

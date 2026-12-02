@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parsePdvRedirectMode, shouldAutoOpenMobilePdv, shouldShowPdvInvite, PDV_INVITE_DISMISS_MS } from "./redirect";
+import { desktopPrefValue } from "@/mobile/inventory/redirect";
+import { shouldShowPdvBackToMobile, parsePdvRedirectMode, shouldAutoOpenMobilePdv, shouldShowPdvInvite, PDV_INVITE_DISMISS_MS } from "./redirect";
 import { fullVersionUrl, visibleMobileTabs } from "./sections";
 import { initialPOSSection } from "@/lib/pos/sectionAccess";
 
@@ -25,8 +26,25 @@ describe("convite do PDV no celular", () => {
   });
   it("auto respeita quem escolheu a versão completa", () => {
     expect(shouldAutoOpenMobilePdv({ ...phone, pref: null }, "auto")).toBe(true);
-    expect(shouldAutoOpenMobilePdv({ ...phone, pref: "desktop" }, "auto")).toBe(false);
+    expect(shouldAutoOpenMobilePdv({ ...phone, pref: desktopPrefValue() }, "auto")).toBe(false);
+    expect(shouldAutoOpenMobilePdv({ ...phone, pref: "desktop" }, "auto")).toBe(true); // antigo sem data = vencido
     expect(shouldAutoOpenMobilePdv({ ...pc, pref: null }, "auto")).toBe(false);
+  });
+});
+
+describe("versão completa só até o fim do dia", () => {
+  it("no dia seguinte volta a abrir o celular", () => {
+    const today = new Date(2026, 11, 2, 23, 0).getTime(); const tomorrow = new Date(2026, 11, 3, 8, 0).getTime();
+    const pref = desktopPrefValue(today);
+    expect(shouldAutoOpenMobilePdv({ ...phone, pref }, "auto", today)).toBe(false);
+    expect(shouldAutoOpenMobilePdv({ ...phone, pref }, "auto", tomorrow)).toBe(true);
+  });
+  it("faixa de voltar só no celular em automático com escolha de hoje", () => {
+    const pref = desktopPrefValue();
+    expect(shouldShowPdvBackToMobile({ ...phone, pref }, "auto")).toBe(true);
+    expect(shouldShowPdvBackToMobile({ ...pc, pref }, "auto")).toBe(false);
+    expect(shouldShowPdvBackToMobile({ ...phone, pref }, "invite")).toBe(false);
+    expect(shouldShowPdvBackToMobile({ ...phone, pref: null }, "auto")).toBe(false);
   });
 });
 

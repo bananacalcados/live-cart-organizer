@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Smartphone, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { dismissInvite, isMobileDevice, parseRedirectMode, readEnv, readInviteDismissed, setDesktopPreference, shouldShowInvite, shouldUseMobileInventory } from "./redirect";
+import { dismissInvite, isMobileDevice, parseRedirectMode, readEnv, readInviteDismissed, setDesktopPreference, shouldShowBackToMobile, shouldShowInvite, shouldUseMobileInventory } from "./redirect";
 
 /** app_settings.inventory_mobile_redirect: 'invite' (padrão) mostra faixa, 'auto' desvia, 'off' nada. Computador não consulta nada. */
 export function MobileInventoryRedirect({ children }: { children: ReactNode }) {
@@ -24,6 +24,13 @@ export function MobileInventoryRedirect({ children }: { children: ReactNode }) {
   const invite = shouldShowInvite(env, mode, dismissed);
   return (
     <>
+      {shouldShowBackToMobile(env, mode) && (
+        <div className="sticky top-0 z-50 flex items-center gap-2 border-b bg-primary p-3 text-primary-foreground">
+          <Smartphone className="h-5 w-5 shrink-0" />
+          <p className="min-w-0 flex-1 text-sm font-semibold">Você está na versão completa</p>
+          <Button variant="secondary" className="h-12 px-5 text-base font-bold" onClick={() => { setDesktopPreference(false); navigate("/m/estoque"); }}>Voltar para versão celular</Button>
+        </div>
+      )}
       {invite && (
         <div className="sticky top-0 z-50 flex items-center gap-2 border-b bg-primary p-3 text-primary-foreground">
           <Smartphone className="h-5 w-5 shrink-0" />
