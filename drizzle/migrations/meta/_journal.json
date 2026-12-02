@@ -2458,6 +2458,20 @@
       "when": 1796228524212,
       "tag": "0350_erp_photo_color_key_shared",
       "breakpoints": true
+    },
+    {
+      "idx": 351,
+      "version": "7",
+      "when": 1796231229152,
+      "tag": "0351_expedition_log_rejected_scan",
+      "breakpoints": true
+    },
+    {
+      "idx": 352,
+      "version": "7",
+      "when": 1796231258960,
+      "tag": "0352_expedition_log_rejected_scan_fix_access",
+      "breakpoints": true
     }
   ]
 }

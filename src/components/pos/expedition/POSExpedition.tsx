@@ -306,14 +306,16 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
   // Só a resposta da carga MAIS RECENTE pode trocar a lista: uma carga antiga
   // (sem a busca, ou de outro filtro) que termina depois não apaga o resultado.
   const loadSeq = useRef(0);
-  const load = async () => {
+  // silent: recarga em segundo plano (tempo real) não troca a lista pelo carregando,
+  // senão a tela pisca e o campo de bipagem perde o foco a cada venda da live.
+  const load = async (silent = false) => {
     if (!storeId || showExchanges) return;
     const seq = ++loadSeq.current;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const rows = await fetchExpeditionOrders(effectiveStore, stage, finishedRange, filterGateway, stage === "concluido" ? serverSearch : undefined);
       if (seq !== loadSeq.current) return;
-      setOrders(rows);
+      setOrders((current) => JSON.stringify(current) === JSON.stringify(rows) ? current : rows);
       const visibleIds = rows.slice(0, 100).map((row) => row.id);
       if (visibleIds.length) {
         const [{ data: dates, error: datesError }, { data: ships, error: shipsError }] = await Promise.all([
@@ -342,7 +344,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
           .is("reverted_at", null);
         const m: Record<string, { refund_amount: number }> = {};
         for (const a of (adj as any[]) || []) m[a.sale_id] = { refund_amount: Number(a.refund_amount) };
-        setPriceAdj(m);
+        setPriceAdj((cur) => JSON.stringify(cur) === JSON.stringify(m) ? cur : m);
         // Produto de troca: 1 consulta com IN (índice em pedido_novo_id).
         const { data: tds } = await supabase
           .from("trocas_devolucoes")
@@ -379,7 +381,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orders]);
 
-  usePdvStoreEvents(storeId, "sales_changed", () => void loadRef.current(), !showExchanges && !allStores);
+  usePdvStoreEvents(storeId, "sales_changed", () => void loadRef.current(true), !showExchanges && !allStores);
   const [eventStoreIds, setEventStoreIds] = useState<string[]>([]);
   useEffect(() => {
     if (!allStores) return;
@@ -736,7 +738,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
 
   return (
     <div className="flex flex-col h-full bg-pos-bg">
-      {allStores && !showExchanges && eventStoreIds.map(id => <StoreEventListener key={id} storeId={id} refresh={() => void loadRef.current()} />)}
+      {allStores && !showExchanges && eventStoreIds.map(id => <StoreEventListener key={id} storeId={id} refresh={() => void loadRef.current(true)} />)}
       {!showExchanges && <SupportGuardBanner className="m-3 mb-0" />}
       {!showExchanges && orders.some((o) => o.expedition_stock_missing) && (
         <div className="m-3 mb-0 rounded-lg border-4 border-destructive bg-destructive/10 p-3 text-base font-black text-destructive">
@@ -778,7 +780,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
               </div>
             )}
 
-            <Button variant="outline" size="lg" onClick={load} disabled={loading}>
+            <Button variant="outline" size="lg" onClick={() => void load()} disabled={loading}>
               <RefreshCw className={`h-5 w-5 ${loading ? "animate-spin" : ""}`} />
             </Button>
             <Button
@@ -1257,7 +1259,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
             <ExpPickingList
               orders={filtered}
               stage={stage}
-              onRefresh={load}
+              onRefresh={() => void load(true)}
               storeId={storeId}
             />
             <p className="text-base font-black text-pos-text uppercase pt-2">
@@ -1268,7 +1270,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
         )}
         {stage === "aguardando" && !loading && (
           <>
-            <ExpWaitingPanel storeId={effectiveStore} onRefresh={load} reloadKey={orders.length} />
+            <ExpWaitingPanel storeId={effectiveStore} onRefresh={() => void load()} reloadKey={orders.length} />
             <p className="text-base font-black text-pos-text uppercase pt-2">
               Pedidos parados nesta etapa ({filtered.length})
             </p>

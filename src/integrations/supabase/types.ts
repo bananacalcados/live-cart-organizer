@@ -10021,6 +10021,7 @@ export type Database = {
           release_reason: string | null
           sale_id: string | null
           sale_item_id: string | null
+          scan_timing: Json | null
           sku: string | null
           stage: string
           store_id: string | null
@@ -10049,6 +10050,7 @@ export type Database = {
           release_reason?: string | null
           sale_id?: string | null
           sale_item_id?: string | null
+          scan_timing?: Json | null
           sku?: string | null
           stage: string
           store_id?: string | null
@@ -10076,6 +10078,7 @@ export type Database = {
           release_reason?: string | null
           sale_id?: string | null
           sale_item_id?: string | null
+          scan_timing?: Json | null
           sku?: string | null
           stage?: string
           store_id?: string | null
@@ -34677,6 +34680,15 @@ export type Database = {
           leituras_ok: number
           liberacoes: number
         }[]
+      }
+      expedition_log_rejected_scan: {
+        Args: {
+          p_code: string
+          p_operator_name?: string
+          p_sale_ids: string[]
+          p_timing: Json
+        }
+        Returns: undefined
       }
       expedition_mark_stock_missing: {
         Args: {

@@ -14,3 +14,12 @@ describe("leitor x digitação", () => {
   });
   it("leitor com pequenas pausas (até 150 ms) ainda conta", () => expect(isScannerBurst([0, 5, 10, 130, 135, 140, 145], 7)).toBe(true));
 });
+
+describe("leitor USB mais lento", () => {
+  it("leitor com pausas de até 300 ms e média ≤ 80 ms conta (T220-41)", () => expect(isScannerBurst([0, 30, 60, 340, 370, 400, 430], 7)).toBe(true));
+  it("digitação rápida de pessoa (média 120 ms) continua recusada", () => expect(isScannerBurst([0, 120, 240, 360, 480, 600, 720], 7)).toBe(false));
+  it("mede ritmo da tentativa recusada", async () => {
+    const { scanTiming } = await import("./boxScan");
+    expect(scanTiming([0, 100, 300], 3)).toEqual({ keys: 3, length: 3, avg_ms: 150, max_ms: 200 });
+  });
+});

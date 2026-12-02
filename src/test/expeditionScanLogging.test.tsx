@@ -17,7 +17,9 @@ const { rpc, from, invoke, toast } = vi.hoisted(() => ({
 const channel = { on: vi.fn().mockReturnThis(), subscribe: vi.fn().mockReturnThis() };
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
-    rpc: (...args: any[]) => rpc(...args), from: (...args: any[]) => from(...args),
+    // Igual ao cliente real: rpc usa this.rest. Chamar solto (sem bind) quebra com "reading 'rest'".
+    rest: {},
+    rpc(this: any, ...args: any[]) { if (!this?.rest) throw new TypeError("Cannot read properties of undefined (reading 'rest')"); return rpc(...args); }, from: (...args: any[]) => from(...args),
     functions: { invoke: (...args: any[]) => invoke(...args) }, channel: () => channel,
     removeChannel: vi.fn(), auth: { getUser: async () => ({ data: { user: { id: "tester" } } }) },
   },
@@ -116,8 +118,11 @@ describe("PDV — conferência com bipagem obrigatória da caixa", () => {
     rpc.mockImplementation(async (name: string) => name === "expedition_scan_pending" ? pending(0) : { data: null, error: null });
     renderPos();
     typeCode(await screen.findByPlaceholderText(/Bipe a etiqueta da caixa/), "7891234567895", 250);
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/digitado não vale/)));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/Leitura recusada: parece digitação/), expect.anything()));
     expect(rpc.mock.calls.some(([n]) => n === "expedition_register_scan")).toBe(false);
+    // A tentativa recusada fica registrada para conferência, com o ritmo das teclas.
+    const logged = rpc.mock.calls.find(([n]) => n === "expedition_log_rejected_scan");
+    expect(logged?.[1]).toMatchObject({ p_code: "7891234567895", p_timing: expect.objectContaining({ avg_ms: expect.any(Number) }) });
   });
 
   it("leitura do leitor vai para o servidor e marca a caixa bipada", async () => {

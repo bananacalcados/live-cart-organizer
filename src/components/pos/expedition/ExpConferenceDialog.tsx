@@ -1,5 +1,5 @@
 import { finishExpedition } from "@/lib/pos/expeditionActions";
-import { clearStockMissing, createScannerGuard, friendlyScanError, loadBoxScanPending, markStockMissing, playWrongProductAlarm, registerBoxScan, releaseBoxScan, type BoxScanPending } from "@/lib/pos/boxScan";
+import { clearStockMissing, createScannerGuard, friendlyScanError, loadBoxScanPending, logRejectedScan, markStockMissing, playWrongProductAlarm, registerBoxScan, releaseBoxScan, type BoxScanPending } from "@/lib/pos/boxScan";
 import { ProductLabelPrintDialog } from "@/components/inventory/ProductLabelPrintDialog";
 import { useTeamIdentity } from "@/hooks/chat/useTeamIdentity";
 import { Textarea } from "@/components/ui/textarea";
@@ -527,13 +527,16 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
                 autoComplete="off"
                 onKeyDown={(e) => {
                   scanGuard.current.keyDown(e.key);
-                  if (e.key === "Enter") {
+                  // Alguns leitores terminam com Tab em vez de Enter.
+                  if (e.key === "Enter" || (e.key === "Tab" && (e.currentTarget.value || "").trim().length >= 4)) {
                     e.preventDefault();
                     // Lê do campo: o estado pode ainda não ter o último caractere do leitor.
                     const code = (e.currentTarget.value || scanInput).replace(/\s/g, "");
-                    if (!scanGuard.current.take(code)) {
+                    const { ok, timing } = scanGuard.current.check(code);
+                    if (!ok) {
                       setScanInput("");
-                      toast.error("Código digitado não vale. Bipe a etiqueta da caixa com o leitor.");
+                      if (code) void logRejectedScan(groupIds, code, timing, operatorName);
+                      toast.error(`Leitura recusada: parece digitação (${timing.length} caracteres, média ${timing.avg_ms ?? "-"} ms, maior pausa ${timing.max_ms ?? "-"} ms). Bipe a etiqueta da caixa com o leitor.`, { duration: 10000 });
                       return;
                     }
                     void handleScan("leitor", code);

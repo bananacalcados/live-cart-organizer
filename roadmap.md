@@ -233,3 +233,4 @@
 - [ ] Matthews: preencher o número do alarme e cadastrar o segredo do vigia (QUEUE_WATCH_SECRET).
 - [x] Matthews aprovou a validade A/B/C 30 min, D 15 min e cross-sell 3 h; aplicar na Entrega 1 após a prioridade D e sem live em andamento.
 - [ ] Futuro aprovado: tela "Fila de Disparos" com "Enviar agora" (equipe toda); aumentar teto diário da IA.
+
