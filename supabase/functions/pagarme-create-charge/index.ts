@@ -1,4 +1,5 @@
 import { withAccessLog } from "../_shared/withAccessLog.ts";
+import { guardPurchaseRequest } from '../_shared/purchase-ban.ts';
 import { internalCallHeaders } from "../_shared/requireAuth.ts";
 import { expectedOrderAmounts, orderTolerance, EXACT_TOLERANCE, securityEvent } from "../_shared/webhook-verification.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
@@ -1179,6 +1180,7 @@ async function chargeAppmaxV2(
 
 // ── Main handler ────────────────────────────────────────────────
 serve(withAccessLog("pagarme-create-charge", async (req) => {
+  const banDenied = await guardPurchaseRequest(req); if (banDenied) return banDenied;
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: getCorsHeaders(req) });
   }

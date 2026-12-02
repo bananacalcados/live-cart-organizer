@@ -1,4 +1,5 @@
 import { withAccessLog } from "../_shared/withAccessLog.ts";
+import { guardPurchaseRequest } from '../_shared/purchase-ban.ts';
 // Mercado Pago Point — cobranças integradas na maquininha (Orders API).
 //
 // Ações:
@@ -59,6 +60,7 @@ function genExternalRef(): string {
 }
 
 Deno.serve(withAccessLog("point-create-order", async (req) => {
+  const banDenied = await guardPurchaseRequest(req, 'point'); if (banDenied) return banDenied;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {

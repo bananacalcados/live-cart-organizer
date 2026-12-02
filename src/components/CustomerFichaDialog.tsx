@@ -25,6 +25,7 @@ import { useEventStore } from "@/stores/eventStore";
 import { useDbOrderStore } from "@/stores/dbOrderStore";
 import type { VoucherWriteResult } from "@/lib/vouchers";
 import { liveStaffCartLink, mergeSelfServiceDraft, selfServiceDraftPhoneKey } from "@/lib/selfServiceStaff";
+import { PurchaseBanControls } from '@/components/chat/PurchaseBanControls';
 
 /** Envia pela instância configurada na Live (nunca pela Z-API padrão, que pode estar vencida). */
 async function sendViaLiveInstance(eventId: string | null | undefined, phone: string, message: string) {
@@ -658,6 +659,7 @@ export function CustomerFichaPanel({ order, onClose, className, getPixChannel }:
         <h2 className="text-sm font-semibold truncate">
           Ficha do Cliente — {order.customer?.instagram_handle || "Sem @"}
         </h2>
+        <PurchaseBanControls identity={{ legacy_id: order.customer_id, phone: order.customer?.whatsapp, instagram: order.customer?.instagram_handle }}/>
         {onClose && (
           <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={onClose} title="Fechar ficha">
             <X className="h-4 w-4" />

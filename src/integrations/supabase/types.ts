@@ -5448,6 +5448,124 @@ export type Database = {
           },
         ]
       }
+      customer_purchase_ban_identifiers: {
+        Row: {
+          ban_id: string
+          created_at: string
+          kind: string
+          value: string
+        }
+        ComputedFields: never
+        Insert: {
+          ban_id: string
+          created_at?: string
+          kind: string
+          value: string
+        }
+        Update: {
+          ban_id?: string
+          created_at?: string
+          kind?: string
+          value?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_purchase_ban_identifiers_ban_id_fkey"
+            columns: ["ban_id"]
+            isOneToOne: false
+            referencedRelation: "customer_purchase_bans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      customer_purchase_ban_log: {
+        Row: {
+          action: string
+          actor_id: string | null
+          actor_name: string | null
+          ban_id: string
+          created_at: string
+          details: NonNullable<Json>
+          id: string
+          reason: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor_id?: string | null
+          actor_name?: string | null
+          ban_id: string
+          created_at?: string
+          details?: NonNullable<Json>
+          id?: string
+          reason: string
+        }
+        Update: {
+          action?: string
+          actor_id?: string | null
+          actor_name?: string | null
+          ban_id?: string
+          created_at?: string
+          details?: NonNullable<Json>
+          id?: string
+          reason?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_purchase_ban_log_ban_id_fkey"
+            columns: ["ban_id"]
+            isOneToOne: false
+            referencedRelation: "customer_purchase_bans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      customer_purchase_bans: {
+        Row: {
+          active: boolean
+          banned_at: string
+          banned_by: string | null
+          banned_by_name: string
+          customer_unified_id: string | null
+          id: string
+          origin: string
+          reason: string
+          reason_category: string
+          unban_reason: string | null
+          unbanned_at: string | null
+          unbanned_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          banned_at?: string
+          banned_by?: string | null
+          banned_by_name: string
+          customer_unified_id?: string | null
+          id?: string
+          origin?: string
+          reason: string
+          reason_category: string
+          unban_reason?: string | null
+          unbanned_at?: string | null
+          unbanned_by?: string | null
+        }
+        Update: {
+          active?: boolean
+          banned_at?: string
+          banned_by?: string | null
+          banned_by_name?: string
+          customer_unified_id?: string | null
+          id?: string
+          origin?: string
+          reason?: string
+          reason_category?: string
+          unban_reason?: string | null
+          unbanned_at?: string | null
+          unbanned_by?: string | null
+        }
+        Relationships: []
+      }
       customer_registrations: {
         Row: {
           address: string
@@ -34381,6 +34499,26 @@ export type Database = {
           value: string
         }[]
       }
+      customer_purchase_ban_open_work: {
+        Args: { p_ban_id: string; p_limit?: number; p_offset?: number }
+        Returns: Json
+      }
+      customer_purchase_ban_preview: {
+        Args: { p_identity: Json }
+        Returns: Json
+      }
+      customer_purchase_ban_set: {
+        Args: { p_category: string; p_identity: Json; p_reason: string }
+        Returns: string
+      }
+      customer_purchase_ban_status: {
+        Args: { p_identities: Json }
+        Returns: Json
+      }
+      customer_purchase_ban_unset: {
+        Args: { p_ban_id: string; p_reason: string }
+        Returns: undefined
+      }
       dedup_outgoing_message: {
         Args: {
           p_cutoff_minutes?: number
@@ -36994,6 +37132,45 @@ export type Database = {
           utm_campaign: string
           views: number
         }[]
+      }
+      purchase_ban_assert: {
+        Args: { p_identity?: Json; p_order_id?: string; p_sale_id?: string }
+        Returns: undefined
+      }
+      purchase_ban_blocked: {
+        Args: { p_identity?: Json; p_order_id?: string; p_sale_id?: string }
+        Returns: boolean
+      }
+      purchase_ban_collect: { Args: { p_identity: Json }; Returns: Json }
+      purchase_ban_find: { Args: { p: Json }; Returns: string }
+      purchase_ban_keys: {
+        Args: { p: Json }
+        Returns: {
+          kind: string
+          value: string
+        }[]
+      }
+      purchase_ban_marketing_keys: {
+        Args: { p_limit?: number; p_offset?: number }
+        Returns: {
+          phone_suffix8: string
+        }[]
+      }
+      purchase_ban_postsale: { Args: { p_sale_id: string }; Returns: boolean }
+      purchase_ban_resolve: {
+        Args: { p_identity?: Json; p_order_id?: string; p_sale_id?: string }
+        Returns: Json
+      }
+      purchase_ban_save_internal: {
+        Args: {
+          p_actor: string
+          p_actor_name: string
+          p_category: string
+          p_identity: Json
+          p_origin?: string
+          p_reason: string
+        }
+        Returns: string
       }
       purchase_item_add_grades: {
         Args: { p_add: number; p_by: string; p_item_id: string }

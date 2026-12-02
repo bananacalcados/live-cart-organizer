@@ -144,6 +144,15 @@ export async function loadBlockedSuffixes(
     console.error("[blocked-guard] exceção ao carregar opt-out do CRM:", e);
   }
 
+  // Purchase bans are mandatory sales suppression, distinct from the existing DDD-based opt-out.
+  // Only ban identifiers are paged, never the customer base. Failure refuses this sales batch.
+  for (let offset = 0; ; offset += 200) {
+    const { data, error } = await supabase.rpc('purchase_ban_marketing_keys', { p_limit: 200, p_offset: offset });
+    if (error) throw new Error('Não consegui verificar os banimentos de compras. Disparo não iniciado.');
+    const rows = (data ?? []) as { phone_suffix8: string }[];
+    for (const row of rows) set.add(`ban8:${row.phone_suffix8}`);
+    if (rows.length < 200) break;
+  }
   return set;
 }
 
@@ -152,5 +161,5 @@ export async function loadBlockedSuffixes(
 /** True se o telefone está bloqueado (match por DDD + 8 dígitos finais). */
 export function isBlocked(set: Set<string>, phone: string | null | undefined): boolean {
   const key = phoneKey(phone);
-  return key.length > 0 && set.has(key);
+  return key.length > 0 && (set.has(key) || set.has(`ban8:${String(phone || '').replace(/\D/g, '').slice(-8)}`));
 }

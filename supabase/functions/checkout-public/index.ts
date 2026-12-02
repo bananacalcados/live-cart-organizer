@@ -1,4 +1,5 @@
 import { withAccessLog } from "../_shared/withAccessLog.ts";
+import { guardPurchaseRequest } from '../_shared/purchase-ban.ts';
 // Public checkout proxy — runs all anonymous checkout DB operations server-side
 // with the service_role key, so the underlying tables (pos_sales, pos_sale_items,
 // pos_customers, pos_checkout_attempts) no longer need public/anon access.
@@ -142,6 +143,7 @@ function pick(obj: Record<string, unknown>, allowed: Set<string>) {
 }
 
 serve(withAccessLog("checkout-public", async (req) => {
+  const banDenied = await guardPurchaseRequest(req, 'checkout'); if (banDenied) return banDenied;
   const cors = getCorsHeaders(req);
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
 

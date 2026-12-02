@@ -12,6 +12,8 @@ import { convertAudioBlobToWav } from "@/lib/audioRecorder";
 import { ChatPixButton } from "@/components/ChatPixButton";
 import { AudioPlayer } from "@/components/chat/AudioPlayer";
 import { instagramWindowLabel, type InstagramWindow } from '../../../supabase/functions/_shared/instagram-window';
+import { usePurchaseBan } from '@/hooks/usePurchaseBan';
+import { PurchaseBanBanner, PurchaseBanControls, PurchaseBanWatermark } from '@/components/chat/PurchaseBanControls';
 
 interface DMMessage {
   id: string;
@@ -52,6 +54,8 @@ export function InstagramDMChat({
   const [draft, setDraft] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const handle = cleanHandle(username);
+  const banIdentity = { instagram: handle, instagram_user_id: igUserId };
+  const purchaseBan = usePurchaseBan(banIdentity, open);
 
   // Only server-validated, newest-first candidates can be used.
   const effectiveCommentId = replyContext?.comment_ids[0] || undefined;
@@ -410,8 +414,11 @@ export function InstagramDMChat({
             <ChatPixButton orderId={orderId} variant="button" className="gap-1.5 shrink-0" />
           </DialogTitle>
         </DialogHeader>
+        <PurchaseBanBanner ban={purchaseBan.ban}/>
+        <div className="flex justify-end px-3 py-1"><PurchaseBanControls identity={banIdentity}/></div>
 
-        <ScrollArea className="flex-1 px-4" ref={scrollRef as any}>
+        <ScrollArea className="relative flex-1 px-4" ref={scrollRef as any}>
+          <PurchaseBanWatermark active={Boolean(purchaseBan.ban)}/>
           <div className="py-4 space-y-2">
             {loading && (
               <div className="flex justify-center py-8">

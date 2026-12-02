@@ -21,6 +21,8 @@ import { buildLinkInstallmentRule } from "@/lib/installmentRules";
 import type { SplitPartInput } from "@/lib/splitPayment";
 import { listPhoneCashbacks, setSaleCashback, cashbackReachesMin, type PhoneCashback } from "@/lib/saleCashback";
 import { listAvailableVouchers, setTargetVoucher, type AvailableVoucher } from "@/lib/vouchers";
+import { usePurchaseBan } from '@/hooks/usePurchaseBan';
+import { PurchaseBanBanner } from '@/components/chat/PurchaseBanControls';
 
 
 interface CartItem {
@@ -50,6 +52,7 @@ interface Props {
 export function POSWhatsAppCheckoutDialog({
   open, onOpenChange, storeId, phone, customerName, sendVia, selectedNumberId, embedded = false,
 }: Props) {
+  const purchaseBan = usePurchaseBan({ phone }, open);
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [products, setProducts] = useState<CartItem[]>([]);
@@ -243,6 +246,8 @@ export function POSWhatsAppCheckoutDialog({
   };
 
   const handleGenerate = async () => {
+    const fresh = await purchaseBan.refetch();
+    if (fresh.error || fresh.data?.[0]?.ban) { toast.error(fresh.error ? 'Não consegui conferir o cliente. Link não gerado.' : `Cliente BANIDO de compras — motivo: ${fresh.data?.[0]?.ban?.reason}`); return; }
     if (cart.length === 0) { toast.error("Adicione produtos"); return; }
     if (selCashback && !cashbackOk) { toast.error(`Compra mínima de ${fmt(selCashback.min_purchase)} para este cashback`); return; }
     setGenerating(true);
@@ -420,6 +425,7 @@ export function POSWhatsAppCheckoutDialog({
           </DialogTitle>
         </DialogHeader>
 
+        <PurchaseBanBanner ban={purchaseBan.ban}/>
         {generatedLink ? (
           <div className="space-y-4 p-4">
             <div className="p-4 bg-emerald-50 dark:bg-emerald-950/30 rounded-lg border border-emerald-200 dark:border-emerald-800 text-center space-y-3">
@@ -642,7 +648,7 @@ export function POSWhatsAppCheckoutDialog({
                 </div>
                 </div>
 
-                <Button onClick={handleGenerate} disabled={generating || cart.length === 0} className="w-full h-9 text-sm bg-[#00a884] hover:bg-[#008c6f]">
+                <Button onClick={handleGenerate} disabled={generating || cart.length === 0 || purchaseBan.isLoading || purchaseBan.isError || Boolean(purchaseBan.ban)} className="w-full h-9 text-sm bg-[#00a884] hover:bg-[#008c6f]">
                   {generating ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <Link2 className="h-4 w-4 mr-1" />}
                   Gerar Link
                 </Button>

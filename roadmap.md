@@ -234,3 +234,13 @@
 - [x] Matthews aprovou a validade A/B/C 30 min, D 15 min e cross-sell 3 h; aplicar na Entrega 1 após a prioridade D e sem live em andamento.
 - [ ] Futuro aprovado: tela "Fila de Disparos" com "Enviar agora" (equipe toda); aumentar teto diário da IA.
 
+
+# Banimento global de compras (Matthews 02/12)
+- [x] Identidade, histórico, banir/desbanir e importação dos 61 cadastros já banidos; zero legado original sem associação global.
+- [x] Travas no banco para pedidos, vendas, cadastro e crédito; testes isolados preservam troca/devolução antigas.
+- [x] Botões e alertas preparados nas fichas e conversas, selos desktop/mobile e destaque nos comentários; não publicados.
+- [x] 11 testes de política/grupos e 16 verificações SQL; novas tabelas com RLS e sem acesso anônimo; busca por identificador usa índice.
+- [ ] Implantar/verificar guardas pré-gateway e supressão do suporte/grupos/marketing: bloqueado por live ativa; nenhuma função implantada nesta tarefa.
+- [ ] Fechar cobertura de públicos, ingressos VIP externos e ofertas de outros agentes, e interface da lista de compras/grupos abertos; não tratar a proteção como integral.
+- [ ] Homologar banir/desbanir e marca d’água na conversa real: a conta da prévia não abriu a conversa banida selecionada; não houve banimento novo ou mensagem de teste.
+- [ ] Publicação das telas pelo Matthews; não publicar automaticamente.

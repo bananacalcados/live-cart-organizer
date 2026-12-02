@@ -9,6 +9,8 @@ import { Instagram, ShoppingCart, HelpCircle, MessageSquare, Sparkles, Volume2, 
 import { toast } from "sonner";
 import { matchesSearch, normalizeSearch } from "@/lib/liveCommentSearch";
 import { IgWhatsAppLinkDialog } from "./IgWhatsAppLinkDialog";
+import { usePurchaseBanBatch, type PurchaseBan } from '@/hooks/usePurchaseBan';
+import { PurchaseBanBanner, PurchaseBanBadge } from '@/components/chat/PurchaseBanControls';
 import { useSelfServiceFunnelStore } from "@/stores/selfServiceFunnelStore";
 import {
   buildPresenterHandleData,
@@ -111,6 +113,7 @@ function normalizeSummary(row: any): IgHandleSummary {
 
 interface CommentCardProps {
   comment: LiveComment;
+  purchaseBan?: PurchaseBan | null;
   data?: PresenterHandleData;
   isHighlighted: boolean;
   onOpenOrder?: (orderId: string) => void;
@@ -120,6 +123,7 @@ interface CommentCardProps {
 
 const CommentCard = memo(function CommentCard({
   comment,
+  purchaseBan,
   data,
   isHighlighted,
   onOpenOrder,
@@ -164,8 +168,10 @@ const CommentCard = memo(function CommentCard({
           )}
 
           <div className="flex-1 min-w-0">
+            <PurchaseBanBanner ban={purchaseBan}/>
             <div className="flex items-center gap-2 flex-wrap mb-1">
               <span className="font-bold text-base text-pink-500 dark:text-pink-300">@{handle}</span>
+              <PurchaseBanBadge ban={purchaseBan}/>
               {data?.whatsapp && onOpenWhatsApp && (
                 <Button
                   size="sm"
@@ -564,6 +570,7 @@ export function LiveInstagramComments({ eventId, currentEventName = "Esta live",
   );
   const orderCount = useMemo(() => searched.filter((comment) => comment.is_order).length, [searched]);
   const visibleItems = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
+  const banStatuses = usePurchaseBanBatch(visibleItems.map(c => ({ key: c.id, instagram: cleanPresenterHandle(c.username) })));
 
   useEffect(() => {
     setVisibleCount(50);
@@ -640,6 +647,7 @@ export function LiveInstagramComments({ eventId, currentEventName = "Esta live",
               <CommentCard
                 key={comment.id}
                 comment={comment}
+                purchaseBan={banStatuses.data?.find(b => b.key === comment.id)?.ban}
                 data={data}
                 isHighlighted={recentlyHighlighted.has(comment.id)}
                 onOpenOrder={onOpenOrder}

@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 import { format, isToday, isYesterday } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import type { Conversation } from "./ChatTypes";
+import { PurchaseBanBadge } from './PurchaseBanControls';
+import type { PurchaseBan } from '@/hooks/usePurchaseBan';
 
 export const formatConversationTime = (date: Date) => {
   if (isToday(date)) return format(date, "HH:mm", { locale: ptBR });
@@ -21,6 +23,7 @@ export const getInitials = (name?: string) => {
 
 interface ConversationRowProps {
   conv: Conversation;
+  purchaseBan?: PurchaseBan | null;
   photo?: string;
   fallbackName?: string;
   selected: boolean;
@@ -41,6 +44,7 @@ interface ConversationRowProps {
  */
 export const ConversationRow = memo(function ConversationRow({
   conv,
+  purchaseBan,
   photo,
   fallbackName,
   selected,
@@ -87,6 +91,7 @@ export const ConversationRow = memo(function ConversationRow({
               <span className="font-medium text-[15px] text-[#0b1419] dark:text-[#e9edef] truncate">
                 {displayName || conv.phone}
               </span>
+              <PurchaseBanBadge ban={purchaseBan}/>
               {conv.hasOtherInstances && (
                 <span className="text-[9px] text-orange-500 flex-shrink-0" title={conv.otherInstanceLabels?.join(", ") || "Outra instância"}>
                   🔗 {conv.otherInstanceLabels?.length ? `+${conv.otherInstanceLabels.length}` : ""}

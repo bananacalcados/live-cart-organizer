@@ -1,4 +1,6 @@
 import { resolvePosNewCode } from "@/lib/posStockCode";
+import { usePurchaseBan } from '@/hooks/usePurchaseBan';
+import { PurchaseBanBanner } from '@/components/chat/PurchaseBanControls';
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
   ScanBarcode, Search, Plus, Minus, Trash2, User, CreditCard,
@@ -132,6 +134,7 @@ export function POSSalesView({ storeId, sellerId, preloadedSellers, sellersPrelo
   const [multiPaymentAmount, setMultiPaymentAmount] = useState("");
   const [showCustomerForm, setShowCustomerForm] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<{ id: string; name: string; cpf?: string; email?: string; whatsapp?: string; address?: string; cep?: string; city?: string; state?: string; age_range?: string; preferred_style?: string; shoe_size?: string; gender?: string; neighborhood?: string; address_number?: string; complement?: string } | null>(null);
+  const purchaseBan = usePurchaseBan({ pos_customer_id: selectedCustomer?.id, phone: selectedCustomer?.whatsapp, cpf: selectedCustomer?.cpf }, Boolean(selectedCustomer));
   const [customerCashback, setCustomerCashback] = useState<{ code: string; amount: number; type: string; min_purchase: number; expiry_date: string } | null>(null);
   const [customerPrizes, setCustomerPrizes] = useState<{ id: string; prize_label: string; coupon_code: string; prize_type: string; prize_value: number; expires_at: string }[]>([]);
   const [wheelSegments, setWheelSegments] = useState<any[]>([]);
@@ -1044,6 +1047,13 @@ export function POSSalesView({ storeId, sellerId, preloadedSellers, sellersPrelo
 
   const finalizeSale = async () => {
     if (cart.length === 0) return;
+    if (selectedCustomer) {
+      const fresh = await purchaseBan.refetch();
+      if (fresh.error || fresh.data?.[0]?.ban) {
+        toast.error(fresh.error ? 'Não consegui conferir o cliente. A venda não foi concluída.' : `Cliente BANIDO de compras — motivo: ${fresh.data?.[0]?.ban?.reason}`);
+        setStep('customer'); return;
+      }
+    }
 
     // 🚫 BLOQUEIO: não permite finalizar sem forma de pagamento
     const hasMulti = useMultiPayment && multiPayments.length > 0;
@@ -2634,6 +2644,7 @@ export function POSSalesView({ storeId, sellerId, preloadedSellers, sellersPrelo
 
               {selectedCustomer ? (
                 <>
+                  <PurchaseBanBanner ban={purchaseBan.ban}/>
                   <div className="rounded-xl border-2 border-pos-orange/50 bg-pos-orange/10 p-4 flex items-center gap-4">
                     <div className="h-12 w-12 rounded-full bg-pos-orange/20 flex items-center justify-center">
                       <Check className="h-5 w-5 text-pos-orange" />

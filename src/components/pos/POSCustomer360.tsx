@@ -15,6 +15,7 @@ import { useCustomerChargebacks } from "@/hooks/useCustomerChargebacks";
 import { CustomerChargebackBadge } from "./CustomerChargebackBadge";
 import { MarkChargebackDialog } from "@/components/expedition/MarkChargebackDialog";
 import { ShieldAlert } from "lucide-react";
+import { PurchaseBanControls } from '@/components/chat/PurchaseBanControls';
 
 interface Props {
   storeId: string;
@@ -556,6 +557,7 @@ export function POSCustomer360({ storeId, initialQuery }: Props) {
               <div className="flex items-center justify-center py-12 text-pos-white/50"><Loader2 className="h-6 w-6 animate-spin mr-2" />Carregando perfil…</div>
             ) : (
               <Tabs defaultValue="insights" className="w-full">
+                <PurchaseBanControls identity={{ phone: selected?.whatsapp, cpf: selected?.cpf, unified_id: selected?._fromUnified ? selected.id : null, pos_customer_id: selected && !selected._fromUnified ? selected.id : null }}/>
                 <TabsList className="bg-pos-white/5 border border-pos-white/10 flex-wrap h-auto">
                   <TabsTrigger value="insights" className="data-[state=active]:bg-pos-yellow data-[state=active]:text-pos-black">
                     <Sparkles className="h-3 w-3 mr-1" /> Insights

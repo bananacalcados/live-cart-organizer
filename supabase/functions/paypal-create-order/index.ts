@@ -1,4 +1,5 @@
 import { withAccessLog } from "../_shared/withAccessLog.ts";
+import { guardPurchaseRequest } from '../_shared/purchase-ban.ts';
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { assertNoChargebackBlock } from "../_shared/chargeback-guard.ts";
@@ -46,6 +47,7 @@ async function getPayPalAccessToken(): Promise<string> {
 }
 
 serve(withAccessLog("paypal-create-order", async (req) => {
+  const banDenied = await guardPurchaseRequest(req); if (banDenied) return banDenied;
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: getCorsHeaders(req) });
   }

@@ -9,6 +9,7 @@ import {
 import { buildSupportContext } from "../_shared/support-context.ts";
 import { primaryInstance } from "../_shared/support-policy.ts";
 import { isRefundPolicyQuestion } from "../_shared/support-refund.ts";
+import { bannedPurchaseQuestion } from '../_shared/purchase-ban-policy.ts';
 import { budgetGateway } from "../_shared/support-budget-gateway.ts";
 import { notifyAiOutagePause, notifyBudget, notifyCorreiosRefusal } from "../_shared/support-guard.ts";
 import { hasPendingCustomerRequest, humanRepliedRecently } from "../_shared/support-policy.ts";
@@ -96,7 +97,9 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
   const alreadyDisclosed = (discl?.length ?? 0) > 0;
   const disclose = (t: string) => alreadyDisclosed ? t : withAiDisclosure(t, conv, nowMs, st.ai_disclosure_enabled !== false);
   const { data: ruleRows } = await sb.from("support_ai_rules").select("titulo,texto").eq("ativo", true).order("ordem").limit(40);
-  const rules = rulesBlock(ruleRows ?? []);
+  const { data: isPurchaseBanned, error: purchaseBanError } = await sb.rpc('purchase_ban_blocked', { p_identity: s.channel === 'instagram' ? { instagram_user_id: s.phone, instagram: ctx.instagramHandle } : { phone: s.phone } });
+  if (purchaseBanError) return fallback('consulta_banimento_indisponivel');
+  const rules = [rulesBlock(ruleRows ?? []), isPurchaseBanned ? 'Esta pessoa está bloqueada para NOVAS COMPRAS. Atenda troca, devolução, estorno, rastreio e nota fiscal normalmente. NUNCA ofereça produto novo, catálogo, carrinho, cupom nem link de compra. Pedido de compra vai para a equipe sem promessa. Não exponha o motivo interno do banimento.' : ''].filter(Boolean).join('\n');
   const invoiceFor = async (ref: string) => {
     const sid = saleIds.get(ref);
     if (!sid) return invoiceDecision([], null);
@@ -118,6 +121,9 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
     return json({ ok: true, decision: patch.decision, reason: patch.reason });
   };
   const curText = currentCustomerText(conv);
+  if (isPurchaseBanned && bannedPurchaseQuestion(curText)) {
+    return settle({ status: 'nova', decision: 'conversa', reason: 'banido_pediu_compra', suggested_text: disclose('Vou encaminhar seu pedido para a equipe da loja.'), would_route_support: true, handoff_summary: 'Cliente banido de compras pediu para comprar. Não vender nem prometer liberação.' });
+  }
   if (isHumanRequest(curText)) {
     return settle({ status: "nova", decision: "conversa", reason: "pediu_humano", suggested_text: disclose(humanHandoffText(nome)),
       would_route_support: true, handoff_summary: "Cliente pediu para falar com a equipe." });
@@ -200,7 +206,7 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
     }
     // Coorte da conversa livre (free_mode_pct): responde de verdade quando o fluxo não tem ação/caso protegido; tudo registrado.
     let free: { text: string; tools: string[]; handoff: string | null } | null = null; let freeApplied = false;
-    if (inFreeModeCohort(s.phone, st.free_mode_pct ?? 0)) {
+    if (!isPurchaseBanned && inFreeModeCohort(s.phone, st.free_mode_pct ?? 0)) {
       const t0 = Date.now(); const freeModel = st.ai_agent_model;
       try {
         free = await runFreeAgent(languageModel({ ...cfg, guardedFetch: budgetGateway(sb, meta, "agente") }, freeModel), rules, nome, conv, {

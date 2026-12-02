@@ -63,6 +63,8 @@ import { capitalizeSentences } from "@/lib/spellAssist/capitalize";
 import { applySuggestion } from "@/lib/spellAssist/dictionary";
 import { PixCopyMessage } from "./PixCopyMessage";
 import { InstagramWindowStatus } from './InstagramWindowStatus';
+import { usePurchaseBan } from '@/hooks/usePurchaseBan';
+import { PurchaseBanBanner, PurchaseBanControls, PurchaseBanWatermark } from './PurchaseBanControls';
 
 /** Format a raw BR phone (digits only) for friendly display in group sender labels. */
 function formatPhoneDisplay(raw: string): string {
@@ -139,6 +141,10 @@ export function ChatView({
   older,
   onOpenParticipant,
 }: ChatViewProps) {
+  const banIdentity = conversation?.channel === 'instagram'
+    ? { instagram_user_id: conversation.phone, instagram: conversation.customerName?.replace(/^@/, '') }
+    : { phone: conversation?.isGroup ? null : conversation?.phone };
+  const purchaseBan = usePurchaseBan(banIdentity, Boolean(conversation && !conversation.isGroup));
   /**
    * Rascunho LOCAL do composer. O texto vive SOMENTE aqui enquanto a atendente
    * digita — o componente pai (POSWhatsApp/Chat/Dashboard) não é atualizado a
@@ -767,6 +773,8 @@ export function ChatView({
 
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
+      <PurchaseBanBanner ban={purchaseBan.ban}/>
+      {conversation && !conversation.isGroup && <div className="flex shrink-0 justify-end border-b px-3 py-1"><PurchaseBanControls identity={banIdentity}/></div>}
       {conversation?.channel==='instagram' && <InstagramWindowStatus phone={conversation.phone} numberId={conversation.whatsapp_number_id || null} messageId={messages.at(-1)?.id}/>}
       {/* Back button bar */}
       {onBack && (
@@ -926,7 +934,7 @@ export function ChatView({
 
       {/* Messages */}
       <ScrollArea
-        className="flex-1 bg-[#d9d2c4] dark:bg-[#0b141a]"
+        className="relative flex-1 bg-[#d9d2c4] dark:bg-[#0b141a]"
         style={{
           minHeight: 0,
           backgroundImage:
@@ -935,6 +943,7 @@ export function ChatView({
           backgroundSize: "220px 220px",
         }}
       >
+        <PurchaseBanWatermark active={Boolean(purchaseBan.ban)}/>
         <div className="p-3 w-full max-w-full overflow-hidden">
           {older?.hasOlder && conversation && (
             <div className="flex justify-center mb-2">

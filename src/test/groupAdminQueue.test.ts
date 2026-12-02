@@ -2,6 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { classifyActionError, canRetry, supportsGroupAction } from '../../supabase/functions/group-admin-worker/policy';
 
 describe('group administrative queue outcomes', () => {
+  it('banimento impede inclusão sem repetir tentativa nem pausar o WhatsApp', () => {
+    expect(classifyActionError(400, { code: 'PURCHASE_BAN' }, 'Cliente banido de compras: não adicionar ao grupo.')).toEqual({ permanent: true, instanceFailure: false, message: 'Cliente banido de compras: não adicionar ao grupo.' });
+  });
   it('HTTP 200 GROUP_FORBIDDEN fails without retry or instance failure', () => {
     expect(classifyActionError(200, { code: 'GROUP_FORBIDDEN' }, 'Sem permissão neste grupo')).toEqual({ permanent: true, instanceFailure: false, message: 'Número não é admin do grupo' });
   });

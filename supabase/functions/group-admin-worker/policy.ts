@@ -1,4 +1,5 @@
 export function classifyActionError(status: number, result: { code?: string } | null, error: string) {
+  if (result?.code === 'PURCHASE_BAN') return { permanent: true, instanceFailure: false, message: error };
   if (result?.code === 'GROUP_FORBIDDEN' || status === 403 || /GROUP_FORBIDDEN|forbidden|not.?admin|403|sem permiss[aã]o/i.test(error)) {
     return { permanent: true, instanceFailure: false, message: 'Número não é admin do grupo' };
   }

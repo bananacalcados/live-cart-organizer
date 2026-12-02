@@ -70,6 +70,10 @@ serve(withAccessLog("group-admin-worker", async (req) => {
   const executeAction = async (a: Action, provider: string): Promise<{ ok: boolean; status: number; error: string | null; result: any }> => {
     if (!supportsGroupAction(provider, a.action_type)) return { ok: false, status: 400, error: `Ação "${a.action_type}" não suportada pelo provedor ${provider}`, result: { code: "UNSUPPORTED_ACTION" } };
     const p = a.payload || {};
+    if (a.action_type === 'add_participant') {
+      const { data: banned, error: banError } = await supabase.rpc('purchase_ban_blocked', { p_identity: { phone: p.phone } });
+      if (banError || banned) return { ok: false, status: 400, error: banError ? 'Não consegui conferir o banimento. Inclusão não realizada.' : 'Cliente banido de compras: não adicionar ao grupo.', result: { code: 'PURCHASE_BAN' } };
+    }
     const jid = a.group_jid;
     const wid = a.whatsapp_number_id;
     let r: { ok: boolean; status: number; data: any; error: string | null };

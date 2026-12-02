@@ -1,4 +1,5 @@
 import { withAccessLog } from "../_shared/withAccessLog.ts";
+import { guardPurchaseRequest } from '../_shared/purchase-ban.ts';
 import { requireAuth } from "../_shared/requireAuth.ts";
 // ── AustPay (Rinne): cobrança no cartão ───────────────────────────────────
 // Fase 3 do plano — ÚLTIMO degrau da cascata, nunca o primeiro.
@@ -53,6 +54,7 @@ function getCorsHeaders(req: Request) {
 }
 
 serve(withAccessLog("austpay-charge-card", async (req) => {
+  const banDenied = await guardPurchaseRequest(req); if (banDenied) return banDenied;
   if (req.method === "OPTIONS") return new Response(null, { headers: getCorsHeaders(req) });
 
   const supabase = createClient(

@@ -2500,6 +2500,48 @@
       "when": 1796248395096,
       "tag": "0356_support_active_conversation_no_24h_lock",
       "breakpoints": true
+    },
+    {
+      "idx": 357,
+      "version": "7",
+      "when": 1796254355793,
+      "tag": "0357_global_purchase_ban_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 358,
+      "version": "7",
+      "when": 1796254583628,
+      "tag": "0358_global_purchase_ban_commercial_guards",
+      "breakpoints": true
+    },
+    {
+      "idx": 359,
+      "version": "7",
+      "when": 1796254650064,
+      "tag": "0359_global_purchase_ban_inheritance_credit",
+      "breakpoints": true
+    },
+    {
+      "idx": 360,
+      "version": "7",
+      "when": 1796254728374,
+      "tag": "0360_global_purchase_ban_preserve_postsale",
+      "breakpoints": true
+    },
+    {
+      "idx": 361,
+      "version": "7",
+      "when": 1796254840524,
+      "tag": "0361_global_purchase_ban_identity_fix",
+      "breakpoints": true
+    },
+    {
+      "idx": 362,
+      "version": "7",
+      "when": 1796254921599,
+      "tag": "0362_global_purchase_ban_import_legacy",
+      "breakpoints": true
     }
   ]
 }

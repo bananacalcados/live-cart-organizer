@@ -1,4 +1,5 @@
 import { withAccessLog } from "../_shared/withAccessLog.ts";
+import { guardPurchaseRequest } from '../_shared/purchase-ban.ts';
 // Pagamento dividido — checkout público paga uma parte de cada vez (Mercado Pago).
 // Pedidos sem partes não passam por aqui (fluxo atual intacto).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -49,6 +50,7 @@ async function loadSplit(sb: any, splitId: string) {
 }
 
 Deno.serve(withAccessLog("split-payment", async (req) => {
+  const banDenied = await guardPurchaseRequest(req, 'split'); if (banDenied) return banDenied;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   try {

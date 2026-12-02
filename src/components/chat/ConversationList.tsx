@@ -17,6 +17,7 @@ import { TeamChatPinnedItem } from "./TeamChatPinnedItem";
 import { ConversationRow, formatConversationTime, getInitials } from "./ConversationRow";
 import { useDebouncedSearchInput } from "@/hooks/useDebouncedSearchInput";
 import { buildConversationMatcher, canSearchHistory, searchConversationsFast, type FastSearchResult } from "@/lib/chat/conversationSearch";
+import { usePurchaseBanBatch } from '@/hooks/usePurchaseBan';
 
 interface ConversationListProps {
   conversations: Conversation[];
@@ -265,6 +266,7 @@ export const ConversationList = memo(function ConversationList({
     [filteredConversations, visibleLimit],
   );
   const hasMore = filteredConversations.length > visibleConversations.length;
+  const banStatuses = usePurchaseBanBatch(visibleConversations.filter(c => !c.isGroup).map(c => ({ key: c.conversationKey || `${c.phone}__${c.whatsapp_number_id || 'none'}`, ...(c.channel === 'instagram' ? { instagram_user_id: c.phone } : { phone: c.phone }) })));
 
   // Infinite scroll sentinel
   useEffect(() => {
@@ -541,6 +543,7 @@ export const ConversationList = memo(function ConversationList({
                   <ConversationRow
                     key={conv.conversationKey || conv.phone}
                     conv={conv}
+                    purchaseBan={banStatuses.data?.find(b => b.key === convKey)?.ban}
                     photo={contactPhotos[conv.phone]}
                     fallbackName={contactNames[conv.phone]}
                     selected={selectedConversationKey ? selectedConversationKey === conv.conversationKey : selectedPhone === conv.phone}

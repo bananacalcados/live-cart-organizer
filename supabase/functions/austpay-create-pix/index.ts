@@ -1,4 +1,5 @@
 import { withAccessLog } from "../_shared/withAccessLog.ts";
+import { guardPurchaseRequest } from '../_shared/purchase-ban.ts';
 // ── AustPay (Rinne): cobrança Pix ─────────────────────────────────────────
 // Fase 1 do plano. Só responde quando a chave `austpay_enabled` está ligada
 // e as credenciais existem. É o DEGRAU SEGUINTE ao Mercado Pago — nunca o
@@ -50,6 +51,7 @@ function getCorsHeaders(req: Request) {
 const PIX_EXPIRATION_SECONDS = 3600;
 
 serve(withAccessLog("austpay-create-pix", async (req) => {
+  const banDenied = await guardPurchaseRequest(req); if (banDenied) return banDenied;
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: getCorsHeaders(req) });
   }
