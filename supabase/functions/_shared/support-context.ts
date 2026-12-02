@@ -45,6 +45,7 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
   let s8 = s.channel === "instagram" ? "" : String(s.phone || "").replace(/\D/g, "").slice(-8);
   const saleIds = new Map<string, string>(); const saleShip = new Map<string, string | null>(); const itemSku = new Map<string, string | null>();
   const sims = new Map<string, any>();
+  let reverseRows: any[] = [];
   let orders: OrderCtx[] = []; let nome: string | null = null;
   let facts: SupportFacts = {};
   const otherInstances = [...new Map(conv.filter(m => m.instance_id && m.instance_id !== s.whatsapp_number_id).map(m => [m.instance_id, { id: m.instance_id as string, label: m.instance ?? "WhatsApp" }])).values()];
@@ -66,9 +67,23 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
   if (opts.saleId || s8.length === 8) {
     let saleQuery = sb.from("pos_sales").select("id,created_at,sales_channel,status,customer_name,status_cancelamento,shipped_at,expedition_finished_at");
     saleQuery = opts.saleId ? saleQuery.eq("id", opts.saleId) : saleQuery.eq("phone_suffix8", s8);
+    // Pedido original também pelo telefone da reversa/troca (mesmos 8 dígitos): venda "cancelada por troca/devolução" segue valendo para o suporte.
+    const linked = new Set<string>();
+    if (!opts.saleId && s8.length === 8) {
+      const [{ data: revs }, { data: exs }] = await Promise.all([
+        sb.from("correios_reverse_shipments").select("sale_id,codigo_objeto,valid_until,created_at").ilike("customer_phone", `%${s8}`).order("created_at", { ascending: false }).limit(5),
+        sb.from("exchange_requests").select("sale_id").ilike("phone", `%${s8}`).order("created_at", { ascending: false }).limit(5),
+      ]);
+      for (const r of [...(revs ?? []), ...(exs ?? [])]) if (r?.sale_id) linked.add(r.sale_id);
+      reverseRows = (revs ?? []).filter((r: any) => r.codigo_objeto);
+    }
     const { data: sales } = await saleQuery.gte("created_at", new Date(Date.now() - 60 * 864e5).toISOString())
       .in("status", ["completed", "paid"]).order("created_at", { ascending: false }).limit(5);
-    const valid = (sales ?? []).filter((x: any) => String(x.status_cancelamento ?? "") !== "cancelado");
+    const extraIds = [...linked].filter((id) => !(sales ?? []).some((x: any) => x.id === id));
+    const { data: extra } = extraIds.length
+      ? await sb.from("pos_sales").select("id,created_at,sales_channel,status,customer_name,status_cancelamento,motivo_cancelamento,shipped_at,expedition_finished_at").in("id", extraIds).in("status", ["completed", "paid"])
+      : { data: [] };
+    const valid = [...(sales ?? []), ...(extra ?? [])].filter((x: any) => String(x.status_cancelamento ?? "") !== "cancelado" || linked.has(x.id)).slice(0, 5);
     const ids = valid.map((x: any) => x.id);
     for (const x of valid) saleShip.set(x.id, x.shipped_at ?? null); // só data de envio real (sem ela → análise humana)
     const [{ data: items }, { data: simRows }] = await Promise.all([
@@ -102,6 +117,7 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
 
   const deps: SupportContext["deps"] = {
     orders,
+    reverseInfo: async () => reverseRows[0] ? { codigo: String(reverseRows[0].codigo_objeto), valido_ate: reverseRows[0].valid_until ? String(reverseRows[0].valid_until).slice(0, 10) : null } : null,
     checkEligibility: async (ref, tipo, reportedDate, reason) => {
       const id = saleIds.get(ref);
       if (!id) return { elegivel: "needs_human", motivo: "pedido_inexistente", prazo_ate: null };

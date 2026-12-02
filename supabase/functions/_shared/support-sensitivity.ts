@@ -16,7 +16,7 @@ export function mentionsDefect(text: string): boolean {
 export function correiosRefusedCode(text: string): boolean {
   const s = normal(text);
   if (!/\b(correio\w*|agencia|postar|postagem|reversa|codigo|qr ?code|etiqueta)\b/.test(s)) return false;
-  return /\b(recus\w*|nao aceit\w*|suspens\w*|nao pag\w*|codigo (esta |ta )?(errad\w*|invalid\w*)|errad\w*|invalid\w*|nao reconhec\w*|pendencia|bloquead\w*|nao consegui postar)/.test(s);
+  return /\b(recus\w*|nao aceit\w*|suspens\w*|nao pag\w*|codigo (esta |ta )?(errad\w*|invalid\w*)|errad\w*|invalid\w*|nao reconhec\w*|pendencia|bloquead\w*|nao consegui postar|nao (esta|estava|ta|era) corret\w*|incorret\w*|nao (deu|da) certo|nao funcion\w*)/.test(s);
 }
 
 export function hasDefectPhoto(texts: string[]): boolean {

@@ -262,6 +262,8 @@ export type AgentDeps = {
   now?: number;
   shippedAt?: (ref: string) => Promise<string | null>;
   customerReceivedDate?: (ref: string, shippedAt: string | null) => Promise<{ date: string | null; claimed: boolean }>;
+  /** Reversa(s) da cliente pelo telefone: código e validade para responder recusa dos Correios. */
+  reverseInfo?: () => Promise<{ codigo: string; valido_ate: string | null } | null>;
   cpfLookup?: () => Promise<{ found?: boolean; error?: string; first_name?: string; product?: string; month?: string; confirmed?: boolean; different_phone?: boolean }>;
   consultRefund?: (ref: string) => Promise<SupportRefundConsult>;
   returnFlow?: ReturnFlowContext | null;
@@ -281,6 +283,7 @@ export type AgentOutcome = {
   tracking: { ref: string; info: TrackingInfo } | null;
   consolidation?: { id: string; label: string } | null;
   cpfDifferentPhone?: boolean;
+  correiosAlert?: boolean;
   resolved?: boolean;
   prazoPorEnvio?: boolean;
   prazoPorRecebimentoInformado?: boolean;
@@ -291,6 +294,8 @@ export type AgentOutcome = {
   returnFlowPendingLink?: "troca" | "devolucao" | null;
   multiOrders?: "rastreio_varios_pedidos" | "perguntou_qual_produto";
 };
+
+export const CORREIOS_RETRY_MARKER = "Pode tentar postar de novo?";
 
 export async function runAgent(cfg: GatewayConfig, model: string, script: string, nome: string | null, triage: Triage,
   conv: ConvMessage[], deps: AgentDeps, log: (c: CallLog) => void, onModelCall?: () => void): Promise<AgentOutcome> {
@@ -311,7 +316,16 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
   const curText = currentCustomerText(conv);
   const sensitiveNow = isSensitiveText(curText);
   triage = { ...triage, facts: { ...(triage.facts ?? {} as SupportFacts), danger: sensitiveNow } as SupportFacts };
-  if (correiosRefusedCode(curText)) return handoff("correios_recusou_codigo", triage.justificativa);
+  if (correiosRefusedCode(curText)) {
+    // 1ª recusa: responde com código/validade; recusa repetida ou foto da tela → equipe. Alerta ao dono sempre.
+    const answered = conv.some((m) => m.from !== "cliente" && m.text.includes(CORREIOS_RETRY_MARKER));
+    const photo = hasDefectPhoto([curText]);
+    const info = !answered && !photo && deps.reverseInfo ? await deps.reverseInfo() : null;
+    if (!info) return { ...handoff("correios_recusou_codigo", triage.justificativa), correiosAlert: true };
+    rec("responder_recusa_correios", {}, { codigo: info.codigo, valido_ate: info.valido_ate });
+    const val = info.valido_ate ? ` e vale até ${info.valido_ate.slice(8, 10)}/${info.valido_ate.slice(5, 7)}` : "";
+    return { ...out, correiosAlert: true, text: `${nome ? `${nome}, ` : ""}conferi aqui: seu código de postagem é ${info.codigo}${val}. Do nosso lado está tudo certo e o contrato com os Correios está ativo, sem suspensão nem pendência. ${CORREIOS_RETRY_MARKER} Se recusarem de novo, me manda uma foto da tela com o motivo, tá bom? 😊` };
+  }
   if (sensitiveNow && !refundQuestion && !returnFlowContinuation(deps.returnFlow)) return handoff("situacao_sensivel", triage.justificativa);
   const recentCustomer = conv.filter((m) => m.from === "cliente" && now - Date.parse(m.at) <= 7 * 864e5).map((m) => m.text).concat(curText);
   const defect = recentCustomer.some(mentionsDefect);
@@ -360,9 +374,12 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
     return { ...out, text: instagramDmHandoff(nome, deps.supportPhone, deps.instagramHandle, deps.orders.length === 0) };
   }
   if (!deps.orders.length && deps.cpfLookup) {
-    if (!cpfRequestAllowed(triage.categoria, conv, false)) return handoff("pedido_nao_localizado", triage.justificativa);
+    const cpfAsked = conv.some((m) => m.from !== "cliente" && /Pode me passar o CPF/.test(m.text)) && /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/.test(conv.filter(m => m.from === "cliente").map(m => m.text).join(" "));
+    if (!cpfAsked && !cpfRequestAllowed(triage.categoria, conv, false)) return handoff("pedido_nao_localizado", triage.justificativa);
     const candidate = await deps.cpfLookup();
     rec("buscar_pedido_por_cpf", {}, candidate);
+    // CPF mandado depois do nosso pedido: sempre responde (nunca handoff mudo).
+    if (!candidate.found && candidate.error && cpfAsked) return { ...handoff(candidate.error, "CPF não confirmou identidade/pedido"), text: `${nome ? `${nome}, ` : ""}não localizei a compra por esse CPF 😕 Já passei pra nossa equipe, que vai te responder por aqui, tá bom?` };
     if (!candidate.found) return candidate.error ? handoff(candidate.error, "CPF não confirmou identidade/pedido") : { ...out, text: `${nome ? `${nome}, ` : ""}não achei sua compra por este número 😕 Pode me passar o CPF de quem fez a compra?` };
     if (!candidate.confirmed) return { ...out, text: `Encontrei um pedido no nome de ${candidate.first_name}. É o do ${candidate.product} comprado em ${candidate.month}?` };
     out.cpfDifferentPhone = candidate.different_phone;

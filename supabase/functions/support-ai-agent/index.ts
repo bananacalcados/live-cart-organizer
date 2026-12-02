@@ -169,7 +169,7 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
       return_flow_pending_link: outcome.returnFlowPendingLink ?? null,
       return_flow_continuation: flowContinuation,
     }).eq("id", s.id).eq("status", "processando");
-    if (outcome.handoff?.motivo === "correios_recusou_codigo") {
+    if (outcome.correiosAlert || outcome.handoff?.motivo === "correios_recusou_codigo") {
       try { await notifyCorreiosRefusal(sb); } catch (err) { console.error("support-correios-alert", (err as Error).message); }
     }
     if (outcome.defect && !dryRun) {
