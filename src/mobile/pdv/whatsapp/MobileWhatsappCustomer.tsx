@@ -1,12 +1,13 @@
 import { useEffect,useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link,useNavigate } from 'react-router-dom';
-import { Loader2,Copy,Send,User,Package,Coins,Truck,ArrowRight } from 'lucide-react';
+import { Loader2,Copy,Send,User,Package,Coins,Truck,ArrowRight,ArrowLeftRight,Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { EditCustomerDialog } from '@/components/pos/EditCustomerDialog';
 import { CustomerOrderActions } from '@/components/pos/CustomerOrderActions';
 import { POSCashbackPanel } from '@/components/pos/POSCashbackPanel';
+import { CentralLinkPanel } from '@/components/pos/CentralLinkPanel';
 import { RefundDialog } from '@/components/refunds/RefundDialog';
 import { RefundDecisionButtons } from '@/components/refunds/RefundDecisionButtons';
 import { refundApi,type RefundListRow } from '@/lib/refunds';
@@ -45,6 +46,7 @@ export function MobileWhatsappCustomer({target,sellerId,sellerName,provider,send
  const data=customer.data;const base=`/m/pdv/whatsapp/${encodeURIComponent(target.phone)}/${target.whatsapp_number_id||'none'}`;
  if(action==='ficha')return <div className="space-y-4"><h2 className="text-lg font-bold">Ficha da cliente</h2>{customer.isLoading?<Loader2 className="animate-spin"/>:data?<><dl className="space-y-3 break-words">{[['Nome',data.name],['Telefone',data.phone_e164],['CPF',data.cpf],['E-mail',data.email],['Endereço',[data.address,data.address_number,data.complement,data.neighborhood,data.city,data.state,data.cep].filter(Boolean).join(', ')]].map(([label,value])=><div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd>{value||'—'}</dd></div>)}</dl><Button className="h-12 w-full" onClick={()=>setEdit(true)}>Editar ficha</Button><EditCustomerDialog open={edit} onOpenChange={setEdit} unifiedId={data.id} onSaved={()=>void customer.refetch()}/></>:<p role="status">Não foi encontrado um cadastro único para este telefone. A ficha completa precisa de identificação da cliente.</p>}</div>;
  if(action==='cashback')return <div className="space-y-4"><h2 className="text-lg font-bold">Cashback</h2><POSCashbackPanel phone={target.phone} sales={(sales.data||[]).filter(s=>getSalePaymentState(s)==='unpaid').map(s=>({id:s.id,label:s.external_order_id||s.id.slice(0,8),total:Number(s.total),createdAt:s.created_at}))} onChanged={refresh}/></div>;
+ if(action==='link-troca'||action==='link-devolucao')return <CentralLinkPanel key={action} phone={target.phone} customerName={target.customer_name} type={action==='link-troca'?'troca':'devolucao'} selectedNumberId={target.whatsapp_number_id} sendText={text=>send({text})} onDone={()=>navigate(base)}/>;
  if(action==='estornos')return <MobileCustomerRefunds phone={target.phone} canRefund={canRefund} isAdmin={isAdmin}/>;
  if(saleId)return <div className="space-y-4">{sale.isLoading?<Loader2 className="animate-spin"/>:sale.data?<>
   <h2 className="text-lg font-bold">Pedido {sale.data.external_order_id||sale.data.id.slice(0,8)}</h2><p>{brl(sale.data.total)} · {getSalePaymentState(sale.data)==='unpaid'?'Não pago':'Pago'}</p>
@@ -55,7 +57,7 @@ export function MobileWhatsappCustomer({target,sellerId,sellerName,provider,send
   {canRefund&&sale.data.payment_gateway&&!sale.data.mercadopago_payment_id&&<RefundDialog source="pos_sale" sourceId={saleId} label={sale.data.external_order_id||saleId.slice(0,8)} customerName={target.customer_name} onDone={refresh}/>}
  </>:<p role="alert">Pedido não encontrado nesta conversa.</p>}</div>;
  if(action==='pedidos')return <div className="space-y-3"><h2 className="text-lg font-bold">Pedidos e compras</h2>{sales.isLoading&&<Loader2 className="animate-spin"/>}{sales.isError&&<p role="alert">Não consegui carregar os pedidos.</p>}{(sales.data||[]).map(s=><Button asChild key={s.id} variant="outline" className="h-auto min-h-20 w-full justify-between p-3 text-left"><Link to={`${base}/pedidos/${s.id}`}><span><strong className="block">{s.external_order_id||s.id.slice(0,8)}</strong><span className="block text-sm">{new Date(s.created_at).toLocaleDateString('pt-BR')} · {brl(s.total)} · {getSalePaymentState(s)==='unpaid'?'Não pago':'Pago'}</span></span><ArrowRight className="h-5 w-5 shrink-0"/></Link></Button>)}{sales.data?.length===50&&<Button variant="outline" className="h-12 w-full" onClick={()=>setOffset(o=>o+50)}>Próxima página</Button>}{offset>0&&<Button variant="outline" className="h-12 w-full" onClick={()=>setOffset(o=>Math.max(0,o-50))}>Página anterior</Button>}<MobileLiveOrders phone={target.phone} send={send}/></div>;
- return <div className="space-y-3">{[['ficha','Ficha',User],['pedidos','Pedidos, compras, troca e rastreio',Package],['cashback','Cashback',Coins],...(canRefund?[['estornos','Estornos',Truck]]:[])].map(([id,label,Icon])=>{const I=Icon as typeof User;return <Button key={String(id)} variant="outline" className="h-14 w-full justify-start gap-3" onClick={()=>navigate(`${base}/${id}`)}><I className="h-5 w-5"/>{String(label)}</Button>;})}</div>;
+ return <div className="space-y-3">{[['ficha','Ficha',User],['pedidos','Pedidos, compras, troca e rastreio',Package],['cashback','Cashback',Coins],['link-troca','Gerar link de troca',ArrowLeftRight],['link-devolucao','Gerar link de devolução',Undo2],...(canRefund?[['estornos','Estornos',Truck]]:[])].map(([id,label,Icon])=>{const I=Icon as typeof User;return <Button key={String(id)} variant="outline" className="h-14 w-full justify-start gap-3" onClick={()=>navigate(`${base}/${id}`)}><I className="h-5 w-5"/>{String(label)}</Button>;})}</div>;
 }
 function MobileSaleTracking({saleId,send}:{saleId:string;send:(p:AttemptPayload)=>Promise<boolean>}){
  const info=useQuery({queryKey:['m-wa-tracking',saleId],queryFn:()=>getShipmentTracking(saleId)});

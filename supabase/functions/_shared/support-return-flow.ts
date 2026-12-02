@@ -42,6 +42,13 @@ export function returnReason(text: string, allowGenericOther = false): ReturnRea
   return allowGenericOther && rest.length >= 3 ? "outro" : null;
 }
 
+/** Cliente relata problema de tamanho e não pede devolução/reembolso. */
+export function isSizeComplaint(text: string): boolean {
+  const s = normal(text);
+  if (/\bdevol|reembols|dinheiro|estorn|cancel/.test(s)) return false;
+  return /\b(ficou|ficaram|esta|ta|veio|vieram)\s+(muito\s+|um pouco\s+|bem\s+)?(pequen|grand|apertad|largo|larga|folgad|curt|just)\w*|\bnao\s+(me\s+)?(serviu|serviram|coube|entrou)\b/.test(s);
+}
+
 export function isReceiptDateAnswer(text: string): boolean {
   const s = normal(text);
   return /\b(recebi|chegou|entregue)\b/.test(s) && (/\b\d{1,2}([/.\\-]\d{1,2}){1,2}\b/.test(s) || /\b(hoje|ontem|dia)\b/.test(s));

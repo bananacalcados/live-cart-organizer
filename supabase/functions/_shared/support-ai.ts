@@ -8,7 +8,7 @@ import { z } from "npm:zod@3";
 import { createLovableAiGatewayRunIdFetch } from "./run-id.ts";
 import { alreadyResolved, CONSOLIDATION_TEXT, cpfRequestAllowed, isPolicyQuestion, isRefundStatusQuestion, policyAnswerText, linkText, preferredLink, publicCommentReply, silentHandoffText, type SupportFacts, waitingMinutes, withinWindowByShipping } from "./support-policy.ts";
 import { completedRefundText, isRefundPolicyQuestion, refundPolicyAnswer, type SupportRefundConsult } from "./support-refund.ts";
-import { currentCustomerText, insistsOnReturn, resolveReturnFlow, returnFlowContinuation, type ReturnFlowContext, type ReturnFlowState } from "./support-return-flow.ts";
+import { currentCustomerText, insistsOnReturn, isSizeComplaint, resolveReturnFlow, returnFlowContinuation, type ReturnFlowContext, type ReturnFlowState } from "./support-return-flow.ts";
 import { instagramDmHandoff } from "./instagram-support.ts";
 import { correiosRefusedCode, hasDefectPhoto, isSensitiveText, mentionsDefect } from "./support-sensitivity.ts";
 import { MULTI_ORDER_MAX, WHICH_PRODUCT_MARK, groupByShipment, groupedLinkText, multiTrackingText, parseProductSelection, recentTrackableOrders, whichProductQuestion } from "./support-multi-orders.ts";
@@ -340,6 +340,9 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
   const recentCustomer = conv.filter((m) => m.from === "cliente" && now - Date.parse(m.at) <= 7 * 864e5).map((m) => m.text).concat(curText);
   const defect = recentCustomer.some(mentionsDefect);
   if (defect && ["outro_suporte", "nada", "troca_ou_devolucao_ambiguo"].includes(triage.categoria)) triage = { ...triage, categoria: insistsOnReturn(curText) ? "devolucao" : "troca" };
+  // Reclamação de tamanho ("ficou pequeno/grande", "não serviu") sem falar em devolver/reembolso = pedido de troca: link direto.
+  if (!defect && ["outro_suporte", "nada", "troca_ou_devolucao_ambiguo"].includes(triage.categoria) && !returnFlowContinuation(deps.returnFlow)
+      && isSizeComplaint(curText)) triage = { ...triage, categoria: "troca" };
   if (defect) {
     // Para liberar 90 dias vale só imagem recebida de verdade; a frase "mandei a foto" sozinha não conta.
     const photoUrl = deps.defectPhoto ? await deps.defectPhoto() : null;

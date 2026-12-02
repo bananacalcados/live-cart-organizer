@@ -107,3 +107,13 @@ Deno.test("texto da etapa usa somente a resposta atual da cliente", () => {
   assertEquals(currentCustomerText([msg("loja", "quer trocar?", "1"), msg("cliente", "não gostei", "2")]), "não gostei");
   assertEquals(resolveReturnFlow({ category: "devolucao", text: "quero devolver", nome: null, offersAlreadyMade: 0, maxOffers: 1 })?.kind, "text");
 });
+
+Deno.test("Yara: 'Número 36 mas ficou pequeno' sem pedir devolução → link direto de troca", async () => {
+  const out = await runAgent(cfg, "x", "", "Yara", triage("troca_ou_devolucao_ambiguo"), [msg("cliente", "Olá fiz a compra de um tênis samba", "1"), msg("cliente", "Número 36 mas ficou pequeno", "2")], deps(), () => {});
+  assertEquals(out.link?.tipo, "troca"); assertFalse(out.exchangeOffered);
+});
+
+Deno.test("tamanho + devolver continua no fluxo de oferta sem link", async () => {
+  const out = await runAgent(cfg, "x", "", "Ana", triage("devolucao"), [msg("cliente", "quero devolver, ficou pequeno", "1")], deps(), () => {});
+  assertEquals(out.link, null); assert(out.exchangeOffered);
+});

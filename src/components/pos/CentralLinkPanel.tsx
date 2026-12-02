@@ -17,9 +17,11 @@ type Option = {
 const label = (t: string) => (t === "troca" ? "Troca" : "Devolução");
 
 /** Link de troca/devolução da Central gerado pela equipe dentro do chat. */
-export function CentralLinkPanel({ phone, customerName, type, saleId, sendVia, selectedNumberId, onDone }: {
+export function CentralLinkPanel({ phone, customerName, type, saleId, sendVia, selectedNumberId, onDone, sendText }: {
   phone: string; customerName?: string | null; type: CentralLinkType; saleId?: string;
   sendVia?: string | null; selectedNumberId?: string | null; onDone?: () => void;
+  /** Envio próprio da tela (celular usa a fila de envio dele); sem ele, envia pelo caminho do computador. */
+  sendText?: (message: string) => Promise<boolean>;
 }) {
   const [options, setOptions] = useState<Option[] | null>(null);
   const [chosen, setChosen] = useState<string | null>(saleId ?? null);
@@ -61,6 +63,11 @@ export function CentralLinkPanel({ phone, customerName, type, saleId, sendVia, s
   async function send() {
     if (!message) return;
     setBusy(true);
+    if (sendText) {
+      try { if (await sendText(message)) { toast.success("Link enviado na conversa."); onDone?.(); } }
+      finally { setBusy(false); }
+      return;
+    }
     try {
       const messageId = await posSendText({ provider: sendVia, phone, message, numberId: selectedNumberId });
       await supabase.from("whatsapp_messages").insert({ phone, message, direction: "outgoing", status: "sent", message_id: messageId, whatsapp_number_id: selectedNumberId || null });
