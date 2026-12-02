@@ -33,6 +33,8 @@ export function hasOriginalityClaim(text: string): boolean {
 export function returnReason(text: string, allowGenericOther = false): ReturnReason {
   if (hasOriginalityClaim(text)) return "originalidade";
   const s = normal(text);
+  if (/\bnao\s+(deu|coube|serviu|serviram|entrou|ficou bom|ficou bem)\b.{0,15}\b(no|em|pro|para o|nos)?\s*(meu |meus )?pes?\b/.test(s)
+    || /\bnao\s+(me\s+)?(coube|couberam|entrou|entraram)\b/.test(s)) return "tamanho";
   if (/\b(tamanho|numeracao|numero|apertad\w*|pequen\w*|curto|justo|grande|folgad\w*|largo|sobrando|forma maior|forma menor|calc[ao])\b/.test(s)) return "tamanho";
   if (/\b(modelo|cor|colorid|estilo|desenho|outro tenis|outro sapato)\b/.test(s)) return "modelo_cor";
   if (/\b(nao gostei|nao gostou|arrepend|nao quero mais|desisti|nao serviu|nao me agradou|chateada)\b/.test(s)) return "nao_gostou";
@@ -46,8 +48,15 @@ export function returnReason(text: string, allowGenericOther = false): ReturnRea
 export function isSizeComplaint(text: string): boolean {
   const s = normal(text);
   if (/\bdevol|reembols|dinheiro|estorn|cancel/.test(s)) return false;
-  return /\b(ficou|ficaram|esta|ta|veio|vieram)\s+(muito\s+|um pouco\s+|bem\s+)?(pequen|grand|apertad|largo|larga|folgad|curt|just)\w*|\bnao\s+(me\s+)?(serviu|serviram|coube|entrou)\b/.test(s);
+  return /\b(ficou|ficaram|esta|ta|veio|vieram)\s+(muito\s+|um pouco\s+|bem\s+)?(pequen|grand|apertad|largo|larga|folgad|curt|just)\w*|\bnao\s+(me\s+)?(serviu|serviram|coube|entrou)\b/.test(s)
+    || /\bnao\s+(deu|ficou bom|ficou bem)\b.{0,15}\bpes?\b/.test(s);
 }
+
+/** Mensagens da cliente nas últimas horas (a conversa toda recente, não só o último bloco). */
+export function recentCustomerTexts(conv: ConvMessage[], now: number, hours = 24): string[] {
+  return conv.filter((m) => m.from === "cliente" && (!m.at || now - Date.parse(m.at) <= hours * 36e5)).map((m) => m.text);
+}
+const asksReturn = (t: string) => { const s = normal(t); return /\bdevol(ver|ucao|vo)\b/.test(s) || /\bcodigo de (devolucao|postagem)\b/.test(s); };
 
 export function isReceiptDateAnswer(text: string): boolean {
   const s = normal(text);
@@ -89,8 +98,12 @@ export function resolveReturnFlow(input: {
   offersAlreadyMade: number;
   maxOffers: number;
   originality?: boolean;
+  /** Mensagens recentes da cliente: motivo já dito antes nunca é perguntado de novo. */
+  history?: string[];
 }): ReturnFlowDecision | null {
   const { category, text, nome, flow } = input;
+  const history = input.history ?? [];
+  const repeatedReturn = history.filter(asksReturn).length >= 2;
   const active = flow?.state === "motivo_perguntado" || flow?.state === "troca_oferecida" || !!flow?.pendingLink;
   if (!active && category !== "devolucao") return null;
   if (flow?.pendingLink) {
@@ -127,7 +140,8 @@ export function resolveReturnFlow(input: {
     return { kind: "link", linkType: "troca", state: "troca_aceita", reason: flow.reason ?? null, text: linkText("troca", nome, false, false) };
   }
 
-  const reason = returnReason(text, flow?.state === "motivo_perguntado");
+  const reason = returnReason(text, flow?.state === "motivo_perguntado")
+    ?? history.map((h) => returnReason(h)).find((r) => r && r !== "originalidade") ?? null;
   if (!reason) {
     const n = nome ? `, ${nome}` : "";
     return { kind: "text", state: "motivo_perguntado", reason: null,
@@ -136,7 +150,8 @@ export function resolveReturnFlow(input: {
   if (reason === "originalidade") {
     return { kind: "link", linkType: "devolucao", state: "devolucao_confirmada", reason, text: linkText("devolucao", nome, true, false) };
   }
-  if (insistsOnReturn(text) && (flow || input.offersAlreadyMade >= input.maxOffers)) {
+  // Pediu devolução mais de uma vez com o motivo já dito: link direto, sem nova pergunta.
+  if ((insistsOnReturn(text) || asksReturn(text)) && (flow || repeatedReturn || input.offersAlreadyMade >= input.maxOffers)) {
     return { kind: "link", linkType: "devolucao", state: "devolucao_confirmada", reason, text: linkText("devolucao", nome, false, false) };
   }
   if (input.offersAlreadyMade >= input.maxOffers && !flow) {

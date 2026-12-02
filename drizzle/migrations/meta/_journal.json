@@ -2493,6 +2493,13 @@
       "when": 1796239989298,
       "tag": "0355_support_free_mode_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 356,
+      "version": "7",
+      "when": 1796248395096,
+      "tag": "0356_support_active_conversation_no_24h_lock",
+      "breakpoints": true
     }
   ]
 }

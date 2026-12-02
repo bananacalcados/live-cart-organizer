@@ -77,11 +77,11 @@ export type FreeDeps = {
   credits?: () => Promise<unknown>;
   exchanges?: () => Promise<unknown>;
 };
-export type FreeOutcome = { text: string; tools: string[]; handoff: string | null };
+export type FreeOutcome = { text: string; tools: string[]; handoff: string | null; link?: { ref: string; tipo: "troca" | "devolucao" } | null };
 
 export async function runFreeAgent(model: any, rules: string, nome: string | null, conv: ConvMessage[], deps: FreeDeps,
   log: (c: CallLog) => void, modelName: string, timeoutMs: number, guarded: boolean): Promise<FreeOutcome> {
-  const used: string[] = []; let handoff: string | null = null;
+  const used: string[] = []; let handoff: string | null = null; let link: FreeOutcome["link"] = null;
   const ref = (p: string) => deps.orders.find((o) => o.ref === p);
   const one = { type: "object" as const, additionalProperties: false, required: ["pedido"], properties: { pedido: { type: "string" } } };
   const none = jsonSchema<Record<string, never>>({ type: "object", additionalProperties: false, properties: {}, required: [] });
@@ -103,12 +103,22 @@ export async function runFreeAgent(model: any, rules: string, nome: string | nul
     }),
     cashback_vale: tool({ description: "Cashback e vale-troca disponíveis.", inputSchema: none, execute: async () => { used.push("cashback_vale"); return deps.credits ? deps.credits() : []; } }),
     numeracoes: t<{ pedido: string; item: string }>("numeracoes", "Numerações com estoque do produto de um item.", { type: "object", additionalProperties: false, required: ["pedido", "item"], properties: { pedido: { type: "string" }, item: { type: "string" } } }, async ({ pedido, item }) => ref(pedido) ? deps.sizesInStock(pedido, item) : { erro: "pedido_inexistente" }),
+    // Gera o link oficial da Central só quando a elegibilidade (mesmas faixas do fluxo) libera; o sistema coloca o link.
+    enviar_link: t<{ pedido: string; tipo: "troca" | "devolucao" }>("enviar_link", "Envia à cliente o link da Central para gerar o código de troca ou devolução. Use quando ela já quer trocar/devolver; confere o prazo antes.", { type: "object", additionalProperties: false, required: ["pedido", "tipo"], properties: { pedido: { type: "string" }, tipo: { type: "string", enum: ["troca", "devolucao"] } } }, async ({ pedido, tipo }) => {
+      if (!ref(pedido)) return { erro: "pedido_inexistente" };
+      const e = await deps.checkEligibility(pedido, tipo) as { elegivel?: string; motivo?: string };
+      if (e?.elegivel !== "eligible") { handoff = "link_" + (e?.motivo ?? "fora_da_regra"); return { ok: false, instrucao: "diga que vai verificar com a equipe" }; }
+      link = { ref: pedido, tipo };
+      return { ok: true, instrucao: "escreva {{link}} no texto onde o link deve aparecer; não invente URL" };
+    }),
     passar_equipe: t<{ motivo: string }>("passar_equipe", "Passa para a equipe: dado não encontrado, situação sensível ou ação de risco (estorno, exceção de prazo, reenvio).", { type: "object", additionalProperties: false, required: ["motivo"], properties: { motivo: { type: "string" } } }, async ({ motivo }) => { handoff = motivo.slice(0, 80); return { ok: true }; }),
   };
   const instructions = `Você é atendente da Banana Calçados. Converse e resolva com os DADOS REAIS das ferramentas; nunca invente prazo, valor ou status.
 ${rules}
 - Pedidos se chamam P1, P2…; itens I1, I2…
 - NUNCA execute nem prometa estorno, exceção de prazo ou reenvio por conta da loja: chame passar_equipe.
+- Leia a conversa inteira: nunca pergunte o que a cliente já respondeu (ex.: "não deu no meu pé" = motivo tamanho).
+- Se ela quer trocar/devolver, use enviar_link em vez de só explicar.
 - Se não achar o dado, chame passar_equipe. Primeiro nome: ${nome ?? "desconhecido"}.
 - Resposta curta (máx. 3 frases), direta, 1 emoji no máximo, em português.`;
   const t0 = Date.now();
@@ -116,9 +126,10 @@ ${rules}
     model, instructions, tools, stopWhen: stepCountIs(12), abortSignal: AbortSignal.timeout(timeoutMs), ...(guarded ? { maxRetries: 0 } : {}),
     messages: [{ role: "user", content: `CONVERSA (a última linha é a mais recente):\n${conversationTranscript(conv)}` }],
   });
-  const text = parseAgentText(await result.text);
+  let text = parseAgentText(await result.text);
   log({ kind: "agente", model: modelName, ok: true, ms: Date.now() - t0 });
-  return { text, tools: used, handoff };
+  if (link && !text.includes("{{link}}")) text = `${text.trim()}\n{{link}}`;
+  return { text, tools: used, handoff, link };
 }
 
 // Coorte da conversa livre (support_settings.free_mode_pct): a resposta livre só substitui o texto do fluxo

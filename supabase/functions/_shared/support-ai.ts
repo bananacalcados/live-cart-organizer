@@ -8,7 +8,7 @@ import { z } from "npm:zod@3";
 import { createLovableAiGatewayRunIdFetch } from "./run-id.ts";
 import { alreadyResolved, CONSOLIDATION_TEXT, cpfRequestAllowed, isPolicyQuestion, isRefundStatusQuestion, policyAnswerText, linkText, preferredLink, publicCommentReply, silentHandoffText, type SupportFacts, waitingMinutes, withinWindowByShipping } from "./support-policy.ts";
 import { completedRefundText, isRefundPolicyQuestion, refundPolicyAnswer, type SupportRefundConsult } from "./support-refund.ts";
-import { currentCustomerText, insistsOnReturn, isSizeComplaint, resolveReturnFlow, returnFlowContinuation, type ReturnFlowContext, type ReturnFlowState } from "./support-return-flow.ts";
+import { currentCustomerText, insistsOnReturn, recentCustomerTexts, isSizeComplaint, resolveReturnFlow, returnFlowContinuation, type ReturnFlowContext, type ReturnFlowState } from "./support-return-flow.ts";
 import { instagramDmHandoff } from "./instagram-support.ts";
 import { correiosRefusedCode, hasDefectPhoto, isSensitiveText, mentionsDefect } from "./support-sensitivity.ts";
 import { MULTI_ORDER_MAX, WHICH_PRODUCT_MARK, groupByShipment, groupedLinkText, multiTrackingText, parseProductSelection, recentTrackableOrders, whichProductQuestion } from "./support-multi-orders.ts";
@@ -478,6 +478,7 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
     category: triage.categoria, text: currentCustomerText(conv), nome,
     flow: deps.returnFlow, offersAlreadyMade: deps.offersAlreadyMade, maxOffers: deps.maxOffers,
     originality: !!triage.facts?.originality,
+    history: recentCustomerTexts(conv, deps.now ?? Date.now()),
   });
   if (returnStep?.kind === "handoff") return handoff(returnStep.motive, triage.justificativa);
   const wanted = refundQuestion ? null : returnStep?.kind === "link" ? returnStep.linkType : preferredLink(triage.categoria, triage.facts ?? {}, deps.offersAlreadyMade);

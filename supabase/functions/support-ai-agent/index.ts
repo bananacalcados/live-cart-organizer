@@ -89,7 +89,12 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
     return json({ ignored: "outra_instancia_mais_ativa", dry_run: dryRun });
   }
   const nowMs = dryRun ? Date.parse(s.created_at) : Date.now();
-  const disclose = (t: string) => withAiDisclosure(t, conv, nowMs, st.ai_disclosure_enabled !== false);
+  // Aviso de IA só uma vez a cada 24h: conta também o que já está na fila/enviado e ainda não aparece na conversa.
+  const { data: discl } = dryRun ? { data: null } : await sb.from("support_outbox").select("id").eq("phone", s.phone).eq("whatsapp_number_id", s.whatsapp_number_id)
+    .eq("requested_by", "assistant_auto").in("status", ["pending", "sent"]).gte("created_at", new Date(nowMs - 864e5).toISOString())
+    .ilike("text", "%atendimento automático por IA%").limit(1);
+  const alreadyDisclosed = (discl?.length ?? 0) > 0;
+  const disclose = (t: string) => alreadyDisclosed ? t : withAiDisclosure(t, conv, nowMs, st.ai_disclosure_enabled !== false);
   const { data: ruleRows } = await sb.from("support_ai_rules").select("titulo,texto").eq("ativo", true).order("ordem").limit(40);
   const rules = rulesBlock(ruleRows ?? []);
   const invoiceFor = async (ref: string) => {
@@ -223,18 +228,21 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
           error: String((err as Error)?.message || err).slice(0, 300), outcome: "falha" });
       }
     }
-    const linkSale = outcome.link ? saleIds.get(outcome.link.ref) : null;
-    const linkRef = outcome.link?.ref;
+    // Link pedido pela conversa livre (já conferido na elegibilidade) vira a mesma ação de link do fluxo.
+    const freeLink = freeApplied && free?.link && saleIds.get(free.link.ref) ? free.link : null;
+    const link = outcome.link ?? freeLink;
+    const linkSale = link ? saleIds.get(link.ref) : null;
+    const linkRef = link?.ref;
     const linkOrder = linkRef ? orders.find((o) => o.ref === linkRef) : null;
     await flushLogs();
     await sb.from("support_auto_suggestions").update({
       ...base,
-      intent: outcome.link ? outcome.link.tipo : base.intent,
-      ai_status: "ok", status: "nova", decision: freeApplied ? "conversa" : dec.decision, reason: freeApplied ? "conversa_livre" : dec.reason,
+      intent: link ? link.tipo : base.intent,
+      ai_status: "ok", status: "nova", decision: freeApplied ? (freeLink ? "enviar_link" : "conversa") : dec.decision, reason: freeApplied ? "conversa_livre" : dec.reason,
       suggested_text: freeApplied ? disclose(free!.text) : dec.decision === "conversa" || dec.decision === "enviar_link" ? disclose(outcome.text) : outcome.text, agent_actions: outcome.actions, exchange_offered: outcome.exchangeOffered,
       handoff_summary: freeApplied ? null : outcome.handoff?.resumo ?? null, script_version: script?.version ?? null,
       sale_id: linkSale ?? (orders.length === 1 ? saleIds.get("P1") : null), sale_channel: linkOrder ? "online" : null,
-      link_type: outcome.link?.tipo ?? null, customer_name: nome,
+      link_type: link?.tipo ?? null, customer_name: nome,
       // Um grupo de pedidos por pacote físico; o banco cria um link (agrupado ou não) por grupo.
       link_groups: outcome.linkGroups?.length ? outcome.linkGroups.map((g) => g.refs.map((r) => saleIds.get(r)).filter(Boolean)) : null,
       would_route_support: !freeApplied && !(outcome.policyAnswer || outcome.refundPolicyAnswer) && shouldRouteSupport(triage.categoria, !!outcome.handoff),
