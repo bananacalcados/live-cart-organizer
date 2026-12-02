@@ -6867,6 +6867,442 @@ export type Database = {
         }
         Relationships: []
       }
+      escala_base: {
+        Row: {
+          almoco_inicio: string | null
+          almoco_min: number
+          created_at: string
+          dia_semana: number
+          e_folga: boolean
+          entrada: string | null
+          funcionario_id: string
+          id: string
+          loja_id: string | null
+          saida: string | null
+          updated_at: string
+          validade_fim: string | null
+          validade_inicio: string
+        }
+        ComputedFields: never
+        Insert: {
+          almoco_inicio?: string | null
+          almoco_min?: number
+          created_at?: string
+          dia_semana: number
+          e_folga?: boolean
+          entrada?: string | null
+          funcionario_id: string
+          id?: string
+          loja_id?: string | null
+          saida?: string | null
+          updated_at?: string
+          validade_fim?: string | null
+          validade_inicio: string
+        }
+        Update: {
+          almoco_inicio?: string | null
+          almoco_min?: number
+          created_at?: string
+          dia_semana?: number
+          e_folga?: boolean
+          entrada?: string | null
+          funcionario_id?: string
+          id?: string
+          loja_id?: string | null
+          saida?: string | null
+          updated_at?: string
+          validade_fim?: string | null
+          validade_inicio?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "escala_base_funcionario_id_fkey"
+            columns: ["funcionario_id"]
+            isOneToOne: false
+            referencedRelation: "escala_funcionarios"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "escala_base_loja_id_fkey"
+            columns: ["loja_id"]
+            isOneToOne: false
+            referencedRelation: "pos_stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      escala_config: {
+        Row: {
+          chave: string
+          descricao: string | null
+          updated_at: string
+          updated_by: string | null
+          valor: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          chave: string
+          descricao?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          valor: NonNullable<Json>
+        }
+        Update: {
+          chave?: string
+          descricao?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          valor?: NonNullable<Json>
+        }
+        Relationships: []
+      }
+      escala_dias_especiais: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          data: string
+          id: string
+          loja_id: string | null
+          titulo: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          data: string
+          id?: string
+          loja_id?: string | null
+          titulo: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          data?: string
+          id?: string
+          loja_id?: string | null
+          titulo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "escala_dias_especiais_loja_id_fkey"
+            columns: ["loja_id"]
+            isOneToOne: false
+            referencedRelation: "pos_stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      escala_excecoes: {
+        Row: {
+          almoco_inicio: string | null
+          almoco_min: number
+          aprovado_por: string | null
+          created_at: string
+          data: string
+          entrada: string | null
+          funcionario_id: string
+          id: string
+          justificativa: string | null
+          loja_id: string | null
+          motivo: string | null
+          origem: string
+          saida: string | null
+          solicitado_por: string | null
+          status: string
+          tipo: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          almoco_inicio?: string | null
+          almoco_min?: number
+          aprovado_por?: string | null
+          created_at?: string
+          data: string
+          entrada?: string | null
+          funcionario_id: string
+          id?: string
+          justificativa?: string | null
+          loja_id?: string | null
+          motivo?: string | null
+          origem?: string
+          saida?: string | null
+          solicitado_por?: string | null
+          status?: string
+          tipo: string
+          updated_at?: string
+        }
+        Update: {
+          almoco_inicio?: string | null
+          almoco_min?: number
+          aprovado_por?: string | null
+          created_at?: string
+          data?: string
+          entrada?: string | null
+          funcionario_id?: string
+          id?: string
+          justificativa?: string | null
+          loja_id?: string | null
+          motivo?: string | null
+          origem?: string
+          saida?: string | null
+          solicitado_por?: string | null
+          status?: string
+          tipo?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "escala_excecoes_funcionario_id_fkey"
+            columns: ["funcionario_id"]
+            isOneToOne: false
+            referencedRelation: "escala_funcionarios"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "escala_excecoes_loja_id_fkey"
+            columns: ["loja_id"]
+            isOneToOne: false
+            referencedRelation: "pos_stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      escala_funcionarios: {
+        Row: {
+          ativo: boolean
+          commission_person_id: string | null
+          created_at: string
+          disponibilidade_flexivel: boolean
+          funcoes: string[]
+          horas_semanais_max: number
+          id: string
+          loja_principal_id: string
+          lojas_permitidas: string[]
+          max_dias_semana: number
+          nome: string
+          ordem: number
+          pos_seller_id: string | null
+          updated_at: string
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          ativo?: boolean
+          commission_person_id?: string | null
+          created_at?: string
+          disponibilidade_flexivel?: boolean
+          funcoes?: string[]
+          horas_semanais_max?: number
+          id?: string
+          loja_principal_id: string
+          lojas_permitidas?: string[]
+          max_dias_semana?: number
+          nome: string
+          ordem?: number
+          pos_seller_id?: string | null
+          updated_at?: string
+          user_id?: string | null
+        }
+        Update: {
+          ativo?: boolean
+          commission_person_id?: string | null
+          created_at?: string
+          disponibilidade_flexivel?: boolean
+          funcoes?: string[]
+          horas_semanais_max?: number
+          id?: string
+          loja_principal_id?: string
+          lojas_permitidas?: string[]
+          max_dias_semana?: number
+          nome?: string
+          ordem?: number
+          pos_seller_id?: string | null
+          updated_at?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "escala_funcionarios_commission_person_id_fkey"
+            columns: ["commission_person_id"]
+            isOneToOne: false
+            referencedRelation: "pos_commission_people"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "escala_funcionarios_loja_principal_id_fkey"
+            columns: ["loja_principal_id"]
+            isOneToOne: false
+            referencedRelation: "pos_stores"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "escala_funcionarios_pos_seller_id_fkey"
+            columns: ["pos_seller_id"]
+            isOneToOne: false
+            referencedRelation: "pos_sellers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      escala_funcoes_obrigatorias: {
+        Row: {
+          ativo: boolean
+          dia_semana: number
+          fim: string
+          funcao: string
+          id: string
+          inicio: string
+          loja_id: string | null
+          quantidade: number
+        }
+        ComputedFields: never
+        Insert: {
+          ativo?: boolean
+          dia_semana: number
+          fim: string
+          funcao: string
+          id?: string
+          inicio: string
+          loja_id?: string | null
+          quantidade?: number
+        }
+        Update: {
+          ativo?: boolean
+          dia_semana?: number
+          fim?: string
+          funcao?: string
+          id?: string
+          inicio?: string
+          loja_id?: string | null
+          quantidade?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "escala_funcoes_obrigatorias_loja_id_fkey"
+            columns: ["loja_id"]
+            isOneToOne: false
+            referencedRelation: "pos_stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      escala_lives_fixas: {
+        Row: {
+          ativo: boolean
+          dia_semana: number
+          fim: string
+          id: string
+          inicio: string
+        }
+        ComputedFields: never
+        Insert: {
+          ativo?: boolean
+          dia_semana: number
+          fim: string
+          id?: string
+          inicio: string
+        }
+        Update: {
+          ativo?: boolean
+          dia_semana?: number
+          fim?: string
+          id?: string
+          inicio?: string
+        }
+        Relationships: []
+      }
+      escala_log: {
+        Row: {
+          acao: string
+          antes: Json | null
+          aprovado_por: string | null
+          created_at: string
+          depois: Json | null
+          entidade: string
+          id: string
+          justificativa: string | null
+          loja_id: string | null
+          origem: string
+          registro_id: string | null
+          solicitado_por: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          acao: string
+          antes?: Json | null
+          aprovado_por?: string | null
+          created_at?: string
+          depois?: Json | null
+          entidade: string
+          id?: string
+          justificativa?: string | null
+          loja_id?: string | null
+          origem?: string
+          registro_id?: string | null
+          solicitado_por?: string | null
+        }
+        Update: {
+          acao?: string
+          antes?: Json | null
+          aprovado_por?: string | null
+          created_at?: string
+          depois?: Json | null
+          entidade?: string
+          id?: string
+          justificativa?: string | null
+          loja_id?: string | null
+          origem?: string
+          registro_id?: string | null
+          solicitado_por?: string | null
+        }
+        Relationships: []
+      }
+      escala_minimos: {
+        Row: {
+          ativo: boolean
+          centro_nunca_vazio: boolean
+          dia_semana: number
+          fim: string
+          funcao: string | null
+          id: string
+          inicio: string
+          loja_id: string
+          minimo: number
+        }
+        ComputedFields: never
+        Insert: {
+          ativo?: boolean
+          centro_nunca_vazio?: boolean
+          dia_semana: number
+          fim: string
+          funcao?: string | null
+          id?: string
+          inicio: string
+          loja_id: string
+          minimo: number
+        }
+        Update: {
+          ativo?: boolean
+          centro_nunca_vazio?: boolean
+          dia_semana?: number
+          fim?: string
+          funcao?: string | null
+          id?: string
+          inicio?: string
+          loja_id?: string
+          minimo?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "escala_minimos_loja_id_fkey"
+            columns: ["loja_id"]
+            isOneToOne: false
+            referencedRelation: "pos_stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       event_archived_conversations: {
         Row: {
           archived_by: string | null
@@ -33999,6 +34435,101 @@ export type Database = {
           p_offset?: number
           p_query?: string
         }
+        Returns: Json
+      }
+      escala_aprovar_excecao: {
+        Args: { p_aprovar: boolean; p_id: string; p_justificativa?: string }
+        Returns: Json
+      }
+      escala_base_salvar: {
+        Args: {
+          p_a_partir: string
+          p_almoco_inicio?: string
+          p_almoco_min?: number
+          p_dia_semana: number
+          p_entrada?: string
+          p_folga: boolean
+          p_funcionario_id: string
+          p_justificativa?: string
+          p_loja_id?: string
+          p_saida?: string
+        }
+        Returns: Json
+      }
+      escala_cfg: { Args: { p_chave: string; p_padrao: Json }; Returns: Json }
+      escala_config_salvar: {
+        Args: { p_chave: string; p_valor: Json }
+        Returns: Json
+      }
+      escala_dia: { Args: { d: string }; Returns: string }
+      escala_dia_especial: {
+        Args: {
+          p_data: string
+          p_loja_id?: string
+          p_remover?: boolean
+          p_titulo: string
+        }
+        Returns: Json
+      }
+      escala_eh_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      escala_funcionario_salvar: { Args: { p: Json }; Returns: Json }
+      escala_h: { Args: { m: number }; Returns: string }
+      escala_lojas_gerente: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
+      escala_marcar_novas: {
+        Args: { p_antes: Json; p_depois: Json }
+        Returns: Json
+      }
+      escala_mes: {
+        Args: { p_fim: string; p_inicio: string; p_loja_id?: string }
+        Returns: Json
+      }
+      escala_salvar: {
+        Args: {
+          p_alteracoes: Json
+          p_justificativa?: string
+          p_origem?: string
+        }
+        Returns: Json
+      }
+      escala_turnos: {
+        Args: { p_alt?: Json; p_fim: string; p_ini: string }
+        Returns: {
+          almoco_inicio: string
+          almoco_min: number
+          base_min: number
+          data: string
+          entrada: string
+          excecao_id: string
+          fonte: string
+          funcionario_id: string
+          liquido_min: number
+          loja_id: string
+          saida: string
+          tipo: string
+          trabalha: boolean
+        }[]
+      }
+      escala_v: {
+        Args: {
+          p_data: string
+          p_fid: string
+          p_grav: string
+          p_loja: string
+          p_msg: string
+          p_nome: string
+          p_regra: string
+        }
+        Returns: Json
+      }
+      escala_validar: {
+        Args: { p_alteracoes?: Json; p_semana: string }
+        Returns: Json
+      }
+      escala_validar_core: {
+        Args: { p_alteracoes?: Json; p_semana: string }
         Returns: Json
       }
       event_buyer_origin_matrix: { Args: { p_event_id: string }; Returns: Json }

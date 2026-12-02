@@ -2437,6 +2437,13 @@
       "when": 1796222973261,
       "tag": "0347_expedition_scan_legacy_validation",
       "breakpoints": true
+    },
+    {
+      "idx": 348,
+      "version": "7",
+      "when": 1796225013156,
+      "tag": "0348_escala_5x2",
+      "breakpoints": true
     }
   ]
 }

@@ -83,3 +83,4 @@
 - Frontend edge calls always use the session token.
 - Finish with zero no-RLS tables; anon EXECUTE only for the documented public list.
 - Code search: RPC search_product_code_keys (fuzzy, cap 200).
+- Escala: see src/components/pos/escala/AGENTS.md.

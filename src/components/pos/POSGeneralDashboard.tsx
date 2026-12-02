@@ -31,6 +31,7 @@ import { POSDreTab } from "./POSDreTab";
 
 
 import { useIsAdmin } from "@/hooks/useIsAdmin";
+const EscalaTab = lazy(() => import("@/components/pos/escala/EscalaTab").then(m => ({ default: m.EscalaTab })));
 const RhDashboard = lazy(() => import("@/components/rh/RhDashboard").then(m => ({ default: m.RhDashboard })));
 
 interface Props { onBack: () => void }
@@ -118,7 +119,7 @@ const PAYMENT_STYLE: Record<string, { icon: any; gradient: string }> = {
 export function POSGeneralDashboard({ onBack }: Props) {
   const { isAdmin } = useIsAdmin();
   const [loading, setLoading] = useState(true);
-  const [view, setView] = useState<"overview" | "payroll" | "fiscal" | "dre" | "rh">("overview");
+  const [view, setView] = useState<"overview" | "payroll" | "fiscal" | "dre" | "escala" | "rh">("overview");
   const [syncing, setSyncing] = useState(false);
   const [period, setPeriod] = useState<Period>("month");
   const [customRange, setCustomRange] = useState<DateRange | undefined>(undefined);
@@ -545,7 +546,7 @@ export function POSGeneralDashboard({ onBack }: Props) {
 
       {/* Tabs: Visão Geral / Folha */}
       <div className="flex items-center gap-1 px-2 sm:px-4 pt-3 border-b border-zinc-800 overflow-x-auto shrink-0">
-        {([["overview", "Visão Geral"], ["payroll", "Folha"], ["fiscal", "Fiscal"], ["dre", "DRE"]] as const).map(([id, label]) => (
+        {([["overview", "Visão Geral"], ["payroll", "Folha"], ["fiscal", "Fiscal"], ["dre", "DRE"], ["escala", "Escala"]] as const).map(([id, label]) => (
           <button
             key={id}
             onClick={() => setView(id)}
@@ -563,6 +564,8 @@ export function POSGeneralDashboard({ onBack }: Props) {
 
       {view === "rh" && isAdmin ? (
         <ScrollArea className="flex-1"><Suspense fallback={<p className="p-4">Carregando RH…</p>}><RhDashboard /></Suspense></ScrollArea>
+      ) : view === "escala" ? (
+        <ScrollArea className="flex-1"><Suspense fallback={<p className="p-4 text-zinc-400">Carregando escala…</p>}><EscalaTab /></Suspense></ScrollArea>
       ) : view === "payroll" ? (
         <ScrollArea className="flex-1">
           <POSPayrollTab periodRange={{ start: periodRange.start, end: periodRange.end, label: periodRange.label }} />

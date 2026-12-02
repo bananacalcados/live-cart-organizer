@@ -1,0 +1,2 @@
+- SQL source of the escala RPCs is docs/database/20261207_escala_5x2.sql; keep it identical to the applied migration and run src/test/escala.database.test.ts (disposable PG) after any rule change.
+- Front reads/writes only via escala_* RPCs (no table write grants); saves block only on violations new vs the week, so old gaps never freeze edits.
