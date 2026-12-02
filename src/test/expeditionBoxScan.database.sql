@@ -22,6 +22,7 @@ CREATE FUNCTION verify_area_password(a text, p text) RETURNS jsonb LANGUAGE sql 
 \ir ../../supabase/tests/expedition_box_scan_prefix.sql
 \ir ../../docs/database/20261202_expedition_box_scan.sql
 \ir ../../supabase/tests/expedition_box_scan_suffix.sql
+\ir ../../docs/database/20261202_expedition_scan_legacy_validation.sql
 CREATE TRIGGER trg_fill_pos_sale_item_size BEFORE INSERT OR UPDATE OF sku, barcode, size ON pos_sale_items FOR EACH ROW EXECUTE FUNCTION fill_pos_sale_item_size();
 INSERT INTO pos_products(name, variant, sku, barcode) VALUES ('Samba Pérola Cris','35','100302-PEROLA-35','7893628998780'), ('Samba 2040 Smash Nude/Ouro','35','2040-NUDE-35','7890000000035'), ('Sem etiqueta','U','XX-1','');
 CREATE TEMP TABLE results(caso text, resultado text);
@@ -71,6 +72,23 @@ DO $$ DECLARE s uuid; s2 uuid; s3 uuid; s4 uuid; i uuid; i3 uuid; r jsonb; BEGIN
   INSERT INTO pos_sale_items(sale_id, sku, barcode, product_name) VALUES (s2, '100302-PEROLA-35', 'TenisSambaCrisPerola/35', 'x') RETURNING id INTO i;
   INSERT INTO results VALUES ('barcode_origem', (SELECT barcode FROM pos_sale_items WHERE id=i));
   INSERT INTO results VALUES ('relatorio', (SELECT expedidor||'|'||divergencias||'|'||liberacoes||'|'||faltas_estoque FROM expedition_divergence_report(current_date - 1, current_date + 1) WHERE expedidor='Ana'));
+  -- Etiqueta nova codifica o código da variante (T220-41), não o EAN.
+  INSERT INTO product_variants(id, sku, gtin) VALUES ('00000000-0000-0000-0000-00000000a041', '100303-BRANCOMARI-41', '7893216346498'), ('00000000-0000-0000-0000-00000000a037', '100303-BRANCOMARI-37', '7892301867825');
+  INSERT INTO product_variant_codes VALUES ('00000000-0000-0000-0000-00000000a041', 'T220-41'), ('00000000-0000-0000-0000-00000000a037', 'T220-37');
+  INSERT INTO pos_sales DEFAULT VALUES RETURNING id INTO s4;
+  INSERT INTO pos_sale_items(sale_id, sku, barcode, product_name) VALUES (s4, '100303-BRANCOMARI-41', '7893216346498', 'NB 530 Branco/Marinho 41') RETURNING id INTO i;
+  INSERT INTO results VALUES ('t220_37', expedition_register_scan(ARRAY[s4], 'T220-37', 'leitor', 'Ana')->>'status');
+  INSERT INTO results VALUES ('t220_41', expedition_register_scan(ARRAY[s4], 'T220-41', 'leitor', 'Ana')->>'status');
+  INSERT INTO pos_sales DEFAULT VALUES RETURNING id INTO s4;
+  INSERT INTO pos_sale_items(sale_id, sku, barcode, product_name) VALUES (s4, '100303-BRANCOMARI-41', 'NomeDoProduto/41', 'NB 530 Branco/Marinho 41') RETURNING id INTO i;
+  INSERT INTO results VALUES ('ean_variante', expedition_register_scan(ARRAY[s4], '7893216346498', 'leitor', 'Ana')->>'status');
+  -- Tela antiga/celular grava sem validação: o banco valida pela variante.
+  INSERT INTO pos_sales DEFAULT VALUES RETURNING id INTO s4;
+  INSERT INTO pos_sale_items(sale_id, sku, barcode, product_name) VALUES (s4, '100303-BRANCOMARI-41', '7893216346498', 'NB 530 Branco/Marinho 41') RETURNING id INTO i;
+  INSERT INTO expedition_scan_log(flow, stage, method, code_read, sale_id, sale_item_id) VALUES ('pos','conferencia','etiqueta_nova','T220-37', s4, i);
+  INSERT INTO expedition_scan_log(flow, stage, method, code_read, sale_id, sale_item_id) VALUES ('pos','conferencia','etiqueta_nova','T220-41', s4, i);
+  INSERT INTO expedition_scan_log(flow, stage, method, code_read, sale_id, sale_item_id) VALUES ('pos','conferencia','manual', NULL, s4, i);
+  INSERT INTO results VALUES ('legado', (SELECT string_agg(coalesce(validation,'null'), ',' ORDER BY created_at, code_read NULLS LAST) FROM expedition_scan_log WHERE sale_id=s4));
 END $$;
 SELECT 'RESULT_JSON:' || jsonb_object_agg(caso, resultado)::text FROM results;
 ROLLBACK;

@@ -1,5 +1,5 @@
 import { finishExpedition } from "@/lib/pos/expeditionActions";
-import { clearStockMissing, createScannerGuard, loadBoxScanPending, markStockMissing, playWrongProductAlarm, registerBoxScan, releaseBoxScan, type BoxScanPending } from "@/lib/pos/boxScan";
+import { clearStockMissing, createScannerGuard, friendlyScanError, loadBoxScanPending, markStockMissing, playWrongProductAlarm, registerBoxScan, releaseBoxScan, type BoxScanPending } from "@/lib/pos/boxScan";
 import { ProductLabelPrintDialog } from "@/components/inventory/ProductLabelPrintDialog";
 import { useTeamIdentity } from "@/hooks/chat/useTeamIdentity";
 import { Textarea } from "@/components/ui/textarea";
@@ -274,8 +274,8 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, order.id]);
 
-  const handleScan = async (inputKind: "leitor" | "camera" = "leitor") => {
-    const code = scanInput.replace(/\s/g, "");
+  const handleScan = async (inputKind: "leitor" | "camera" = "leitor", raw?: string) => {
+    const code = (raw ?? scanInput).replace(/\s/g, "");
     setScanInput("");
     if (!code || scanBusy) return;
     setScanBusy(true);
@@ -295,7 +295,7 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
       }
       await refreshScanCounts();
     } catch (e: any) {
-      toast.error(e.message || "Não consegui registrar a leitura");
+      toast.error(friendlyScanError(e));
     } finally {
       setScanBusy(false);
     }
@@ -529,13 +529,14 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
                   scanGuard.current.keyDown(e.key);
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    const code = scanInput.replace(/\s/g, "");
+                    // Lê do campo: o estado pode ainda não ter o último caractere do leitor.
+                    const code = (e.currentTarget.value || scanInput).replace(/\s/g, "");
                     if (!scanGuard.current.take(code)) {
                       setScanInput("");
                       toast.error("Código digitado não vale. Bipe a etiqueta da caixa com o leitor.");
                       return;
                     }
-                    void handleScan("leitor");
+                    void handleScan("leitor", code);
                   }
                 }}
                 placeholder="Bipe a etiqueta da caixa com o leitor..."

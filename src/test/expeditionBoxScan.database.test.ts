@@ -42,5 +42,13 @@ describe('Expedição: bipagem obrigatória da caixa', () => {
     expect(r.falta_resolvida_conclui).toBe('passou');
   });
   it('venda nova grava o código real pelo SKU', () => expect(r.barcode_origem).toBe('7893628998780'));
+  it('etiqueta nova T220-41 vale no item 41; T220-37 é produto errado; EAN da variante vale', () => {
+    expect(r.t220_37).toBe('divergencia');
+    expect(r.t220_41).toBe('ok');
+    expect(r.ean_variante).toBe('ok');
+  });
+  it('leitura gravada sem validação (tela antiga/celular) é validada pela variante; manual não conta', () => {
+    expect(r.legado).toBe('divergencia,ok,null');
+  });
   it('relatório por expedidor', () => expect(r.relatorio).toBe('Ana|1|0|1'));
 });

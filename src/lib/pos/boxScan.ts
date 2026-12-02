@@ -5,32 +5,49 @@ import { supabase } from "@/integrations/supabase/client";
  * Uma pessoa digitando não consegue manter esse ritmo. Não é 100% à prova de fraude
  * (um teclado programado imita o leitor), mas separa leitura de digitação na prática.
  */
-export const SCANNER_MAX_GAP_MS = 60;
+export const SCANNER_MAX_AVG_GAP_MS = 50;
+export const SCANNER_MAX_GAP_MS = 150;
 export const SCANNER_MIN_LENGTH = 4;
+const IGNORED_KEYS = new Set(["Enter", "Shift", "Control", "Alt", "Meta", "CapsLock", "Tab", "Backspace", "Delete"]);
 
+/** Leitor: sequência rápida (média ≤ 50 ms, nenhuma pausa > 150 ms). Códigos curtos tipo "T220-41" valem. */
 export function isScannerBurst(timestamps: number[], length: number): boolean {
   if (length < SCANNER_MIN_LENGTH || timestamps.length < SCANNER_MIN_LENGTH) return false;
   const recent = timestamps.slice(-length);
-  for (let i = 1; i < recent.length; i += 1) if (recent[i] - recent[i - 1] > SCANNER_MAX_GAP_MS) return false;
-  return true;
+  let total = 0;
+  for (let i = 1; i < recent.length; i += 1) {
+    const gap = recent[i] - recent[i - 1];
+    if (gap > SCANNER_MAX_GAP_MS) return false;
+    total += gap;
+  }
+  return total / Math.max(1, recent.length - 1) <= SCANNER_MAX_AVG_GAP_MS;
 }
 
 /** Controla um campo de leitura: registra o ritmo das teclas e bloqueia colar. */
-export function createScannerGuard() {
+export function createScannerGuard(now: () => number = () => performance.now()) {
   let stamps: number[] = [];
   return {
-    keyDown(key: string) {
-      if (key.length === 1) stamps.push(performance.now());
-      if (key === "Backspace" || key === "Delete") stamps = [];
+    keyDown(key: string | undefined) {
+      if (key === "Backspace" || key === "Delete") { stamps = []; return; }
+      // Alguns leitores mandam key "Unidentified": conta como caractere.
+      if (!key || !IGNORED_KEYS.has(key)) stamps.push(now());
     },
     /** true quando o texto atual veio do leitor. Sempre zera para a próxima leitura. */
     take(code: string) {
-      const ok = isScannerBurst(stamps, code.length);
+      const ok = isScannerBurst(stamps, (code || "").length);
       stamps = [];
       return ok;
     },
     reset() { stamps = []; },
   };
+}
+
+/** Mensagem em português para qualquer falha; nunca deixa erro técnico cru na tela. */
+export function friendlyScanError(e: unknown, fallback = "Não consegui registrar a leitura. Bipe de novo."): string {
+  const msg = e instanceof Error ? e.message : typeof e === "string" ? e : (e as any)?.message;
+  if (!msg) return fallback;
+  if (/cannot read|undefined|null|is not a function|failed to fetch|networkerror|load failed/i.test(msg)) return `${fallback} (${msg})`;
+  return msg;
 }
 
 export type BoxScanStatus = "ok" | "divergencia" | "desconhecido" | "repetido";
@@ -41,7 +58,8 @@ const rpc = supabase.rpc as any;
 
 export async function registerBoxScan(saleIds: string[], code: string, inputKind: "leitor" | "camera", operatorName?: string | null): Promise<BoxScanResult> {
   const { data, error } = await rpc("expedition_register_scan", { p_sale_ids: saleIds, p_code: code, p_input_kind: inputKind, p_operator_name: operatorName || null });
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(error.message || "Falha ao registrar a leitura");
+  if (!data || typeof (data as any).status !== "string") throw new Error("O servidor não confirmou a leitura. Bipe de novo.");
   return data as BoxScanResult;
 }
 
