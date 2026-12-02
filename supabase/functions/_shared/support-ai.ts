@@ -130,7 +130,7 @@ function provider(cfg: GatewayConfig) {
   });
 }
 /** Modelo Claude (motor reserva, chave própria) ou Lovable AI (Responses). O mesmo fetch protegido reserva/registra as duas. */
-function languageModel(cfg: GatewayConfig, model: string) {
+export function languageModel(cfg: GatewayConfig, model: string) {
   if (!isClaudeModel(model)) return provider(cfg).responses(model);
   if (!cfg.anthropicApiKey) throw new Error("sem_chave_claude");
   return createAnthropic({ apiKey: cfg.anthropicApiKey, ...(cfg.guardedFetch ? { fetch: cfg.guardedFetch } : {}) })(model.replace(/^anthropic\//i, ""));

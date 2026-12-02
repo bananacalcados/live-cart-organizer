@@ -20,6 +20,7 @@ import { SupportAiHealthAlert } from "@/components/exchange-desk/SupportAiHealth
 import { SupportGuardBanner } from "@/components/exchange-desk/SupportGuardBanner";
 import { AutoReplySettings } from "@/components/exchange-desk/AutoReplySettings";
 import { AiAgentSettings } from "@/components/exchange-desk/AiAgentSettings";
+import { SupportAiRulesEditor } from "@/components/exchange-desk/SupportAiRulesEditor";
 import { POSTaskWhatsAppDialog } from "@/components/pos/POSTaskWhatsAppDialog";
 import { ageLabel, ageLevel, REASON_LABEL, STATUS_LABEL, type DeskTab } from "@/lib/exchangeDesk/rules";
 import { exchangeDeskTabs, resolveExchangeDeskTab, type ExchangeDeskTab } from "@/lib/exchangeDesk/supportQueue";
@@ -116,7 +117,7 @@ export default function ExchangeDesk({ storeId }: { storeId: string }) {
       {isTraining && isAdmin && <TrainingPanel />}
       {isOutbox && <SupportOutboxPanel />}
       {isSuggestions && <AutoSuggestionsPanel />}
-      {isScript && isAdmin && <div className="space-y-3"><CentralProductChoiceToggle /><AutoReplySettings /><AiAgentSettings /></div>}
+      {isScript && isAdmin && <div className="space-y-3"><CentralProductChoiceToggle /><AutoReplySettings /><AiAgentSettings /><SupportAiRulesEditor /></div>}
       {isCost && isAdmin && <SupportCostPanel />}
 
       {isRequestList && <>

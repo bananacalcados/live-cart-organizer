@@ -27966,7 +27966,10 @@ export type Database = {
           kind: string
           model: string
           ok: boolean
+          outcome: string | null
+          response_text: string | null
           suggestion_id: string
+          tools_used: Json | null
         }
         ComputedFields: never
         Insert: {
@@ -27978,7 +27981,10 @@ export type Database = {
           kind: string
           model: string
           ok: boolean
+          outcome?: string | null
+          response_text?: string | null
           suggestion_id: string
+          tools_used?: Json | null
         }
         Update: {
           attempt?: number
@@ -27989,7 +27995,10 @@ export type Database = {
           kind?: string
           model?: string
           ok?: boolean
+          outcome?: string | null
+          response_text?: string | null
           suggestion_id?: string
+          tools_used?: Json | null
         }
         Relationships: [
           {
@@ -28124,6 +28133,37 @@ export type Database = {
           paused_until?: string | null
           reason?: string | null
           suggestion_id?: string | null
+        }
+        Relationships: []
+      }
+      support_ai_rules: {
+        Row: {
+          ativo: boolean
+          id: string
+          ordem: number
+          texto: string
+          titulo: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          ativo?: boolean
+          id?: string
+          ordem?: number
+          texto: string
+          titulo: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          ativo?: boolean
+          id?: string
+          ordem?: number
+          texto?: string
+          titulo?: string
+          updated_at?: string
+          updated_by?: string | null
         }
         Relationships: []
       }
@@ -28581,6 +28621,7 @@ export type Database = {
         Row: {
           ai_agent_model: string
           ai_daily_token_budget: number
+          ai_disclosure_enabled: boolean
           ai_enabled: boolean
           ai_max_calls_per_conversation_day: number
           ai_pause_reason: string | null
@@ -28608,6 +28649,7 @@ export type Database = {
           correios_alert_last_at: string | null
           defect_window_days: number
           exchange_window_days: number
+          free_mode_pct: number
           id: boolean
           late_exchange_fee: number
           late_exchange_max_days: number
@@ -28625,6 +28667,7 @@ export type Database = {
         Insert: {
           ai_agent_model?: string
           ai_daily_token_budget?: number
+          ai_disclosure_enabled?: boolean
           ai_enabled?: boolean
           ai_max_calls_per_conversation_day?: number
           ai_pause_reason?: string | null
@@ -28652,6 +28695,7 @@ export type Database = {
           correios_alert_last_at?: string | null
           defect_window_days?: number
           exchange_window_days?: number
+          free_mode_pct?: number
           id?: boolean
           late_exchange_fee?: number
           late_exchange_max_days?: number
@@ -28668,6 +28712,7 @@ export type Database = {
         Update: {
           ai_agent_model?: string
           ai_daily_token_budget?: number
+          ai_disclosure_enabled?: boolean
           ai_enabled?: boolean
           ai_max_calls_per_conversation_day?: number
           ai_pause_reason?: string | null
@@ -28695,6 +28740,7 @@ export type Database = {
           correios_alert_last_at?: string | null
           defect_window_days?: number
           exchange_window_days?: number
+          free_mode_pct?: number
           id?: boolean
           late_exchange_fee?: number
           late_exchange_max_days?: number
@@ -37996,6 +38042,14 @@ export type Database = {
         Args: { p_error: string; p_id: string }
         Returns: string
       }
+      support_ai_finish_service: {
+        Args: {
+          p_phone: string
+          p_reason: string
+          p_whatsapp_number_id: string
+        }
+        Returns: Json
+      }
       support_ai_health_1h: { Args: Record<PropertyKey, never>; Returns: Json }
       support_ai_outage_record: {
         Args: { p_reason: string; p_suggestion: string }
@@ -38171,6 +38225,13 @@ export type Database = {
           p_whatsapp_number_id: string
         }
         Returns: Json
+      }
+      support_free_mode_report: {
+        Args: { p_days?: number }
+        Returns: {
+          outcome: string
+          total: number
+        }[]
       }
       support_guard_mark_alert: {
         Args: { p_state: string }

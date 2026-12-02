@@ -2486,6 +2486,13 @@
       "when": 1796237259655,
       "tag": "0354_support_grouped_shipment_returns",
       "breakpoints": true
+    },
+    {
+      "idx": 355,
+      "version": "7",
+      "when": 1796239989298,
+      "tag": "0355_support_free_mode_rules",
+      "breakpoints": true
     }
   ]
 }
