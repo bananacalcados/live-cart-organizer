@@ -25,6 +25,9 @@ import { useWhatsAppNumberStore } from "@/stores/whatsappNumberStore";
 import { posSendText } from "@/lib/pos/posWhatsappSend";
 import { recordOutgoingWhatsappMessage } from "@/lib/pos/recordOutgoingWhatsappMessage";
 import type { Database } from "@/integrations/supabase/types";
+import {
+  FINALIZE_PAGE_SIZE, FINALIZE_SEARCH_CAP, buildFinalizeSearchFilters, buildIdsOr, isSearchActive,
+} from "@/lib/pos/finalizeExchangeSearch";
 
 type TdEvent = Database["public"]["Tables"]["trocas_devolucoes"]["Row"];
 type TdItem = Database["public"]["Tables"]["trocas_devolucoes_itens"]["Row"];
@@ -85,6 +88,10 @@ export function FinalizeExchangePicker({ open, sellerId, sellerName, initialSale
   const [events, setEvents] = useState<EventRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [totalOpen, setTotalOpen] = useState<number | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [selected, setSelected] = useState<EventRow | null>(null);
   const [devolvidos, setDevolvidos] = useState<ConferRow[]>([]);
   const [reposicoes, setReposicoes] = useState<TdItem[]>([]);
@@ -112,7 +119,7 @@ export function FinalizeExchangePicker({ open, sellerId, sellerName, initialSale
 
   useEffect(() => {
     if (open) {
-      setPhase("list"); setSearch(""); setSelected(null); setAutoOpenDone(false);
+      setPhase("list"); setSearch(""); setDebouncedSearch(""); setSelected(null); setAutoOpenDone(false);
       setDevolvidos([]); setReposicoes([]);
       setResolucao(initialExchangeResolution("devolucao")); setEstornoForma("pix");
       setPosSaleId(null); setCustomerId(null); setShipCustomer(EMPTY_CUSTOMER);
@@ -122,62 +129,99 @@ export function FinalizeExchangePicker({ open, sellerId, sellerName, initialSale
   }, [open, initialSaleId]);
 
 
-  const loadEvents = useCallback(async () => {
-    setLoading(true);
-    try {
-      let query = supabase
-        .from("trocas_devolucoes")
-        .select("*")
-        .in("status", OPEN_STATUSES);
-      if (initialSaleId) query = query.eq("pedido_original_id", initialSaleId);
-      const { data, error } = await query
-        .order("created_at", { ascending: false })
-        .limit(100);
-      if (error) throw error;
-      const rows = (data || []) as EventRow[];
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(id);
+  }, [search]);
 
-      // enriquece com nome do cliente / nº do pedido
-      const saleIds = [...new Set(rows.map((r) => r.pedido_original_id).filter(Boolean))] as string[];
-      if (saleIds.length > 0) {
-        const { data: sales } = await supabase
-          .from("pos_sales")
-          .select("id, customer_name, external_order_id, notes")
-          .in("id", saleIds);
-        const map = new Map<string, { name: string | null; label: string | null }>();
-        for (const s of sales || []) {
-          const m = ((s as any).notes || "").match(/#\s*(\d+)/);
-          const label = m ? `#${m[1]}` : (s as any).external_order_id ? `#${(s as any).external_order_id}` : null;
-          map.set((s as any).id, { name: (s as any).customer_name || null, label });
-        }
-        for (const r of rows) {
-          const info = r.pedido_original_id ? map.get(r.pedido_original_id) : undefined;
-          r.customer_name = info?.name || null;
-          r.order_label = info?.label || null;
+  const enrich = useCallback(async (rows: EventRow[]) => {
+    const saleIds = [...new Set(rows.map((r) => r.pedido_original_id).filter(Boolean))] as string[];
+    if (saleIds.length === 0) return rows;
+    const { data: sales } = await supabase
+      .from("pos_sales")
+      .select("id, customer_name, external_order_id, notes")
+      .in("id", saleIds);
+    const map = new Map<string, { name: string | null; label: string | null }>();
+    for (const s of sales || []) {
+      const m = ((s as any).notes || "").match(/#\s*(\d+)/);
+      const label = m ? `#${m[1]}` : (s as any).external_order_id ? `#${(s as any).external_order_id}` : null;
+      map.set((s as any).id, { name: (s as any).customer_name || null, label });
+    }
+    for (const r of rows) {
+      const info = r.pedido_original_id ? map.get(r.pedido_original_id) : undefined;
+      r.customer_name = info?.name || null;
+      r.order_label = info?.label || null;
+    }
+    return rows;
+  }, []);
+
+  const baseQuery = useCallback((count = false) => {
+    let q = supabase
+      .from("trocas_devolucoes")
+      .select("*", count ? { count: "exact" } : undefined)
+      .in("status", OPEN_STATUSES);
+    if (initialSaleId) q = q.eq("pedido_original_id", initialSaleId);
+    return q;
+  }, [initialSaleId]);
+
+  const loadEvents = useCallback(async (term = "", offset = 0) => {
+    const filters = buildFinalizeSearchFilters(term);
+    if (offset === 0) setLoading(true); else setLoadingMore(true);
+    try {
+      if (filters) {
+        // Busca no servidor entre todas as abertas
+        const [salesRes, custRes] = await Promise.all([
+          supabase.from("pos_sales").select("id").or(filters.saleOr).limit(FINALIZE_SEARCH_CAP),
+          supabase.from("pos_customers").select("id").ilike("name", filters.customerNamePattern).limit(FINALIZE_SEARCH_CAP),
+        ]);
+        const idsOr = buildIdsOr(
+          (salesRes.data || []).map((r: any) => r.id),
+          (custRes.data || []).map((r: any) => r.id),
+        );
+        const orFilter = idsOr ? `${filters.codeOr},${idsOr}` : filters.codeOr;
+        const { data, error } = await baseQuery()
+          .or(orFilter)
+          .order("created_at", { ascending: false })
+          .limit(FINALIZE_SEARCH_CAP);
+        if (error) throw error;
+        setEvents(await enrich((data || []) as EventRow[]));
+        setHasMore(false);
+      } else {
+        const { data, error, count } = await baseQuery(offset === 0)
+          .order("created_at", { ascending: false })
+          .range(offset, offset + FINALIZE_PAGE_SIZE - 1);
+        if (error) throw error;
+        const rows = await enrich((data || []) as EventRow[]);
+        if (offset === 0) {
+          setEvents(rows);
+          setTotalOpen(count ?? null);
+          setHasMore((count ?? 0) > rows.length);
+        } else {
+          setEvents((prev) => {
+            const seen = new Set(prev.map((r) => r.id));
+            const next = [...prev, ...rows.filter((r) => !seen.has(r.id))];
+            setHasMore((totalOpen ?? 0) > next.length && rows.length === FINALIZE_PAGE_SIZE);
+            return next;
+          });
         }
       }
-      setEvents(rows);
     } catch (e) {
       console.error("[FinalizeExchangePicker] loadEvents", e);
       toast.error("Erro ao carregar trocas/devoluções");
     } finally {
-      setLoading(false);
+      setLoading(false); setLoadingMore(false);
     }
-  }, [initialSaleId]);
+  }, [baseQuery, enrich, totalOpen]);
+
+  const searching = isSearchActive(debouncedSearch);
+  const effectiveTerm = searching ? debouncedSearch : "";
 
   useEffect(() => {
-    if (open && phase === "list") loadEvents();
-  }, [open, phase, loadEvents]);
+    if (open && phase === "list") loadEvents(effectiveTerm, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, phase, initialSaleId, effectiveTerm]);
 
-  const filtered = events.filter((e) => {
-    const t = search.trim().toLowerCase();
-    if (!t) return true;
-    return (
-      (e.codigo_devolucao || "").toLowerCase().includes(t) ||
-      (e.codigo_postagem_reversa || "").toLowerCase().includes(t) ||
-      (e.customer_name || "").toLowerCase().includes(t) ||
-      (e.order_label || "").toLowerCase().includes(t)
-    );
-  });
+  const filtered = events;
 
   const buildDefaultWaMessage = (ev: EventRow, code: string, carrier: string, name?: string | null) => {
     const cliente = (name || ev.customer_name || "").split(" ")[0] || "";
@@ -451,7 +495,9 @@ export function FinalizeExchangePicker({ open, sellerId, sellerName, initialSale
                   <Loader2 className="h-5 w-5 animate-spin mr-2" /> Carregando...
                 </div>
               ) : filtered.length === 0 ? (
-                <p className="text-center text-pos-white/40 py-10 text-sm">Nenhuma troca/devolução em aberto</p>
+                <p className="text-center text-pos-white/40 py-10 text-sm">
+                  {searching ? "Nenhuma troca/devolução em aberto com esse termo" : "Nenhuma troca/devolução em aberto"}
+                </p>
               ) : (
                 <div className="space-y-2">
                   {filtered.map((ev) => (
@@ -481,9 +527,27 @@ export function FinalizeExchangePicker({ open, sellerId, sellerName, initialSale
                       </div>
                     </button>
                   ))}
+                  {!searching && hasMore && (
+                    <Button
+                      variant="ghost"
+                      className="w-full text-emerald-300"
+                      disabled={loadingMore}
+                      onClick={() => loadEvents("", events.length)}
+                    >
+                      {loadingMore ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+                      Carregar mais
+                    </Button>
+                  )}
                 </div>
               )}
             </ScrollArea>
+            {!loading && (
+              <p className="text-[11px] text-pos-white/40">
+                {searching
+                  ? `${events.length} resultado(s)${events.length >= FINALIZE_SEARCH_CAP ? " (refine a busca)" : ""}`
+                  : `Mostrando ${events.length} de ${totalOpen ?? events.length} em aberto`}
+              </p>
+            )}
 
             <div className="flex justify-end">
               <Button variant="ghost" className="text-pos-white/70" onClick={onCancel}>Fechar</Button>
