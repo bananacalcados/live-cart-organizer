@@ -246,9 +246,17 @@
 - [ ] Publicação das telas pelo Matthews; não publicar automaticamente.
 
 # Venda paga desaparecida — Karla (02/12)
+- [x] Complemento: venda original no topo do Centro como SEDEX, observação conferida na tela e BCH2RQ2X preservado; sem etiqueta, NF ou mensagem.
 - [x] Duas vendas comprovadas; pagamento original AustPay confirmado, etiqueta J&T encontrada sem postagem. Caminhos de exclusão mapeados; autor específico não provado pelo log antigo.
 - [x] Original recuperada com item/pagamento/endereço, sem repetir mensagens, cashback, estoque, financeiro, nota ou etiqueta. Checkout e busca de CPF verificados.
 - [x] Proteção no banco e preflight de exclusão implantados; 10 testes isolados passaram e tentativa real bloqueada HTTP 409, venda/item/estoque preservados.
 - [ ] Três MP e uma Appmax pendentes de comprovação na conta correta; auditoria admin recusou a conta da equipe (403). Denise AustPay confirmada ausente, sem autorização para restaurar outras clientes.
 - [ ] Segunda venda Karla: decidir se duplicação/recadastro; XML autoriza 172,99 mas não comprova cobrança nova. Conferir envio físico; página pública só etiqueta comprada.
 - [ ] Publicar alteração da tela Envios pelo Matthews; não publicar automaticamente.
+
+# Reposição Franciele — TD-2026-000470 (03/12)
+- [x] Reposição correta criada pelo fluxo existente, envio antecipado, SEDEX, endereço original e diferença zero; reversa existente confirmada via GET, sem nova etiqueta/nota/mensagem.
+- [x] Log legado não identifica SKU realmente enviado; retorno fica sem baixa automática no Bege, aguardando identificação física do produto errado.
+- [x] Dois testes de prioridade e validações do pedido passaram; Franciele apareceu primeiro como SEDEX na fila autenticada, com alerta e observação; zero notas, reversas novas ou mensagens.
+- [ ] Matthews: publicar o ajuste exclusivo da Expedição para prioridade máxima e alerta visível sem abrir o pedido.
+- [ ] Equipe: conferir Bege 35 fisicamente e gerar somente o PDF da reversa existente (autorização Correios válida até 09/12; recibo de PDF falhou).

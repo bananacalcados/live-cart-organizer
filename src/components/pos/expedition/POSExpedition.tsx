@@ -4,6 +4,7 @@ import { useItemPhotos } from "@/hooks/useItemPhotos";
 import { itemPhotoKey } from "@/lib/pos/itemPhotoCache";
 import { ItemPhotoThumb } from "@/components/pos/ItemPhotoThumb";
 import { syncWaitingProductsFlag } from "./waitingFlag";
+import { expeditionQueueRank, hasMaximumExpeditionPriority } from "./maximumPriority";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -514,7 +515,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
       map.set(key, arr);
     }
     const entries = [...map.entries()];
-    const rankOf = (list: ExpOrder[]) => Math.min(...list.map((o) => expeditionPriorityRank(o)));
+    const rankOf = (list: ExpOrder[]) => Math.min(...list.map((o) => expeditionQueueRank(o)));
     entries.sort((a, b) => {
       // Prioridade de embalagem: SEDEX primeiro, depois Governador Valadares/MG.
       const ra = rankOf(a[1]);
@@ -1351,6 +1352,9 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                             ))}
                           </div>
                           <div className="flex items-center gap-2 flex-wrap">
+                            {hasMaximumExpeditionPriority(o) && (
+                              <Badge variant="destructive" className="text-base font-black">URGENTE — PRIORIDADE MÁXIMA</Badge>
+                            )}
                             <span className="text-2xl font-black text-pos-text truncate">
                               {o.customer_name || "Sem nome"}
                             </span>
@@ -1490,6 +1494,9 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                             )}
                           </div>
 
+                          {o.payment_details?.physical_stock_check && (
+                            <p className="mt-2 text-base font-black text-destructive">CONFERIR BEGE 35 FISICAMENTE NA PÉROLA/CENTRO — BIPAGEM OBRIGATÓRIA</p>
+                          )}
                           {(o.is_store_pickup || o.pickup_date) && (
                             <div className="mt-2 rounded-lg px-4 py-2 border-4 bg-stage-awaiting-pickup/15 border-stage-awaiting-pickup text-stage-awaiting-pickup">
                               <div className="text-lg font-black uppercase tracking-wide">
