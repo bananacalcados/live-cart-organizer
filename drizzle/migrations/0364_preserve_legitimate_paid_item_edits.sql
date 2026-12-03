@@ -1,0 +1,1 @@
+DROP TRIGGER aa_paid_item_delete ON public.pos_sale_items;

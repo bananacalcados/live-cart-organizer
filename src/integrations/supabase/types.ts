@@ -21529,6 +21529,37 @@ export type Database = {
           },
         ]
       }
+      pos_sale_deletion_log: {
+        Row: {
+          action: string
+          actor_id: string | null
+          created_at: string
+          id: string
+          reason: string | null
+          sale_id: string
+          snapshot: Json | null
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor_id?: string | null
+          created_at?: string
+          id?: string
+          reason?: string | null
+          sale_id: string
+          snapshot?: Json | null
+        }
+        Update: {
+          action?: string
+          actor_id?: string | null
+          created_at?: string
+          id?: string
+          reason?: string | null
+          sale_id?: string
+          snapshot?: Json | null
+        }
+        Relationships: []
+      }
       pos_sale_items: {
         Row: {
           aliq_cofins: number | null
@@ -21958,8 +21989,9 @@ export type Database = {
           voucher_amount: number
           voucher_id: string | null
           pickup_delivery_guard: Json | null
+          pos_sale_has_payment: boolean | null
         }
-        ComputedFields: "pickup_delivery_guard"
+        ComputedFields: "pickup_delivery_guard" | "pos_sale_has_payment"
         Insert: {
           appmax_order_id?: string | null
           attribution_source?: string | null
@@ -35988,6 +36020,10 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      is_authorized_sale_recovery: {
+        Args: { p_sale_id: string }
+        Returns: boolean
+      }
       is_automation_opted_out: { Args: { p_phone: string }; Returns: boolean }
       is_cpf_mergeable: { Args: { p_cpf: string }; Returns: boolean }
       is_email_placeholder: { Args: { p_email: string }; Returns: boolean }
@@ -37005,6 +37041,19 @@ export type Database = {
           p_user_name: string
         }
         Returns: Json
+      }
+      pos_sale_deletion_preflight: {
+        Args: { p_actor_id: string; p_sale_id: string }
+        Returns: boolean
+      }
+      pos_sale_has_payment: {
+        Args: {
+          p_sale: Omit<
+            Database["public"]["Tables"]["pos_sales"]["Row"],
+            Database["public"]["Tables"]["pos_sales"]["ComputedFields"]
+          >
+        }
+        Returns: boolean
       }
       pos_sale_to_faturamento: {
         Args: { p_sale_id: string }

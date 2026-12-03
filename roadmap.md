@@ -244,3 +244,11 @@
 - [ ] Fechar cobertura de públicos, ingressos VIP externos e ofertas de outros agentes, e interface da lista de compras/grupos abertos; não tratar a proteção como integral.
 - [ ] Homologar banir/desbanir e marca d’água na conversa real: a conta da prévia não abriu a conversa banida selecionada; não houve banimento novo ou mensagem de teste.
 - [ ] Publicação das telas pelo Matthews; não publicar automaticamente.
+
+# Venda paga desaparecida — Karla (02/12)
+- [x] Duas vendas comprovadas; pagamento original AustPay confirmado, etiqueta J&T encontrada sem postagem. Caminhos de exclusão mapeados; autor específico não provado pelo log antigo.
+- [x] Original recuperada com item/pagamento/endereço, sem repetir mensagens, cashback, estoque, financeiro, nota ou etiqueta. Checkout e busca de CPF verificados.
+- [x] Proteção no banco e preflight de exclusão implantados; 10 testes isolados passaram e tentativa real bloqueada HTTP 409, venda/item/estoque preservados.
+- [ ] Três MP e uma Appmax pendentes de comprovação na conta correta; auditoria admin recusou a conta da equipe (403). Denise AustPay confirmada ausente, sem autorização para restaurar outras clientes.
+- [ ] Segunda venda Karla: decidir se duplicação/recadastro; XML autoriza 172,99 mas não comprova cobrança nova. Conferir envio físico; página pública só etiqueta comprada.
+- [ ] Publicar alteração da tela Envios pelo Matthews; não publicar automaticamente.

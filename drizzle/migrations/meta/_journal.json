@@ -2542,6 +2542,20 @@
       "when": 1796254921599,
       "tag": "0362_global_purchase_ban_import_legacy",
       "breakpoints": true
+    },
+    {
+      "idx": 363,
+      "version": "7",
+      "when": 1796255962408,
+      "tag": "0363_protect_paid_sales_and_recovery",
+      "breakpoints": true
+    },
+    {
+      "idx": 364,
+      "version": "7",
+      "when": 1796256206268,
+      "tag": "0364_preserve_legitimate_paid_item_edits",
+      "breakpoints": true
     }
   ]
 }

@@ -155,8 +155,10 @@ export function POSShipments({ storeId }: Props) {
   const handleDeleteShipment = async (id: string) => {
     setDeleting(true);
     try {
-      await supabase.from('pos_sale_items').delete().eq('sale_id', id);
-      await supabase.from('pos_sales').delete().eq('id', id);
+      // Delete the parent first: the database blocks paid sales and cascades only allowed deletions.
+      const { data, error } = await supabase.from('pos_sales').delete().eq('id', id).select('id');
+      if (error) throw error;
+      if (!data?.length) throw new Error('Venda paga não pode ser apagada. Use o cancelamento com motivo para preservar o histórico.');
       toast.success('Envio excluído com sucesso');
       setDeleteConfirmId(null);
       setExpandedId(null);

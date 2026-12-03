@@ -39,6 +39,14 @@ serve(withAccessLog("pos-tiny-delete-sale", withRequiredAuth(["pos"], false, asy
 
     if (!sale) throw new Error('Sale not found');
 
+    const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+    const { data: actor, error: actorError } = await supabase.auth.getUser(token);
+    if (actorError || !actor.user) throw new Error('Entre na sua conta para continuar.');
+    if (sale.store_id !== store_id) throw new Error('A venda não pertence à loja informada.');
+    const { data: allowed, error: protectionError } = await supabase.rpc('pos_sale_deletion_preflight', { p_sale_id: sale_id, p_actor_id: actor.user.id });
+    if (protectionError) throw protectionError;
+    if (!allowed) return new Response(JSON.stringify({ success: false, error: 'Venda paga não pode ser apagada. Use o cancelamento com motivo para preservar o histórico.' }), { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+
     const results: string[] = [];
 
     // 1. Restore stock in pos_products (single return: deleting the sale skips its cancel trigger)
@@ -112,8 +120,9 @@ serve(withAccessLog("pos-tiny-delete-sale", withRequiredAuth(["pos"], false, asy
     }
 
     // 3. Delete sale items and sale from local DB
-    await supabase.from('pos_sale_items').delete().eq('sale_id', sale_id);
-    await supabase.from('pos_sales').delete().eq('id', sale_id);
+    const { data: deleted, error: deleteError } = await supabase.from('pos_sales').delete().eq('id', sale_id).select('id');
+    if (deleteError) throw deleteError;
+    if (!deleted?.length) throw new Error('Exclusão não realizada: venda protegida.');
     results.push('Venda excluída do sistema');
 
     return new Response(JSON.stringify({
