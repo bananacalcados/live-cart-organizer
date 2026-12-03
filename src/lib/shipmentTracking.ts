@@ -23,7 +23,7 @@ export const publicTrackingUrl = (code: string) =>
 async function resolveShipmentRow(saleId: string): Promise<any | null> {
   const { data } = await supabase
     .from('shipment_simulations')
-    .select('id, tracking_code, real_tracking_code, incident_type, incident_at, fulfillment, merged_into_id')
+    .select('id, tracking_code, real_tracking_code, incident_type, incident_at, incidents, fulfillment, merged_into_id')
     .eq('sale_id', saleId)
     .maybeSingle();
   let row = data as any;
@@ -31,7 +31,7 @@ async function resolveShipmentRow(saleId: string): Promise<any | null> {
   while (row?.merged_into_id && guard < 5) {
     const { data: parent } = await supabase
       .from('shipment_simulations')
-      .select('id, tracking_code, real_tracking_code, incident_type, incident_at, fulfillment, merged_into_id')
+      .select('id, tracking_code, real_tracking_code, incident_type, incident_at, incidents, fulfillment, merged_into_id')
       .eq('id', row.merged_into_id)
       .maybeSingle();
     if (!parent) break;
@@ -63,11 +63,48 @@ export const INCIDENT_OPTIONS: { value: IncidentType; label: string }[] = [
   { value: 'conferencia_endereco', label: 'Conferência de endereço' },
 ];
 
+export type ShipmentIncident = { id: string; type: IncidentType; at: string };
+
+const VALID_INCIDENTS = new Set(INCIDENT_OPTIONS.map((o) => o.value));
+
+/** Lista de avisos do registro, aceitando o formato antigo de aviso único. */
+export function normalizeIncidents(row: { incidents?: unknown; incident_type?: string | null; incident_at?: string | null }): ShipmentIncident[] {
+  const list = Array.isArray(row.incidents) ? (row.incidents as any[]) : [];
+  const out = list
+    .filter((i) => i && VALID_INCIDENTS.has(i.type) && i.at)
+    .map((i) => ({ id: String(i.id || `${i.type}-${i.at}`), type: i.type as IncidentType, at: String(i.at) }));
+  if (!out.length && row.incident_type && VALID_INCIDENTS.has(row.incident_type as IncidentType)) {
+    out.push({ id: `legacy-${row.incident_type}`, type: row.incident_type as IncidentType, at: row.incident_at || new Date().toISOString() });
+  }
+  return out.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+}
+
+/**
+ * Grava a lista de avisos; o aviso antigo espelha o mais recente. Nunca toca
+ * em código, serviço, eventos, etapa ou entrega da transportadora.
+ */
+export function buildShipmentIncidentsPatch(incidents: ShipmentIncident[]) {
+  const sorted = [...incidents].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+  const last = sorted[sorted.length - 1];
+  return { incidents: sorted, incident_type: last?.type ?? null, incident_at: last?.at ?? null };
+}
+
+/** Substitui a lista de avisos do acompanhamento sem alterar o rastreio. */
+export async function saveShipmentIncidents(saleId: string, incidents: ShipmentIncident[]): Promise<ShipmentIncident[]> {
+  const row = await resolveShipmentRow(saleId);
+  if (!row?.id) throw new Error('Acompanhamento não encontrado');
+  const patch = buildShipmentIncidentsPatch(incidents);
+  const { error } = await supabase.from('shipment_simulations').update(patch as any).eq('id', row.id);
+  if (error) throw new Error(error.message);
+  return patch.incidents;
+}
+
 export type ShipmentTrackingInfo = {
   trackingCode: string;
   realTrackingCode: string | null;
   incidentType: IncidentType | null;
   incidentAt: string | null;
+  incidents: ShipmentIncident[];
   fulfillment: string | null;
 };
 
@@ -111,6 +148,7 @@ export async function getShipmentTracking(saleId: string): Promise<ShipmentTrack
     realTrackingCode: row.real_tracking_code ?? null,
     incidentType: (row.incident_type as IncidentType) || null,
     incidentAt: row.incident_at ?? null,
+    incidents: normalizeIncidents(row),
     fulfillment: row.fulfillment ?? null,
   };
 }

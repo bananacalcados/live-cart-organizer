@@ -334,13 +334,20 @@ Deno.serve(withAccessLog("shipment-tracking-public", async (req) => {
       // Aviso manual da equipe (extravio, atraso, conferência de endereço...).
       // Entra na data em que foi marcado; se depois disso chegou movimentação
       // real, ela fica por cima e o aviso permanece no histórico.
-      const incident = INCIDENT_LABEL[String(sim.incident_type || '') as IncidentType];
-      if (incident) {
-        const when = new Date((sim.incident_at as string) || now);
+      // Pode haver vários avisos; o formato antigo (aviso único) segue aceito.
+      const listed = Array.isArray(sim.incidents) ? (sim.incidents as any[]) : [];
+      const manual = listed.length
+        ? listed
+        : sim.incident_type ? [{ type: sim.incident_type, at: sim.incident_at }] : [];
+      for (const item of manual) {
+        const incident = INCIDENT_LABEL[String(item?.type || '') as IncidentType];
+        if (!incident) continue;
+        const when = new Date((item?.at as string) || now);
+        const t = Number.isNaN(when.getTime()) ? now.getTime() : when.getTime();
         events.push({
           title: incident.title,
           detail: incident.detail,
-          at: new Date(Math.min(when.getTime(), now.getTime())).toISOString(),
+          at: new Date(Math.min(t, now.getTime())).toISOString(),
         });
       }
 

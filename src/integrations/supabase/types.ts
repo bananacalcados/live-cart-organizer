@@ -27168,6 +27168,7 @@ export type Database = {
           incident_at: string | null
           incident_note: string | null
           incident_type: string | null
+          incidents: NonNullable<Json>
           kind: string
           last_real_sync: string | null
           manual_offset_days: number
@@ -27209,6 +27210,7 @@ export type Database = {
           incident_at?: string | null
           incident_note?: string | null
           incident_type?: string | null
+          incidents?: NonNullable<Json>
           kind?: string
           last_real_sync?: string | null
           manual_offset_days?: number
@@ -27249,6 +27251,7 @@ export type Database = {
           incident_at?: string | null
           incident_note?: string | null
           incident_type?: string | null
+          incidents?: NonNullable<Json>
           kind?: string
           last_real_sync?: string | null
           manual_offset_days?: number

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   buildShipmentIncidentPatch,
+  buildShipmentIncidentsPatch,
+  normalizeIncidents,
   incidentInputToIso,
   toIncidentInputValue,
 } from "@/lib/shipmentTracking";
@@ -37,5 +39,25 @@ describe("data do aviso manual de envio", () => {
     const input = toIncidentInputValue(localDate.toISOString());
     expect(input).toBe("2026-11-28T09:35");
     expect(incidentInputToIso(input, new Date(2026, 11, 3))).toBe(localDate.toISOString());
+  });
+});
+
+describe("vários avisos no acompanhamento", () => {
+  it("guarda todos em ordem e espelha o mais recente no aviso antigo", () => {
+    const patch = buildShipmentIncidentsPatch([
+      { id: "2", type: "extraviado", at: "2026-12-03T10:00:00.000Z" },
+      { id: "1", type: "atraso_rota", at: "2026-11-28T10:00:00.000Z" },
+    ]);
+    expect(patch.incidents.map((i) => i.id)).toEqual(["1", "2"]);
+    expect(patch.incident_type).toBe("extraviado");
+    expect(patch.incident_at).toBe("2026-12-03T10:00:00.000Z");
+    expect(Object.keys(patch).sort()).toEqual(["incident_at", "incident_type", "incidents"]);
+  });
+  it("sem avisos limpa o aviso antigo", () => {
+    expect(buildShipmentIncidentsPatch([])).toEqual({ incidents: [], incident_type: null, incident_at: null });
+  });
+  it("lê o aviso único antigo quando a lista está vazia", () => {
+    expect(normalizeIncidents({ incidents: [], incident_type: "atraso_rota", incident_at: "2026-11-28T10:00:00.000Z" }))
+      .toHaveLength(1);
   });
 });

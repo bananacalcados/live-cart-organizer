@@ -27,10 +27,11 @@ import { sendTrackingWhatsApp } from "@/lib/pos/trackingSend";
 import {
   INCIDENT_OPTIONS,
   type IncidentType,
+  type ShipmentIncident,
   getShipmentTracking,
   incidentInputToIso,
   publicTrackingUrl,
-  setShipmentIncident,
+  saveShipmentIncidents,
   toIncidentInputValue,
 } from "@/lib/shipmentTracking";
 
@@ -47,8 +48,8 @@ interface Props {
 export function OrderTrackingLinkActions({ saleId, customerName, customerPhone }: Props) {
   const [code, setCode] = useState<string | null>(null);
   const [realCode, setRealCode] = useState<string | null>(null);
-  const [incident, setIncident] = useState<IncidentType | null>(null);
-  const [incidentAt, setIncidentAt] = useState<string | null>(null);
+  const [incidents, setIncidents] = useState<ShipmentIncident[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [incidentDate, setIncidentDate] = useState("");
   const [dateDialogOpen, setDateDialogOpen] = useState(false);
   const [savingDate, setSavingDate] = useState(false);
@@ -62,8 +63,7 @@ export function OrderTrackingLinkActions({ saleId, customerName, customerPhone }
         if (!alive || !info) return;
         setCode(info.trackingCode);
         setRealCode(info.realTrackingCode);
-        setIncident(info.incidentType);
-        setIncidentAt(info.incidentAt);
+        setIncidents(info.incidents);
       })
       .catch(() => undefined);
     return () => {
@@ -74,7 +74,11 @@ export function OrderTrackingLinkActions({ saleId, customerName, customerPhone }
   if (!code) return null;
 
   const url = publicTrackingUrl(code);
-  const incidentLabel = INCIDENT_OPTIONS.find((o) => o.value === incident)?.label;
+  const labelOf = (type: IncidentType) => INCIDENT_OPTIONS.find((o) => o.value === type)?.label || type;
+  const editing = incidents.find((i) => i.id === editingId) || null;
+  const incidentLabel = editing ? labelOf(editing.type) : undefined;
+  const fmt = (iso: string) =>
+    new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
   const copy = async () => {
     await navigator.clipboard.writeText(url);
@@ -104,32 +108,45 @@ export function OrderTrackingLinkActions({ saleId, customerName, customerPhone }
     }
   };
 
-  const mark = async (type: IncidentType | null) => {
+  const persist = async (next: ShipmentIncident[], ok: string) => {
+    const saved = await saveShipmentIncidents(saleId, next);
+    setIncidents(saved);
+    toast.success(ok);
+  };
+
+  const add = async (type: IncidentType) => {
     try {
-      const at = type ? new Date().toISOString() : null;
-      await setShipmentIncident(saleId, type, at ?? undefined);
-      setIncident(type);
-      setIncidentAt(at);
-      toast.success(type ? "Aviso publicado no acompanhamento" : "Aviso removido");
+      const id = globalThis.crypto?.randomUUID?.() ?? `${type}-${Date.now()}`;
+      await persist([...incidents, { id, type, at: new Date().toISOString() }], "Aviso publicado no acompanhamento");
     } catch (e: any) {
       toast.error(e?.message || "Erro ao salvar o aviso");
     }
   };
 
-  const openDateEditor = () => {
-    setIncidentDate(toIncidentInputValue(incidentAt));
+  const remove = async (id: string) => {
+    try {
+      await persist(incidents.filter((i) => i.id !== id), "Aviso removido");
+    } catch (e: any) {
+      toast.error(e?.message || "Erro ao remover o aviso");
+    }
+  };
+
+  const openDateEditor = (item: ShipmentIncident) => {
+    setEditingId(item.id);
+    setIncidentDate(toIncidentInputValue(item.at));
     setDateDialogOpen(true);
   };
 
   const saveIncidentDate = async () => {
-    if (!incident) return;
+    if (!editing) return;
     setSavingDate(true);
     try {
       const at = incidentInputToIso(incidentDate);
-      await setShipmentIncident(saleId, incident, at);
-      setIncidentAt(at);
+      await persist(
+        incidents.map((i) => (i.id === editing.id ? { ...i, at } : i)),
+        "Data do aviso atualizada; o rastreio continua ativo",
+      );
       setDateDialogOpen(false);
-      toast.success("Data do aviso atualizada; o rastreio continua ativo");
     } catch (e: any) {
       toast.error(e?.message || "Erro ao salvar a data do aviso");
     } finally {
@@ -165,32 +182,45 @@ export function OrderTrackingLinkActions({ saleId, customerName, customerPhone }
         {sending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Send className="h-3 w-3" />} Enviar link
       </button>
 
+      {incidents.map((item) => (
+        <DropdownMenu key={item.id}>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className={`${btn} border-amber-500 bg-amber-500/20 text-amber-800 dark:text-amber-300`}
+              title={`Aviso no acompanhamento desde ${fmt(item.at)}`}
+            >
+              <AlertTriangle className="h-3 w-3" /> {labelOf(item.type)}
+              <span className="font-normal normal-case">· {fmt(item.at)}</span>
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="z-[100]">
+            <DropdownMenuLabel>{labelOf(item.type)}</DropdownMenuLabel>
+            <DropdownMenuItem onSelect={() => openDateEditor(item)}>
+              <CalendarClock className="mr-2 h-4 w-4" /> Alterar data do aviso
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => remove(item.id)}>Remover aviso</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ))}
+
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className={`${btn} ${incident ? "border-amber-500 bg-amber-500/20 text-amber-800 dark:text-amber-300" : "border-amber-400/50 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"}`}
-            title="Mostrar um aviso no acompanhamento do cliente"
+            className={`${btn} border-amber-400/50 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-300`}
+            title="Adicionar um aviso no acompanhamento do cliente"
           >
-            <AlertTriangle className="h-3 w-3" /> {incidentLabel || "Aviso"}
+            <AlertTriangle className="h-3 w-3" /> {incidents.length ? "+ Aviso" : "Aviso"}
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="z-[100]">
-          <DropdownMenuLabel>Mostrar no acompanhamento</DropdownMenuLabel>
+          <DropdownMenuLabel>Adicionar no acompanhamento</DropdownMenuLabel>
           {INCIDENT_OPTIONS.map((o) => (
-            <DropdownMenuItem key={o.value} onSelect={() => mark(o.value)}>
+            <DropdownMenuItem key={o.value} onSelect={() => add(o.value)}>
               {o.label}
             </DropdownMenuItem>
           ))}
-          {incident ? (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={openDateEditor}>
-                <CalendarClock className="mr-2 h-4 w-4" /> Alterar data do aviso
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => mark(null)}>Remover aviso</DropdownMenuItem>
-            </>
-          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
 
