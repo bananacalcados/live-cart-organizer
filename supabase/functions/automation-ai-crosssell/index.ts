@@ -38,6 +38,8 @@ serve(withAccessLog("automation-ai-crosssell", async (req) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
     const supabase = createClient(supabaseUrl, supabaseKey);
+    const { data: purchaseBanned, error: banError } = await supabase.rpc('purchase_ban_blocked', { p_identity: { phone: customerPhone } });
+    if (banError || purchaseBanned) return new Response(JSON.stringify({ error: 'Oferta comercial não disponível para este contato.', code: 'PURCHASE_UNAVAILABLE' }), { status: banError ? 503 : 403, headers: corsHeaders });
 
     // Mode: suggest - AI suggests a product from the pool
     if (mode === 'suggest') {

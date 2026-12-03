@@ -34535,6 +34535,10 @@ export type Database = {
         Args: { p_ban_id: string; p_limit?: number; p_offset?: number }
         Returns: Json
       }
+      customer_purchase_ban_open_work_page: {
+        Args: { p_ban_id?: string; p_limit?: number; p_offset?: number }
+        Returns: Json
+      }
       customer_purchase_ban_preview: {
         Args: { p_identity: Json }
         Returns: Json
@@ -37198,6 +37202,10 @@ export type Database = {
           kind: string
           value: string
         }[]
+      }
+      purchase_ban_marketing_batch: {
+        Args: { p_identities: Json }
+        Returns: Json
       }
       purchase_ban_marketing_keys: {
         Args: { p_limit?: number; p_offset?: number }

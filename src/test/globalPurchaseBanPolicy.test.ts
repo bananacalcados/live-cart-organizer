@@ -33,4 +33,14 @@ describe('banimento global — início de compra', () => {
     expect(PURCHASE_BAN_PUBLIC_MESSAGE).toBe('Não foi possível concluir este pedido. Fale com a loja.');
     expect(PURCHASE_BAN_PUBLIC_MESSAGE).not.toMatch(/banid|fraude|motivo/i);
   });
+  it('cadastro aninhado verifica pedido e cliente legado, sem confundir o cadastro PDV', () => {
+    const args = purchaseRequestIdentity({ registration: { order_id: sale, customer_id: sale, whatsapp: '5533999991234' } });
+    expect(args.p_order_id).toBe(sale);
+    expect(args.p_identity.legacy_id).toBe(sale);
+    expect(args.p_identity.pos_customer_id).toBeNull();
+  });
+  it('pedido misto de compra e pós-venda não contorna a supressão comercial', () => {
+    expect(bannedPurchaseQuestion('Quero comprar outro tênis e saber do reembolso')).toBe(true);
+    expect(bannedPurchaseQuestion('Link de pagamento do frete da troca')).toBe(false);
+  });
 });

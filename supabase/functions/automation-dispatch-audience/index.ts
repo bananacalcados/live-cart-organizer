@@ -314,7 +314,7 @@ serve(withAccessLog("automation-dispatch-audience", async (req) => {
     const builtAudience = buildAudience(rfmData, leadsData, filters, seenPhones);
     // Bloqueio cross-instância: nunca dispara automação para contato bloqueado
     // em qualquer instância.
-    const blockedSuffixes = await loadBlockedSuffixes(supabase);
+    const blockedSuffixes = await loadBlockedSuffixes(supabase, 'marketing');
     fullAudience = blockedSuffixes.size > 0
       ? builtAudience.filter((a) => !isBlocked(blockedSuffixes, a.phone))
       : builtAudience;

@@ -442,6 +442,8 @@ serve(withAccessLog("dispatch-worker", async (req) => {
     // or dispatch status. `externalOverrides` (key → value) lets the caller fill/override
     // external-field variables so they can verify the live link renders correctly.
     if (isTest) {
+      const testSuppression = await loadBlockedSuffixes(supabase, 'marketing');
+      if (isBlocked(testSuppression, testPhone)) return new Response(JSON.stringify({ error: 'Contato suprimido de ações comerciais.', code: 'PURCHASE_BAN' }), { status: 403, headers: corsHeaders });
       // Merge external-field overrides into a shallow copy of variablesConfig.
       const testConfig: Record<string, any> = { ...variablesConfig };
       if (externalOverrides && typeof externalOverrides === 'object') {
@@ -497,7 +499,7 @@ serve(withAccessLog("dispatch-worker", async (req) => {
 
     // Bloqueio cross-instância: contatos bloqueados em QUALQUER instância nunca
     // recebem disparo em massa. Carregado uma vez por execução do worker.
-    const blockedSuffixes = await loadBlockedSuffixes(supabase);
+    const blockedSuffixes = await loadBlockedSuffixes(supabase, 'marketing');
 
     // Main loop: claim → send → mark, until time runs out or queue empty
     while (Date.now() - startedAt < MAX_RUNTIME_MS) {

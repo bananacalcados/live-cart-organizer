@@ -236,6 +236,12 @@
 
 
 # Banimento global de compras (Matthews 02/12)
+- [x] Continuação 03/12: lista paginada na ficha conferida com acesso real (20 pedidos, 8 vendas/links, 9 participações em 4 grupos VIP); nenhum cancelamento ou remoção.
+- [x] Supressão em exportação de públicos e recomendações do agente de clientes implantada; telefone/CPF/e-mail em lote limitado a 200; marketing separado de pós-venda/NPS.
+- [x] 16 testes de política/lotes/grupos e 21 verificações SQL isoladas passaram; lista e paginação conferidas, build OK; sem mensagem, cobrança ou publicação.
+- [ ] Ativação pré-gateway, disparos, inclusão em grupos e cross-sell preparada mas não implantada: live Pérola ainda ativa até 03:10 UTC; serviços compartilham o fluxo da live.
+- [ ] Aplicar filtros de públicos/Meta após live (SQL preparado), fechar seleção/enfileiramento Ravena/carrossel e ofertas dos demais agentes; finalidade comercial das automações legadas ainda precisa ser distinguida do pós-venda.
+- [ ] Shopify externo e entrada por convite VIP público: não há identidade verificada/controlador de checkout externo neste projeto; não declarar cobertura integral.
 - [x] Identidade, histórico, banir/desbanir e importação dos 61 cadastros já banidos; zero legado original sem associação global.
 - [x] Travas no banco para pedidos, vendas, cadastro e crédito; testes isolados preservam troca/devolução antigas.
 - [x] Botões e alertas preparados nas fichas e conversas, selos desktop/mobile e destaque nos comentários; não publicados.

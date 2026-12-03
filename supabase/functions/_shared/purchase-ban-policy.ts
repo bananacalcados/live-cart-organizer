@@ -7,19 +7,22 @@ const uuid = (v: unknown) => typeof v === 'string' && UUID.test(v) ? v : null;
 
 /** Whitelisted identity only: no card, secret, or arbitrary request data reaches the ban query. */
 export function purchaseRequestIdentity(input: unknown) {
-  const b = object(input), c = object(b.customer), p = object(b.payer), h = object(b.holder), r = object(b.registration);
-  const id = uuid(b.orderId ?? b.order_id);
+  const b = object(input), c = object(b.customer), p = object(b.payer), h = object(b.holder), r = object(b.registration), o = object(b.order), patch = object(b.patch);
+  const id = uuid(b.orderId ?? b.order_id ?? r.order_id ?? o.id);
+  const legacyCustomer = uuid(o.customer_id ?? r.customer_id);
   return {
     p_order_id: id,
     // Existing gateway endpoints accept either an order UUID or a POS sale UUID in orderId.
     p_sale_id: uuid(b.saleId ?? b.sale_id ?? b.posSaleId) ?? id,
     p_identity: {
-      phone: text(b.phone ?? b.customer_phone ?? b.whatsapp ?? c.phone ?? c.whatsapp ?? p.phone ?? r.whatsapp),
-      cpf: text(b.cpf ?? b.customer_cpf ?? c.cpf ?? p.cpf ?? h.cpf ?? r.cpf),
-      email: text(b.email ?? b.customer_email ?? c.email ?? p.email ?? h.email ?? r.email),
-      instagram: text(b.instagram ?? b.instagram_handle ?? c.instagram_handle),
+      phone: text(b.phone ?? b.customer_phone ?? b.whatsapp ?? c.phone ?? c.whatsapp ?? p.phone ?? r.whatsapp ?? patch.customer_phone),
+      cpf: text(b.cpf ?? b.customer_cpf ?? c.cpf ?? p.cpf ?? h.cpf ?? r.cpf ?? patch.customer_cpf),
+      email: text(b.email ?? b.customer_email ?? c.email ?? p.email ?? h.email ?? r.email ?? patch.customer_email),
+      instagram: text(b.instagram ?? b.instagram_handle ?? c.instagram_handle ?? r.instagram ?? o.instagram),
+      instagram_user_id: text(b.instagram_user_id ?? b.igsid ?? c.instagram_user_id),
+      legacy_id: legacyCustomer,
       unified_id: uuid(b.customer_unified_id ?? b.unifiedId ?? c.unifiedId),
-      pos_customer_id: uuid(b.customer_id ?? b.customerId),
+      pos_customer_id: uuid(b.customer_id ?? b.customerId ?? c.id),
     },
   };
 }
@@ -34,6 +37,7 @@ export function isPurchaseOperation(body: unknown, surface: 'payment' | 'point' 
 
 export function bannedPurchaseQuestion(textValue: string): boolean {
   const t = textValue.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  if (/\b(troca|trocar|devolucao|devolver|estorno|reembolso|nota fiscal|rastreio|postagem)\b/.test(t)) return false;
-  return /\b(comprar|compra nova|quero comprar|catalogo|cupom|link de compra|link de pagamento|tem para vender|voces vendem)\b/.test(t);
+  if (/\b(comprar|compra nova|quero comprar|catalogo|cupom|link de compra|tem para vender|voces vendem)\b/.test(t)) return true;
+  if (/\b(troca|trocar|devolucao|devolver|estorno|reembolso|nota fiscal|rastreio|postagem|frete)\b/.test(t)) return false;
+  return /\blink de pagamento\b/.test(t);
 }

@@ -2556,6 +2556,20 @@
       "when": 1796256206268,
       "tag": "0364_preserve_legitimate_paid_item_edits",
       "breakpoints": true
+    },
+    {
+      "idx": 365,
+      "version": "7",
+      "when": 1796257319046,
+      "tag": "0365_purchase_ban_open_work_page",
+      "breakpoints": true
+    },
+    {
+      "idx": 366,
+      "version": "7",
+      "when": 1796257440103,
+      "tag": "0366_purchase_ban_marketing_batch",
+      "breakpoints": true
     }
   ]
 }

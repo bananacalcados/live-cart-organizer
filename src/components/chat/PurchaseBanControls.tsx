@@ -9,6 +9,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { supabase } from '@/integrations/supabase/client';
 import { usePurchaseBan, type BanIdentity, type PurchaseBan } from '@/hooks/usePurchaseBan';
 import { toast } from 'sonner';
+import { PurchaseBanOpenWork } from './PurchaseBanOpenWork';
 
 const CATEGORIES = [['fraude', 'Golpe/fraude'], ['chargeback', 'Chargeback'], ['cancelamentos', 'Cancelamentos repetidos'], ['agressao', 'Ofensa/agressão'], ['outro', 'Outro']] as const;
 const LABELS: Record<string, string> = { phone: 'Telefone (8 finais)', cpf: 'CPF', email: 'E-mail', instagram: 'Instagram', instagram_id: 'ID Instagram', legacy_id: 'Cadastro live', unified_id: 'Pessoa', pos_customer_id: 'Cadastro PDV' };
@@ -61,6 +62,7 @@ export function PurchaseBanControls({ identity }: { identity: BanIdentity }) {
     finally { setBusy(false); }
   };
   return <>
+    {status.ban && <PurchaseBanOpenWork banId={status.ban.id}/>}
     <Button type="button" variant={status.ban ? 'outline' : 'destructive'} size="sm" disabled={status.isLoading || status.isError || (Boolean(status.ban) && !status.canUnban)} onClick={() => void show()} className="gap-1 whitespace-normal" title={status.ban && !status.canUnban ? 'Somente administrador pode desbanir' : undefined}>
       {status.ban ? <ShieldCheck className="h-4 w-4"/> : <Ban className="h-4 w-4"/>}{status.ban ? 'Desbanir de compras' : 'Banir de compras'}
     </Button>

@@ -61,6 +61,7 @@ export const phoneSuffix = phoneKey;
  */
 export async function loadBlockedSuffixes(
   supabase: SupabaseClient,
+  purpose: 'service' | 'marketing' = 'service',
 ): Promise<Set<string>> {
   const set = new Set<string>();
   try {
@@ -146,7 +147,7 @@ export async function loadBlockedSuffixes(
 
   // Purchase bans are mandatory sales suppression, distinct from the existing DDD-based opt-out.
   // Only ban identifiers are paged, never the customer base. Failure refuses this sales batch.
-  for (let offset = 0; ; offset += 200) {
+  for (let offset = 0; purpose === 'marketing'; offset += 200) {
     const { data, error } = await supabase.rpc('purchase_ban_marketing_keys', { p_limit: 200, p_offset: offset });
     if (error) throw new Error('Não consegui verificar os banimentos de compras. Disparo não iniciado.');
     const rows = (data ?? []) as { phone_suffix8: string }[];

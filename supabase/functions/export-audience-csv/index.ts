@@ -1,5 +1,6 @@
 import { withAccessLog } from "../_shared/withAccessLog.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { excludePurchaseBanned } from '../_shared/purchase-ban-marketing.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -279,7 +280,8 @@ Deno.serve(withAccessLog("export-audience-csv", async (req) => {
     const lines = [
       "phone,email,fn,ln,dob,gen,ct,st,zip,country,external_id,pedidos,total_gasto,ultima_compra,segmento",
     ];
-    for (const r of out.values()) {
+    const eligible = await excludePurchaseBanned(supabase, [...out.values()], row => ({ phone: row.phone, email: row.email }));
+    for (const r of eligible) {
       lines.push([
         r.phone, r.email, r.fn, r.ln, r.dob, r.gen, r.ct, r.st, r.zip, "br",
         r.external_id, r.orders, r.spent, r.last_purchase, r.segment,
@@ -289,7 +291,7 @@ Deno.serve(withAccessLog("export-audience-csv", async (req) => {
       headers: {
         ...corsHeaders,
         "Content-Type": "text/csv; charset=utf-8",
-        "x-row-count": String(out.size),
+        "x-row-count": String(eligible.length),
       },
     });
   } catch (e) {

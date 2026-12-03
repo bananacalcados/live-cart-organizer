@@ -4,6 +4,7 @@ import { requireStaffOrInternal } from "../_shared/staff-or-internal.ts";
 import { withAccessLog } from "../_shared/withAccessLog.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { excludePurchaseBanned } from '../_shared/purchase-ban-marketing.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -119,7 +120,7 @@ serve(withAccessLog("ai-agent-customers", withRequiredAuth([], false, async (req
     if (filterErr) throw filterErr;
 
     const filterSummary = filterResult?.filter_summary || {};
-    const filteredCustomers = filterResult?.customers || [];
+    const filteredCustomers = await excludePurchaseBanned(supabase, filterResult?.customers || [], (c: any) => ({ phone: c.phone, email: c.email }));
 
     console.log('Filter summary:', JSON.stringify(filterSummary));
     console.log(`Eligible customers: ${filteredCustomers.length}`);
