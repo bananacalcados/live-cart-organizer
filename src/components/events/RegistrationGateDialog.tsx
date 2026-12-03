@@ -11,17 +11,19 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import type { LiveRegistrationGate } from "@/lib/liveRegistrationGate";
+import { reuseLiveRegistration, type LiveRegistrationGate } from "@/lib/liveRegistrationGate";
+import { toast } from "sonner";
 
 interface Props {
   gate: LiveRegistrationGate | null;
   whatsapp?: string | null;
   onOpenChange: (open: boolean) => void;
   onOverride: () => Promise<void>;
+  onReused?: () => Promise<void>;
   onOpenPendingOrder: (orderId: string) => void;
 }
 
-export function RegistrationGateDialog({ gate, whatsapp, onOpenChange, onOverride, onOpenPendingOrder }: Props) {
+export function RegistrationGateDialog({ gate, whatsapp, onOpenChange, onOverride, onReused, onOpenPendingOrder }: Props) {
   const [busy, setBusy] = useState(false);
   const digits = (whatsapp || "").replace(/\D/g, "");
   const fullPhone = digits && (digits.length <= 11 ? `55${digits}` : digits);
@@ -30,6 +32,15 @@ export function RegistrationGateDialog({ gate, whatsapp, onOpenChange, onOverrid
     if (busy) return;
     setBusy(true);
     try { await onOverride(); } finally { setBusy(false); }
+  };
+
+  const reuse = async () => {
+    const orderId = gate?.reusable_registration?.order_id;
+    if (busy || !orderId || !onReused) return;
+    setBusy(true);
+    try { await reuseLiveRegistration(orderId); await onReused(); }
+    catch (error) { toast.error(error instanceof Error ? error.message : "Confira com a cliente: não foi possível usar o cadastro."); }
+    finally { setBusy(false); }
   };
 
   return (
@@ -51,6 +62,8 @@ export function RegistrationGateDialog({ gate, whatsapp, onOpenChange, onOverrid
             {gate?.current_incomplete && (
               <span className="block font-semibold text-destructive">O cadastro deste carrinho também está incompleto: não adicione mais itens.</span>
             )}
+            {gate?.reusable_registration?.available && <span className="block font-semibold text-primary">Ela já confirmou um cadastro completo nesta live. Você pode usar esse cadastro neste pedido.</span>}
+            {gate?.reusable_registration?.conflict && <span className="block font-semibold text-destructive">Há informações diferentes nos cadastros: confira com a cliente antes de continuar.</span>}
           </AlertDialogDescription>
         </AlertDialogHeader>
 
@@ -79,6 +92,7 @@ export function RegistrationGateDialog({ gate, whatsapp, onOpenChange, onOverrid
         )}
 
         <AlertDialogFooter className="gap-2">
+          {gate?.reusable_registration?.available && onReused && <Button disabled={busy} className="h-auto whitespace-normal" onClick={() => void reuse()}>{busy ? "Usando cadastro…" : "Usar o cadastro que ela já fez"}</Button>}
           <AlertDialogCancel disabled={busy}>Voltar e completar o cadastro</AlertDialogCancel>
           <AlertDialogAction
             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"

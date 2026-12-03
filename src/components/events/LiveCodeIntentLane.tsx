@@ -502,6 +502,12 @@ export function LiveCodeIntentCards({ eventId }: { eventId: string }) {
         gate={registrationGate?.gate || null}
         whatsapp={registrationGate?.intent.phone}
         onOpenChange={(open) => { if (!open) setRegistrationGate(null); }}
+        onReused={async () => {
+          const current = registrationGate;
+          if (!current) return;
+          setRegistrationGate(null);
+          await confirmDirect(current.intent, current.products, current.duplicateAction, current.duplicateTarget);
+        }}
         onOverride={async () => {
           const current = registrationGate;
           if (!current) return;

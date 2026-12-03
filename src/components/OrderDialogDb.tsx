@@ -1787,6 +1787,12 @@ export function OrderDialogDb({ open, onOpenChange, editingOrder, eventId, prefi
         gate={registrationGate?.gate || null}
         whatsapp={whatsapp || editingOrder?.customer?.whatsapp}
         onOpenChange={(open) => { if (!open) setRegistrationGate(null); }}
+        onReused={async () => {
+          const current = registrationGate;
+          if (!current) return;
+          setRegistrationGate(null);
+          await handleSubmit(current.forceChargeback, current.duplicateAction, current.duplicateTarget);
+        }}
         onOverride={async () => {
           const current = registrationGate;
           if (!current) return;

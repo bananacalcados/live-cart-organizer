@@ -143,6 +143,30 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
     return ((data || []) as any[]).filter((o) => !o.paid_externally && !o.merged_into_order_id && Array.isArray(o.products) && o.products.length);
   }
 
+  async function reuseRegistration(accessId: string, signals: Record<string, unknown> = {}) {
+    const { data, error } = await sb.rpc("live_registration_reuse_apply", { p_access_id: accessId, p_signals: signals });
+    if (error) throw error;
+    return Array.isArray(data?.order_ids) ? data.order_ids as string[] : [];
+  }
+
+  async function pendingCartLinks(accessId: string, ids: string[]) {
+    const { data, error } = await sb.rpc("live_registration_pending_links", { p_access_id: accessId, p_order_ids: ids });
+    if (error) throw error;
+    return Array.isArray(data) ? data as string[] : [];
+  }
+
+  // Atomic reservation covers all links; the existing enqueue and worker stay unchanged.
+  async function queueRegistrationCart(accessId: string, key: string, ids: string[], numberId: string, text: string) {
+    const { error } = await sb.rpc("live_registration_cart_enqueue", {
+      p_access_id: accessId, p_order_ids: ids, p_message_key: key, p_number_id: numberId,
+      p_payload: { text, order_ids: ids },
+    });
+    if (error) throw error; // No direct fallback after an uncertain enqueue.
+    fetch(`${SB_URL}/functions/v1/selfservice-message-worker`, {
+      method: "POST", headers: { Authorization: `Bearer ${SB_KEY}`, "Content-Type": "application/json" }, body: "{}",
+    }).catch(() => {});
+  }
+
   async function cashbackHint(total: number) {
     return Math.round(total * 10) / 100;
   }
@@ -258,27 +282,25 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
         const numberId = a.confirmed_number_id || (await resolveEventNumber(sb, a.event_id, (e2 as any)?.whatsapp_number_id)).id;
         const to = a.confirmed_phone || a.entered_phone;
         if (!numberId || !e2) return json({ ok: false, error: "sem instância" }, 400);
-        const openRows = await openOrderRowsFor(a.event_id, a.order_ids || []);
-        // Cadastro feito antes do pedido existir: copia a ficha salva para o pedido
-        // vinculado, senão o carrinho abre sem os botões de pagamento.
-        const saved = a.metadata?.registration_details;
-        if (saved && isValidCpf(String(saved.cpf || "")) && isRealFullName(saved.full_name) && saved.address && saved.cep) {
-          const { data: accR } = await sb.from("live_selfservice_accesses").select("registered_at").eq("id", a.id).maybeSingle();
-          const regAt = (accR as any)?.registered_at || a.whatsapp_confirmed_at;
-          for (const o of openRows) {
-            const { data: has } = await sb.from("customer_registrations").select("id").eq("order_id", o.id).maybeSingle();
-            if (!has) {
-              const { error } = await sb.from("customer_registrations").insert({ ...saved, order_id: o.id, whatsapp: digits(to) });
-              if (error) console.error("[live-selfservice] copiar cadastro", error.message);
-            }
-            if (!o.registered_at) await sb.from("orders").update({ registered_at: regAt }).eq("id", o.id).is("registered_at", null);
-          }
+        const reusedIds = await reuseRegistration(a.id);
+        a.order_ids = Array.from(new Set([...(a.order_ids || []), ...reusedIds]));
+        if (!reusedIds.length && (a.order_ids || []).length) {
+          const originalOpen = await openOrderRowsFor(a.event_id, a.order_ids);
+          if (originalOpen.length) return json({ ok: true, sent: false, reason: "confira_com_a_cliente" });
         }
-        const open = openRows.filter(o=>!o.selfservice_cart_sent_at).map((o) => o.id as string);
+        const openRows = await openOrderRowsFor(a.event_id, reusedIds);
+        const open = await pendingCartLinks(a.id, openRows.map((o) => o.id));
+        if (!open.length && openRows.length) return json({ ok: true, already: true });
         const greet = greetName(orderInstagram(openRows, a.instagram), await regName(a.order_ids || [], a.entered_phone));
-        const cb = openRows.length ? await cashbackHint(openRows.reduce((s, o) => s + orderTotal(o), 0)) : null;
+        const cb = open.length ? await cashbackHint(openRows.filter((o) => open.includes(o.id)).reduce((s, o) => s + orderTotal(o), 0)) : null;
         const footer = await officialFooter(a.event_id);
         const confirmText = registerConfirmText(greet, footer);
+        if (open.length) {
+          await queueRegistrationCart(a.id, `confirm:${a.id}`, open, numberId,
+            cartText(greet, (e2 as any).self_service_slug, open, cb, footer));
+          await sb.from("live_selfservice_accesses").update({ metadata: { ...(a.metadata || {}), auto_reply_sent_at: new Date().toISOString(), auto_reply_case: "A" } }).eq("id", a.id);
+          return json({ ok: true, case: "A" });
+        }
         const queued = await queueAuto({
           key: `confirm:${a.id}`,
           eventId: a.event_id,
@@ -305,13 +327,14 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
       }
       // send_cart: pedido novo de cliente que já confirmou no WhatsApp (Caso B → link sai sozinho).
       const orderId = String(body.orderId || "");
-      const { data: o } = await sb.from("orders").select("id, event_id, customer_id, products, discount_type, discount_value, free_shipping, shipping_cost, checkout_installment_config, registered_at, is_paid, paid_externally, stage, selfservice_cart_sent_at").eq("id", orderId).maybeSingle();
+      const { data: o } = await sb.from("orders").select("id, event_id, customer_id, products, discount_type, discount_value, free_shipping, shipping_cost, checkout_installment_config, registered_at, is_paid, paid_externally, stage, merged_into_order_id, selfservice_cart_sent_at").eq("id", orderId).maybeSingle();
       if (!o) return json({ ok: false, sent: false });
-      if (o.is_paid || o.paid_externally || o.stage === "cancelled" || !Array.isArray(o.products) || !o.products.length) return json({ ok: true, sent: false });
+      if (o.is_paid || o.paid_externally || o.merged_into_order_id || o.stage === "cancelled" || !Array.isArray(o.products) || !o.products.length) return json({ ok: true, sent: false });
       const { data: e3 } = await sb.from("events").select("operation_mode, self_service_slug, whatsapp_number_id").eq("id", (o as any).event_id).maybeSingle();
       if ((e3 as any)?.operation_mode !== MODE || !(e3 as any)?.self_service_slug) return json({ ok: true, sent: false });
       const { data: c } = await sb.from("customers").select("whatsapp, instagram_handle").eq("id", (o as any).customer_id).maybeSingle();
-      const { data: resolvedAccess, error: accessError } = await sb.rpc("selfservice_access_for_order", { p_order_id: orderId });
+      const { data: source, error: accessError } = await sb.rpc("live_registration_reuse_source", { p_event_id: o.event_id, p_customer_id: o.customer_id });
+      const resolvedAccess = source?.available ? source.access_id : null;
       if (accessError || !resolvedAccess) return json({ ok: true, sent: false });
       const { data: acc } = await sb.from("live_selfservice_accesses").select("id, instagram, order_ids, entered_phone, confirmed_phone, confirmed_number_id, registered_at, metadata, advertising_consent_id, advertising_snapshot, advertising_signals")
         .eq("id", resolvedAccess).maybeSingle();
@@ -321,56 +344,18 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
       if (!cp) return json({ ok: true, sent: false });
       const numberId = a.confirmed_number_id || (await resolveEventNumber(sb, (o as any).event_id, (e3 as any).whatsapp_number_id)).id;
       const greet = greetName((c as any)?.instagram_handle, await regName([orderId], a.entered_phone));
-      // Cadastro feito na página vale para o pedido novo também.
-      let prev = a.metadata?.registration_details || null;
-      if (!prev && a.order_ids?.length) {
-        const { data } = await sb.from("customer_registrations").select("full_name, cpf, email, cep, address, address_number, complement, neighborhood, city, state")
-          .in("order_id", a.order_ids).neq("cpf", "").order("created_at", { ascending: false }).limit(1).maybeSingle();
-        prev = data;
-      }
-      // Older no-order registrations have no order_ids; only a unique exact verified
-      // phone record may supply their saved fields (never a loose suffix match).
-      if (!prev) {
-        const { data } = await sb.from("customers_unified").select("name, cpf, email, cep, address, address_number, complement, neighborhood, city, state")
-          .eq("phone_e164", cp).limit(2);
-        if (data?.length === 1) { const { name, ...fields } = data[0]; prev = { ...fields, full_name: name }; }
-      }
-      if (!prev || !isValidCpf(String(prev.cpf || "")) || !isRealFullName(prev.full_name) || !prev.address || !prev.cep) return json({ ok: true, sent: false, reason: "registration_unavailable" });
       const nextConsent = await loadSelfserviceAdvertising(sb, a.advertising_consent_id);
       const nextSignals = nextConsent && a.advertising_snapshot?.advertising ? { ...(a.advertising_signals || {}), selfservice_advertising_consent_id: nextConsent.id, selfservice_advertising_snapshot: a.advertising_snapshot }
         : ordinaryAllowed(a.advertising_snapshot) ? { ...(a.advertising_signals || {}), selfservice_advertising_consent_id: null, selfservice_advertising_snapshot: a.advertising_snapshot } : {};
-      if (prev) {
-        const { data: has } = await sb.from("customer_registrations").select("id").eq("order_id", orderId).maybeSingle();
-        if (!has) {
-          const { error } = await sb.from("customer_registrations").insert({ ...(prev as any), ...nextSignals, order_id: orderId, whatsapp: digits(cp) });
-          if (error) throw error;
-        }
-      }
-      if (!o.registered_at) await sb.from("orders").update({ registered_at: a.registered_at }).eq("id", orderId).is("registered_at", null);
-      // O card abre o WhatsApp que mandou o código; o número digitado só é trocado quando é ele que está no card.
-      const cardPhone = normalizeBrPhone(String((c as any)?.whatsapp || ""));
-      if (!c?.whatsapp) await sb.from("customers").update({ whatsapp: cp, updated_at: new Date().toISOString() }).eq("id", o.customer_id).or("whatsapp.is.null,whatsapp.eq.");
-      else if (cardPhone && cardPhone !== cp && cardPhone === normalizeBrPhone(a.metadata?.entered_phone_original || a.entered_phone || "")) {
-        await sb.from("customers").update({ whatsapp: cp, updated_at: new Date().toISOString() }).eq("id", o.customer_id);
-      }
-      await sb.from("live_selfservice_accesses").update({ order_ids: Array.from(new Set([...(a.order_ids || []), orderId])), instagram: (c as any)?.instagram_handle || a.instagram, updated_at: new Date().toISOString() }).eq("id", a.id);
-      if (o.selfservice_cart_sent_at) return json({ ok: true, sent: false, already: true });
-      const cbOne = await cashbackHint(orderTotal(o));
-      const toPhone = a.confirmed_phone || cp;
-      const footerCart = await officialFooter((o as any).event_id);
-      const queuedCart = await queueAuto({
-        key: `cart:${orderId}`,
-        eventId: (o as any).event_id,
-        orderId,
-        kind: "cart_link",
-        phone: toPhone,
-        numberId,
-        payload: { text: cartText(greet, (e3 as any).self_service_slug, [orderId], cbOne, footerCart), order_ids: [orderId] },
-      });
-      if (!queuedCart) {
-        try { await sendCartMessage(numberId, toPhone, greet, (e3 as any).self_service_slug, [orderId], cbOne, footerCart); }
-        catch (err) { console.error("[live-selfservice] send_cart falhou", err); return json({ ok: false, sent: false, error: String(err) }, 502); }
-      }
+      const reusedIds = await reuseRegistration(a.id, nextSignals);
+      if (!reusedIds.includes(orderId)) return json({ ok: true, sent: false, reason: "confira_com_a_cliente" });
+      const openRows = await openOrderRowsFor(o.event_id, reusedIds);
+      const pending = await pendingCartLinks(a.id, openRows.map((row) => row.id));
+      if (!pending.length) return json({ ok: true, sent: false, already: true });
+      const cbOne = await cashbackHint(openRows.filter((row) => pending.includes(row.id)).reduce((sum, row) => sum + orderTotal(row), 0));
+      const footerCart = await officialFooter(o.event_id);
+      await queueRegistrationCart(a.id, `cart:${orderId}`, pending, numberId,
+        cartText(greet, (e3 as any).self_service_slug, pending, cbOne, footerCart));
       return json({ ok: true, sent: true });
     }
     const slug = String(body.slug || "").trim().toLowerCase().slice(0, 80);
@@ -774,8 +759,10 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
       if (resolved.ambiguous) return json({ ok: true, event: eventInfo, access_id: acc.id, needs_order_choice: true,
         orders: [], candidates: resolved.candidates.map((o: any) => ({ id: o.id, instagram: orderInstagram([o]),
           products: mapOrder(o).products, total: mapOrder(o).total })) });
-      const known = await knownCustomer();
-      const details = known ? await savedDetails() : null;
+      const { data: reusable } = await sb.rpc("live_registration_reuse_source", { p_event_id: ev.id, p_phone: phone });
+      const reuseAvailable = reusable?.available === true;
+      const known = reuseAvailable || await knownCustomer();
+      const details = reuseAvailable ? null : known ? await savedDetails() : null;
       // Rascunho deixado numa visita anterior (mesmo WhatsApp neste evento):
       // a cliente continua o cadastro de onde parou.
       let draftQuery = sb.from("live_selfservice_accesses").select("form_draft")
@@ -785,7 +772,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
       const { data: confirmedAccess } = await sb.from("live_selfservice_accesses").select("order_ids")
         .eq("event_id", ev.id).eq("confirmed_phone_key", phoneKey(phone)).not("whatsapp_confirmed_at", "is", null).limit(100);
       const confirmedIds = new Set((confirmedAccess || []).flatMap((a: any) => a.order_ids || []));
-      return json({ ok: true, event: eventInfo, access_id: acc?.id || null, known, details, instagram_hint: igHint, selected_order_id: selectedId, draft: (prevDraft as any)?.form_draft || null, orders: orders.map((o: any) => mapOrder({ ...o, registration_confirmed: confirmedIds.has(o.id) })) });
+      return json({ ok: true, event: eventInfo, access_id: acc?.id || null, known, details, reusable_registration: reuseAvailable, instagram_hint: igHint, selected_order_id: selectedId, draft: (prevDraft as any)?.form_draft || null, orders: orders.map((o: any) => mapOrder({ ...o, registration_confirmed: confirmedIds.has(o.id) })) });
     }
 
     // Rascunho do formulário: salvo enquanto a cliente digita (espelhado na ficha do chat).
@@ -829,6 +816,24 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
       if (!ok) return json({ ok: false, error: "Código incorreto." });
       const d = await savedDetails();
       return json({ ok: true, details: d || null });
+    }
+
+    if (action === "reuse_registration") {
+      if (!(await checkCode())) return json({ ok: false, error: "Código incorreto." }, 403);
+      const { data: source, error } = await sb.rpc("live_registration_reuse_source", { p_event_id: ev.id, p_phone: phone });
+      if (error || !source?.available) return json({ ok: false, error: "Confira com a cliente: cadastro indisponível ou conflitante." }, 409);
+      const { data: access } = await sb.from("live_selfservice_accesses").select("id, entered_phone, metadata, whatsapp_confirmed_at")
+        .eq("id", String(body.access_id || "")).eq("event_id", ev.id).maybeSingle();
+      if (!access || access.whatsapp_confirmed_at || normalizeBrPhone(access.entered_phone) !== phone) return json({ ok: false, error: "Identifique seu WhatsApp novamente." }, 409);
+      const code = genCode();
+      const metadata = { ...(access.metadata || {}), registration_details: source.details, registration_reuse_origin: source.access_id };
+      delete metadata.auto_reply_sent_at; delete metadata.auto_reply_case;
+      const { error: saveError } = await sb.from("live_selfservice_accesses").update({ registered_at: source.registered_at,
+        metadata, confirm_code: code, form_draft: null, updated_at: new Date().toISOString() })
+        .eq("id", access.id).eq("event_id", ev.id).is("whatsapp_confirmed_at", null);
+      if (saveError) throw saveError;
+      const text = `Oii, já fiz meu cadastro nesta live #${code}. Pode confirmar e enviar os links dos meus carrinhos?`;
+      return json({ ok: true, wa_url: officialPhone ? `https://wa.me/${officialPhone}?text=${encodeURIComponent(text)}` : null });
     }
 
     if (action === "register") {

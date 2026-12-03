@@ -1,0 +1,2 @@
+- Confirmed registration reuse is same-event and resolved atomically in live_registration_reuse_*; conflicting full phones or candidate details fail closed, so names/handles/suffixes cannot transfer identity.
+- Multi-order cart messages reserve every pending order before calling the unchanged selfservice queue; single-order text/key and existing sent timestamps remain authoritative, so overlapping callbacks cannot resend links.

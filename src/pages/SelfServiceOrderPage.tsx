@@ -80,6 +80,7 @@ export default function SelfServiceOrderPage() {
   const [candidates, setCandidates] = useState<OrderCandidate[]>([]);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [known, setKnown] = useState(false);
+  const [reuseRegistration, setReuseRegistration] = useState(false);
   const [code, setCode] = useState("");
   const [now, setNow] = useState(Date.now());
   const [form, setForm] = useState({ full_name: "", cep: "", address: "", address_number: "", complement: "", neighborhood: "", city: "", state: "", cpf: "", email: "" });
@@ -166,6 +167,7 @@ export default function SelfServiceOrderPage() {
     setBusy(false);
     if (!r?.ok) { toast.error(r?.error || "Não foi possível buscar agora."); return; }
     setAccessId(r.access_id); setKnown(!!r.known); setOrders(r.orders || []);
+    setReuseRegistration(r.reusable_registration === true);
     setSelectedOrderId(r.selected_order_id || null);
     if (r.needs_order_choice) {
       setCandidates(r.candidates || []);
@@ -175,6 +177,12 @@ export default function SelfServiceOrderPage() {
     setCandidates([]);
     // @ do Instagram descoberto pelo WhatsApp (o pedido da live já tem o @ anexado).
     if (r.instagram_hint) setInstagram(String(r.instagram_hint));
+    if (r.reusable_registration === true) {
+      const sent = await call({ action: "send_code", slug, phone: d });
+      if (!sent?.ok) { toast.error(sent?.error || "Não foi possível enviar o código."); return; }
+      setScreen("code");
+      return;
+    }
     const sd = r.details;
     if (sd) setForm((f) => ({
       ...f,
@@ -224,6 +232,13 @@ export default function SelfServiceOrderPage() {
 
   const verify = async () => {
     setBusy(true);
+    if (reuseRegistration) {
+      const r = await call({ action: "reuse_registration", slug, phone: digitsOnly(phone), code, access_id: accessId });
+      setBusy(false);
+      if (!r?.ok || !r.wa_url) { toast.error(r?.error || "Não foi possível confirmar agora."); return; }
+      setConfirmUrl(r.wa_url); setScreen("confirm_wa"); openWhatsAppDeepLink(r.wa_url);
+      return;
+    }
     const r = await call({ action: "verify_code", slug, phone: digitsOnly(phone), code });
     setBusy(false);
     if (!r?.ok) { toast.error(r?.error || "Código incorreto."); return; }
@@ -434,7 +449,11 @@ export default function SelfServiceOrderPage() {
             <Button className="h-14 w-full font-bold" onClick={verify} disabled={busy || code.length < 4}>
               {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : "Confirmar código"}
             </Button>
-            <button type="button" className="w-full text-xs text-muted-foreground underline" onClick={goRegister}>Reenviar código</button>
+            <Button type="button" variant="link" className="w-full text-xs" onClick={async () => {
+              if (!reuseRegistration) { goRegister(); return; }
+              const r = await call({ action: "send_code", slug, phone: digitsOnly(phone) });
+              if (!r?.ok) toast.error(r?.error || "Não foi possível reenviar o código.");
+            }}>Reenviar código</Button>
           </div>
         )}
 

@@ -1,4 +1,10 @@
 # Comissões e metas — novembro/2026 (30/11)
+## Cadastro confirmado compartilhado na mesma live (03/12)
+- [x] Reaproveitamento atômico com identidade comprovada, histórico e links pendentes sem repetição; fila e pagamentos intactos.
+- [x] Botão da equipe e retorno ao cadastro com verificação atual, sem exposição antecipada; telas aguardam publicação pelo Matthews.
+- [x] 9 cenários SQL descartáveis + 49 testes unitários; retorno 390/1280px simulado sem erros; servidor aplicado/implantado e nenhuma escrita em pedidos reais.
+- [ ] Homologação com mensagem recebida/enviada de verdade: não executada por proibição de mensagens reais nesta tarefa; próxima operação legítima da equipe.
+
 - [x] Vale-troca em Pérola/Centro: nenhum caso em novembro; exclusão aplicada sem reduzir essas lojas.
 - [x] Site/Live: live e Shopify fora; trocas/diferenças em dinheiro e link_online em “Trocas/Link Site”; virtual fora.
 - [x] Cinco regras testadas; ANTES x DEPOIS real gerado para as 7 vendedoras ativas; Vitória muda 110%→120%.

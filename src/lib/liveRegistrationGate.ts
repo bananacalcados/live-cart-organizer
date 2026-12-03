@@ -16,6 +16,7 @@ export interface LiveRegistrationGate {
   past_count: number;
   current_incomplete: boolean;
   pending_orders: LiveRegistrationPendingOrder[];
+  reusable_registration?: { available: boolean; conflict?: boolean; order_id?: string | null };
 }
 
 export class LiveRegistrationGateError extends Error {
@@ -56,7 +57,18 @@ export async function assertLiveRegistrationGate(
   });
   if (error) throw error;
   const gate = data as LiveRegistrationGate;
-  if (gate?.blocked) throw new LiveRegistrationGateError(gate, customerId, orderId);
+  if (gate?.blocked) {
+    const { data: reusable } = await db.rpc("live_registration_reuse_status", {
+      p_event_id: eventId, p_customer_id: customerId, p_order_id: orderId,
+    });
+    throw new LiveRegistrationGateError({ ...gate, reusable_registration: reusable || { available: false } }, customerId, orderId);
+  }
+}
+
+export async function reuseLiveRegistration(orderId: string): Promise<void> {
+  const { data, error } = await db.rpc("live_registration_reuse_for_order", { p_order_id: orderId });
+  if (error) throw error;
+  if (!data?.ok) throw new Error("Confira com a cliente: não foi possível usar o cadastro.");
 }
 
 export const productQuantity = (products: DbOrderProduct[] | null | undefined) =>

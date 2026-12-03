@@ -15153,6 +15153,36 @@ export type Database = {
         }
         Relationships: []
       }
+      live_registration_cart_reservations: {
+        Row: {
+          access_id: string
+          created_at: string
+          message_key: string
+          order_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          access_id: string
+          created_at?: string
+          message_key: string
+          order_id: string
+        }
+        Update: {
+          access_id?: string
+          created_at?: string
+          message_key?: string
+          order_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "live_registration_cart_reservations_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: true
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       live_registration_gate_overrides: {
         Row: {
           consumed_at: string | null
@@ -15221,6 +15251,37 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      live_registration_reuses: {
+        Row: {
+          access_id: string
+          created_at: string
+          created_by: string | null
+          criterion: string
+          id: string
+          mode: string
+          order_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          access_id: string
+          created_at?: string
+          created_by?: string | null
+          criterion: string
+          id?: string
+          mode: string
+          order_id: string
+        }
+        Update: {
+          access_id?: string
+          created_at?: string
+          created_by?: string | null
+          criterion?: string
+          id?: string
+          mode?: string
+          order_id?: string
+        }
+        Relationships: []
       }
       live_selfservice_accesses: {
         Row: {
@@ -36818,6 +36879,20 @@ export type Database = {
           sizes: Json
         }[]
       }
+      live_registration_cart_enqueue: {
+        Args: {
+          p_access_id: string
+          p_message_key: string
+          p_number_id: string
+          p_order_ids: string[]
+          p_payload: Json
+        }
+        Returns: boolean
+      }
+      live_registration_details_complete: {
+        Args: { d: Json }
+        Returns: boolean
+      }
       live_registration_gate: {
         Args: { p_customer_id: string; p_event_id: string; p_order_id?: string }
         Returns: Json
@@ -36829,6 +36904,31 @@ export type Database = {
           p_order_id?: string
           p_reason?: string
         }
+        Returns: Json
+      }
+      live_registration_pending_links: {
+        Args: { p_access_id: string; p_order_ids: string[] }
+        Returns: string[]
+      }
+      live_registration_reuse_apply: {
+        Args: {
+          p_access_id: string
+          p_mode?: string
+          p_order_id?: string
+          p_signals?: Json
+        }
+        Returns: Json
+      }
+      live_registration_reuse_for_order: {
+        Args: { p_order_id: string }
+        Returns: Json
+      }
+      live_registration_reuse_source: {
+        Args: { p_customer_id?: string; p_event_id: string; p_phone?: string }
+        Returns: Json
+      }
+      live_registration_reuse_status: {
+        Args: { p_customer_id: string; p_event_id: string; p_order_id?: string }
         Returns: Json
       }
       live_repurchase_cohorts: {

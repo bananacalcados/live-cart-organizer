@@ -2689,6 +2689,13 @@
       "when": 1796318441276,
       "tag": "0383_shipment_multiple_incidents",
       "breakpoints": true
+    },
+    {
+      "idx": 384,
+      "version": "7",
+      "when": 1796338127920,
+      "tag": "0384_live_same_event_confirmed_registration_reuse",
+      "breakpoints": true
     }
   ]
 }
