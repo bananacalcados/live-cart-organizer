@@ -33540,6 +33540,15 @@ export type Database = {
           delivered_source: string
         }[]
       }
+      _chat_ig_unified_set: {
+        Args: {
+          p_confirm?: boolean
+          p_handle?: string
+          p_ig_user_id: string
+          p_phone: string
+        }
+        Returns: Json
+      }
       _check_exchange_eligibility_core: {
         Args: {
           p_customer_reported_date?: string
@@ -34126,7 +34135,7 @@ export type Database = {
         Returns: Json
       }
       chat_ig_whatsapp_link_clear: {
-        Args: { p_ig_user_id: string }
+        Args: { p_ig_user_id: string; p_phone?: string }
         Returns: number
       }
       chat_ig_whatsapp_link_set: {

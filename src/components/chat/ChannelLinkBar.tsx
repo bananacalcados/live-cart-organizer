@@ -1,3 +1,4 @@
+import type React from 'react';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Instagram, MessageCircle, Link2, Loader2, Unlink } from 'lucide-react';
@@ -5,15 +6,16 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { clearIgLink, formatLinkPhone, getIgLink, getWhatsappIgLink, parseLinkPhone, setIgLink } from '@/lib/chat/igWhatsappLink';
+import { clearIgLink, formatLinkPhone, getIgLink, getWhatsappIgLink, parseLinkPhone, setIgLink, igLinkQueryKey } from '@/lib/chat/igWhatsappLink';
 
 /** Barra pequena compartilhada (computador e celular): vínculo @ ↔ WhatsApp. 1 leitura ao abrir a conversa. */
-export function ChannelLinkBar({ channel, id, handleHint, onOpenWhatsapp, onOpenDirect, className = '' }: {
+export function ChannelLinkBar({ channel, id, handleHint, onOpenWhatsapp, onOpenDirect, extra, className = '' }: {
+  extra?: React.ReactNode;
   channel: 'instagram' | 'whatsapp'; id: string; handleHint?: string | null;
   onOpenWhatsapp?: (phone: string) => void; onOpenDirect?: (igUserId: string, numberId: string | null) => void; className?: string;
 }) {
   const qc = useQueryClient();
-  const ig = useQuery({ queryKey: ['ig-wa-link', id], enabled: channel === 'instagram' && !!id, staleTime: 60000, queryFn: () => getIgLink(id, handleHint) });
+  const ig = useQuery({ queryKey: igLinkQueryKey(id), enabled: channel === 'instagram' && !!id, staleTime: 60000, queryFn: () => getIgLink(id, handleHint) });
   const wa = useQuery({ queryKey: ['wa-ig-link', id], enabled: channel === 'whatsapp' && !!id, staleTime: 60000, queryFn: () => getWhatsappIgLink(id) });
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState('');
@@ -32,8 +34,8 @@ export function ChannelLinkBar({ channel, id, handleHint, onOpenWhatsapp, onOpen
     } catch (e) { toast.error(e instanceof Error ? e.message : 'Não consegui vincular.'); } finally { setBusy(false); }
   };
   const unlink = async () => {
-    if (!window.confirm('Desvincular o WhatsApp deste Instagram?')) return;
-    setBusy(true); try { await clearIgLink(id); toast.success('Desvinculado.'); refresh(); } catch (e) { toast.error(e instanceof Error ? e.message : 'Não consegui desvincular.'); } finally { setBusy(false); }
+    if (!window.confirm('Desvincular o WhatsApp deste Instagram? (o sistema não vai sugerir mais esse número para este @)')) return;
+    setBusy(true); try { await clearIgLink(id, ig.data?.linked?.phone); toast.success('Desvinculado.'); refresh(); } catch (e) { toast.error(e instanceof Error ? e.message : 'Não consegui desvincular.'); } finally { setBusy(false); }
   };
 
   if (channel === 'whatsapp') {
@@ -48,8 +50,8 @@ export function ChannelLinkBar({ channel, id, handleHint, onOpenWhatsapp, onOpen
     <div className={`flex items-center gap-2 text-xs ${className}`}>
       <MessageCircle className="h-4 w-4 shrink-0 text-emerald-600" />
       {ig.isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : linked ? <>
-        <span className="truncate font-medium">{formatLinkPhone(linked.phone)}</span>
-        {onOpenWhatsapp && <Button size="sm" variant="outline" className="h-8 shrink-0" onClick={() => onOpenWhatsapp(linked.phone)}>Abrir conversa no WhatsApp</Button>}
+        <span className="min-w-0 truncate"><span className="font-medium">{linked.name ? `${linked.name} · ` : ''}{formatLinkPhone(linked.phone)}</span>{linked.source === 'automatico' && <span className="ml-1 text-muted-foreground">(achado pelo @)</span>}</span>
+        {onOpenWhatsapp && <Button size="sm" variant="outline" className="h-8 shrink-0" onClick={() => onOpenWhatsapp(linked.phone)}>Abrir no WhatsApp</Button>}{extra}
         <Button size="sm" variant="ghost" className="h-8 shrink-0" disabled={busy} onClick={() => { setValue(''); setOpen(true); }}>Trocar</Button>
         <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" aria-label="Desvincular WhatsApp" disabled={busy} onClick={() => void unlink()}><Unlink className="h-4 w-4" /></Button>
       </> : <Button size="sm" variant="outline" className="h-8" onClick={() => setOpen(true)}><Link2 className="mr-1 h-4 w-4" />Vincular WhatsApp</Button>}

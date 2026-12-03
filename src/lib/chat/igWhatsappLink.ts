@@ -1,8 +1,8 @@
 import { supabase } from '@/integrations/supabase/client';
 import { normalizeBRPhone } from '@/lib/phoneUtils';
 
-/** Vínculo @ ↔ WhatsApp mora no cadastro unificado (customers_unified.instagram_user_id + phone_e164). */
-export interface IgLinkInfo { linked: { id: string; name: string | null; phone: string; handle: string | null } | null; suggestions: { name: string | null; phone: string; source: string }[] }
+/** Vínculo @ ↔ WhatsApp: uma só fonte (instagram_customer_links + regra automática do computador, espelhado em customers_unified). */
+export interface IgLinkInfo { linked: { id: string | null; name: string | null; phone: string; handle: string | null; source: 'vinculo' | 'automatico' | 'cadastro'; confirmed: boolean } | null; suggestions: { name: string | null; phone: string; source: string }[] }
 export type LinkSetResult = { status: 'linked'; phone: string } | { status: 'conflict'; phone: string; other_handle: string | null } | { status: 'invalid_phone' };
 
 /** Mesma regra do resto do sistema: DDD obrigatório, 9º dígito injetado, só BR celular/fixo com DDD. */
@@ -23,8 +23,10 @@ export async function setIgLink(igUserId: string, phone: string, handle: string 
   const { data, error } = await supabase.rpc('chat_ig_whatsapp_link_set', { p_ig_user_id: igUserId, p_phone: phone, p_handle: cleanHandle(handle) || undefined, p_confirm: confirm });
   if (error) throw error; return data as unknown as LinkSetResult;
 }
-export async function clearIgLink(igUserId: string) { const { error } = await supabase.rpc('chat_ig_whatsapp_link_clear', { p_ig_user_id: igUserId }); if (error) throw error; }
+export async function clearIgLink(igUserId: string, phone?: string | null) { const { error } = await supabase.rpc('chat_ig_whatsapp_link_clear', { p_ig_user_id: igUserId, p_phone: phone || undefined }); if (error) throw error; }
 export async function getWhatsappIgLink(phone: string) {
   const { data, error } = await supabase.rpc('chat_whatsapp_ig_link', { p_phone: phone });
   if (error) throw error; return (data || null) as unknown as { ig_user_id: string; handle: string | null; number_id: string | null } | null;
 }
+
+export const igLinkQueryKey = (igUserId: string) => ['ig-wa-link', igUserId] as const;

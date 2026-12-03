@@ -2598,6 +2598,13 @@
       "when": 1796291226776,
       "tag": "0370_mobile_contact_instances_whatsapp_only",
       "breakpoints": true
+    },
+    {
+      "idx": 371,
+      "version": "7",
+      "when": 1796291528324,
+      "tag": "0371_ig_link_single_source",
+      "breakpoints": true
     }
   ]
 }

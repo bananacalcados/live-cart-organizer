@@ -5,3 +5,5 @@
 - Supabase client methods must never be stored detached (`const rpc = supabase.rpc`); bind or call `supabase.rpc(...)` directly — detached calls lose `this` and fail with "reading 'rest'".
 - Expedition list realtime reloads are silent (no spinner, unchanged data keeps the same reference) so the screen never blinks or steals the scan field focus during lives.
 - Maximum queue priority uses the stored payment_details.expedition_priority marker in the expedition-only rank helper, so urgent replacements precede ordinary shipping without changing live ranking or adding reads.
+- Expedition gateway badges/filters use pos_sales.payment_gateway only (unified shipments show all). Stage counters use the RLS-invoker pos_expedition_stage_counts aggregate over eligible sales and indexed items, never a capped historical item download; quantities can place one sale in multiple stages.
+- Expedition "waiting products" tag is recomputed from item conference/completed quantities after every stage move (waitingFlag.ts), never set unconditionally, so complete orders never show it.

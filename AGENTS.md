@@ -23,7 +23,6 @@
 - Shopify product links use shared officialProductUrl; attribution rebuilds from validated handles and fails closed, never trusting provider destinations.
 - Shopify data updates omit media, preflight option values by unique exact dictionary match, create variants via GraphQL IDs and reconcile combinations only by matching SKU/GTIN, preserving manual media/legacy links and avoiding duplicates.
 
-- Expedition gateway badges/filters use pos_sales.payment_gateway only (unified shipments show all). Stage counters use the RLS-invoker pos_expedition_stage_counts aggregate over eligible sales and indexed items, never a capped historical item download; quantities can place one sale in multiple stages.
 
 - Every public payment surface must resolve `payment_splits` before rendering a charge; never fall back to the full order total when split status cannot be loaded — that can double-charge a customer.
 - WhatsApp replies must preserve the provider message ID end-to-end (`quoted_message_id`) so quoted context renders for both customer and staff.
@@ -49,7 +48,7 @@
 
 - Event orders reconcile paginated ID/version/phone every 60s while visible, batching changed carts with edit locks; change feeds may be absent.
 
-- VIP inserts normalize names; captions never use media_brief; media helpers preserve draft captions.
+- VIP: normalized names; captions never from media_brief.
 
 - Live board cards use batched/cached reads (src/lib/orderCardBatches) and mount dialogs only when open; POS WhatsApp list syncs incrementally (full reload on scope change/10 min): per-card work froze lives.
 - Subdirectories have their own `AGENTS.md`; read it before changing files there.
@@ -59,7 +58,6 @@
 
 - Self-service cashback is service-only, transactionally idempotent per source order, and based on exact linked payment evidence; the first provider-confirmed cart send is immutable, and POS/live confirmation share one grant.
 - Self-service advertising: controller-validated legal basis; full hashed CAPI matching (em/ph/fn/ln/ct/st/zp/external_id + fbc/fbp/ip/ua) defaults on per events.capi_advanced_matching; registered advertising refusal blocks sending. Use exact order registration only, no shared-phone enrichment or CPF; browser purchases require server-confirmed value and the same deterministic event ID.
-- Expedition "waiting products" tag is recomputed from item conference/completed quantities after every stage move (waitingFlag.ts), never set unconditionally, so complete orders never show it.
 
 - Self-service registration DMs use one unique ig_live_cart_notifications row per event+@, atomic claim, no automatic retry, and capped staff-only resends to prevent duplicate Instagram DMs.
 - Stock transfers between stores go only through RPC pos_transfer_stock (via pos-stock-transfer-v2): one transaction, locked rows, official adjustments before stock updates and an idempotency key; legacy transfer functions answer 410 and Shopify is never called because it receives the sum of stores.
@@ -84,4 +82,4 @@
 - Finish with zero no-RLS tables; anon EXECUTE only for the documented public list.
 - Code search: RPC search_product_code_keys (fuzzy, cap 200).
 - Escala: see src/components/pos/escala/AGENTS.md.
-- IG↔WhatsApp link: only customers_unified.instagram_user_id via chat_ig_whatsapp_link* RPCs; another @ needs confirmation (one source, no silent overwrite).
+- IG↔WhatsApp link: only chat_ig_whatsapp_link* RPCs (instagram_customer_links + resolve_instagram_customer, mirrored to customers_unified); desktop/mobile share it.
