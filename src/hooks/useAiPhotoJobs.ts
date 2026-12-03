@@ -38,6 +38,16 @@ export function useAiPhotoJobs(masterId: string, nextPosition: (colorKey: string
   const [userId, setUserId] = useState<string | null>(null);
   const pending = useRef<Record<string, PendingJob>>({});
   const busy = useRef(false);
+  // Rearma a consulta a cada ciclo, mesmo quando o status não muda (senão o timer morre em "gerando").
+  const [tick, setTick] = useState(0);
+  const now = useRef(false);
+  const rearm = useCallback(() => setTick((n) => n + 1), []);
+
+  useEffect(() => {
+    const onVis = () => { if (!document.hidden) { now.current = true; rearm(); } };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [rearm]);
   const posRef = useRef(nextPosition); posRef.current = nextPosition;
   const savedRef = useRef(onSaved); savedRef.current = onSaved;
 
@@ -77,8 +87,10 @@ export function useAiPhotoJobs(masterId: string, nextPosition: (colorKey: string
 
   useEffect(() => {
     if (!Object.values(jobs).some((j) => ["fila", "enviando", "gerando"].includes(j.status))) return;
+    const delay = now.current ? 0 : POLL_MS;
+    now.current = false;
     const timer = setTimeout(async () => {
-      if (document.hidden || busy.current) { setJobs((s) => ({ ...s })); return; }
+      if (document.hidden || busy.current) { rearm(); return; }
       busy.current = true;
       try {
         const t = await token();
@@ -97,10 +109,10 @@ export function useAiPhotoJobs(masterId: string, nextPosition: (colorKey: string
             setJobs((s) => ({ ...s, [v.job_id]: { ...v, status: job.status, error: job.error, failed: job.failed, saved } }));
           } else if (job.status !== v.status) setJobs((s) => ({ ...s, [v.job_id]: { ...v, status: job.status } }));
         }
-      } finally { busy.current = false; }
-    }, POLL_MS);
+      } finally { busy.current = false; rearm(); }
+    }, delay);
     return () => clearTimeout(timer);
-  }, [jobs, finish, userId]);
+  }, [jobs, tick, finish, userId, rearm]);
 
   return { jobs: Object.values(jobs), track, dismiss, userReady: !!userId };
 }
