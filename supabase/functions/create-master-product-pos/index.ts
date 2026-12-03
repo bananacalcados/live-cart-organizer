@@ -127,13 +127,17 @@ Deno.serve(withAccessLog("create-master-product-pos", async (req) => {
         const isStockStore = stock_from_variants && (!stockStoreId || targetStoreId === stockStoreId);
         const entryStock = isStockStore ? (Number(v.initial_stock) || 0) : 0;
 
-        // Lookup existing by barcode in this store
-        const { data: existing } = await supabase
-          .from("pos_products")
-          .select("id")
-          .eq("store_id", targetStoreId)
-          .eq("barcode", v.gtin)
-          .maybeSingle();
+        // Linha existente nesta loja: mesma regra do banco (variant_pos_product) — código de barras OU SKU,
+        // preferindo o código de barras e a linha ativa. Evita inserir duplicado quando a loja tem outro barcode.
+        const matchOr = [v.gtin ? `barcode.eq.${v.gtin}` : null, v.sku ? `sku.eq.${v.sku}` : null].filter(Boolean).join(",");
+        const { data: candidates } = matchOr
+          ? await supabase.from("pos_products").select("id,barcode,is_active,updated_at")
+              .eq("store_id", targetStoreId).or(matchOr).limit(20)
+          : { data: [] as any[] };
+        const existing = (candidates || []).sort((a: any, b: any) =>
+          Number(b.barcode === v.gtin) - Number(a.barcode === v.gtin)
+          || Number(b.is_active !== false) - Number(a.is_active !== false)
+          || String(b.updated_at || "").localeCompare(String(a.updated_at || "")))[0] || null;
 
         if (existing) {
           const updatePayload: Record<string, any> = {

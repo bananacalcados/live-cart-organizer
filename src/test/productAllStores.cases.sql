@@ -1,0 +1,22 @@
+CREATE TABLE msgs(m text);
+CREATE FUNCTION st() RETURNS json LANGUAGE sql AS $$ SELECT json_build_object('rows',(SELECT count(*) FROM pos_products),'stock',(SELECT sum(stock) FROM pos_products),'b',(SELECT array_agg(DISTINCT barcode) FROM pos_products WHERE sku='A-38')) $$;
+INSERT INTO product_variants(id,master_id,sku,gtin,color,size) VALUES('00000000-0000-0000-0000-0000000000a1','00000000-0000-0000-0000-0000000000f1','A-38','111','Preto','38');
+SELECT json_build_object('t','criar_variacao','v',st());
+INSERT INTO product_variants(id,master_id,sku,gtin,color,size,is_active) VALUES('00000000-0000-0000-0000-0000000000a2','00000000-0000-0000-0000-0000000000f1','A-37','222','Preto','37',false);
+INSERT INTO pos_products(store_id,name,sku,barcode,stock,is_active) VALUES('00000000-0000-0000-0000-00000000000a','x','A-37','222',5,true);
+SELECT json_build_object('t','inserir_loja','v',(SELECT count(*) FROM pos_products WHERE sku='A-37'));
+UPDATE product_variants SET is_active=true WHERE sku='A-37';
+SELECT json_build_object('t','ativar','v',(SELECT count(*) FROM pos_products WHERE sku='A-37'),'s',(SELECT sum(stock) FROM pos_products WHERE sku='A-37'));
+UPDATE pos_products SET stock=3 WHERE sku='A-38' AND store_id='00000000-0000-0000-0000-00000000000b';
+UPDATE pos_products SET barcode='999' WHERE sku='A-38' AND store_id='00000000-0000-0000-0000-00000000000a';
+SELECT json_build_object('t','mudar_barcode','v',st(),'g',(SELECT gtin FROM product_variants WHERE sku='A-38'));
+DO $$ BEGIN UPDATE pos_products SET barcode='222' WHERE sku='A-38' AND store_id='00000000-0000-0000-0000-00000000000a'; RAISE NOTICE 'nao bloqueou';
+EXCEPTION WHEN unique_violation THEN INSERT INTO msgs VALUES(SQLERRM); END $$;
+DO $$ BEGIN UPDATE product_variants SET gtin='999' WHERE sku='A-37'; EXCEPTION WHEN unique_violation THEN INSERT INTO msgs VALUES(SQLERRM); END $$;
+DELETE FROM pos_products WHERE sku='A-38' AND store_id<>'00000000-0000-0000-0000-00000000000b';
+SELECT json_build_object('t','apagadas','v',(SELECT count(*) FROM pos_products WHERE sku='A-38'));
+INSERT INTO pos_products(store_id,name,sku,barcode,stock,is_active) VALUES('00000000-0000-0000-0000-00000000000a','x','A-38','999',2,true);
+SELECT json_build_object('t','reinserir','v',(SELECT count(*) FROM pos_products WHERE sku='A-38'),'s',(SELECT sum(stock) FROM pos_products WHERE sku='A-38'));
+SELECT json_build_object('t','final','v',st());
+
+SELECT json_build_object('t','msgs','v',(SELECT array_agg(m) FROM msgs));

@@ -2633,6 +2633,20 @@
       "when": 1796308514603,
       "tag": "0375_expedition_equivalent_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 376,
+      "version": "7",
+      "when": 1796309126108,
+      "tag": "0376_product_registration_all_stores",
+      "breakpoints": true
+    },
+    {
+      "idx": 377,
+      "version": "7",
+      "when": 1796309170787,
+      "tag": "0377_product_registration_all_stores_triggers",
+      "breakpoints": true
     }
   ]
 }

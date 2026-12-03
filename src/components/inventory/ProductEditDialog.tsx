@@ -1032,7 +1032,7 @@ export function ProductEditDialog({ masterId, open, onOpenChange, onSaved }: Pro
                               />
                             </div>
                             <div>
-                              <Label className="text-[10px] text-muted-foreground">GTIN / EAN-13 (opcional)</Label>
+                              <Label className="text-[10px] text-muted-foreground">GTIN / EAN-13 (opcional) · vale para todas as lojas</Label>
                               <Input
                                 className="h-8 font-mono text-xs"
                                 value={v.gtin || ""}

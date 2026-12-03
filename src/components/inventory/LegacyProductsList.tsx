@@ -1042,7 +1042,7 @@ function LegacyVariantEditDialog({
       toast.success("Variação atualizada.");
       onSaved(data.masterId);
     } catch (err: any) {
-      toast.error("Erro ao salvar: " + err.message);
+      toast.error(/já é de outro produto/.test(err?.message || "") ? err.message : "Erro ao salvar: " + err.message);
     } finally {
       setSaving(false);
     }
@@ -1073,6 +1073,7 @@ function LegacyVariantEditDialog({
             <div className="space-y-1">
               <Label className="text-xs">GTIN / Código de barras</Label>
               <Input value={gtin} onChange={(e) => setGtin(e.target.value)} className="font-mono" />
+              <p className="text-[11px] text-muted-foreground">Vale para todas as lojas</p>
             </div>
           </div>
         </div>
