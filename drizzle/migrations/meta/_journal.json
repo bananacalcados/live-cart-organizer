@@ -2654,6 +2654,13 @@
       "when": 1796309852419,
       "tag": "0378_close_duplicate_registrations",
       "breakpoints": true
+    },
+    {
+      "idx": 379,
+      "version": "7",
+      "when": 1796312252299,
+      "tag": "0379_stock_label_print_queue",
+      "breakpoints": true
     }
   ]
 }

@@ -13,16 +13,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Loader2, Printer, Tag } from "lucide-react";
+import { ListPlus, Loader2, Printer, Tag } from "lucide-react";
 import { toast } from "sonner";
-import JsBarcode from "jsbarcode";
-import { buildA4Pages, sheetCount, SHEETS, A4_27, type A4Layout, type SheetId, type SheetSpec } from "@/lib/labels/a4Sheet";
+import { sheetCount, SHEETS, A4_27, type A4Layout, type SheetId, type SheetSpec } from "@/lib/labels/a4Sheet";
 import {
   buildStockLabelItems, fillableLabelQuantity, isExpiredLabelCount,
   parseLabelQuantity, previewStockAfter, type StockLabelMode, type StockLabelScope,
 } from "@/lib/labels/stockLabelBatch";
 import { applyStockLabelBatch, fetchVariantCodes, loadStockLabelPreview } from "@/lib/labels/stockLabelApi";
 import { useTeamIdentity } from "@/hooks/chat/useTeamIdentity";
+import { a4Html, brl, escapeHtml, sizeSort, makeBarcodeDataUrl, openPrint } from "@/lib/labels/labelHtml";
+import { LabelPrintQueue } from "./LabelPrintQueue";
+import { addToLabelQueue } from "@/lib/labels/printQueue";
 
 export interface LabelItem {
   id: string;
@@ -93,78 +95,6 @@ export function loadLabelLayout(sheet: SheetSpec = A4_27): A4Layout {
   return sheet.defaultLayout;
 }
 
-function makeBarcodeDataUrl(code: string, crisp = false): string {
-  try {
-    const canvas = document.createElement("canvas");
-    if (crisp) {
-      JsBarcode(canvas, code, { format: "CODE128", width: 3, height: 90, displayValue: false, margin: 0, lineColor: "#000", background: "#fff" });
-    } else {
-      const isEan13 = /^\d{13}$/.test(code);
-      JsBarcode(canvas, code, { format: isEan13 ? "EAN13" : "CODE128", width: 2, height: 60, displayValue: true, fontSize: 14, margin: 4 });
-    }
-    return canvas.toDataURL("image/png");
-  } catch {
-    return "";
-  }
-}
-
-function escapeHtml(s: string): string {
-  return (s || "").replace(/[&<>"']/g, (c) =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] || c)
-  );
-}
-
-const sizeSort = (a: string, b: string) => {
-  const na = parseFloat(a), nb = parseFloat(b);
-  if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
-  return a.localeCompare(b);
-};
-
-const brl = (n: number) => `R$ ${n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-function openPrint(html: string) {
-  const w = window.open("", "_blank");
-  if (!w) { toast.error("Pop-up bloqueado. Permita pop-ups para imprimir."); return false; }
-  w.document.write(html);
-  w.document.close();
-  return true;
-}
-
-const LETTER30_CSS = `
-  @page { size: 215.9mm 279.4mm; margin: 0; }
-  .page { width: 215.9mm; height: 279.4mm; }
-  .cell { width: 66.7mm; height: 25.4mm; padding: 1.5mm 2.5mm; }
-  .nm { font-size: 7.5pt; line-height: 1.15; }
-  .row2 { margin-top: 0.3mm; }
-  .cd { font-size: 14pt; }
-  .vt { font-size: 7.5pt; }
-  .row3 { gap: 1mm; }
-  .bc { height: 7.5mm; max-width: 80%; min-width: 0; }
-  .pr { font-size: 7.5pt; }`;
-
-function a4Html(cells: string[], title: string, layout: A4Layout, start: number, testOutline = false, sheet: SheetSpec = A4_27) {
-  const pages = buildA4Pages(cells, start, layout, testOutline, sheet);
-  return `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title>
-<style>
-  @page { size: A4; margin: 0; }
-  * { box-sizing: border-box; color: #000; }
-  html, body { margin: 0; padding: 0; background: #fff; font-family: Arial, Helvetica, sans-serif; }
-  .page { position: relative; width: 210mm; height: 297mm; overflow: hidden; page-break-after: always; }
-  .page:last-child { page-break-after: auto; }
-  .cell { position: absolute; width: 63.5mm; height: 31mm; padding: 2mm 2.5mm; overflow: hidden; display: flex; flex-direction: column; }
-  .cell.outline { outline: 0.2mm solid #000; outline-offset: -0.1mm; }
-  .nm { font-size: 8pt; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
-  .row2 { display: flex; align-items: baseline; justify-content: space-between; gap: 1.5mm; margin-top: 0.5mm; }
-  .cd { font-size: 16pt; font-weight: 900; line-height: 1; letter-spacing: -0.2pt; white-space: nowrap; }
-  .vt { font-size: 8pt; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .row3 { display: flex; align-items: flex-end; justify-content: space-between; margin-top: auto; }
-  .bc { width: 80%; height: 9mm; image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
-  .pr { font-size: 8pt; font-weight: 900; white-space: nowrap; }
-  .num { font-size: 10pt; font-weight: 700; margin: auto; }${sheet.id === "letter30" ? LETTER30_CSS : ""}
-</style></head><body>${pages}
-<script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script></body></html>`;
-}
-
 /** Reimpressão A4 pura: não consulta nem altera estoque e nunca cria lote. */
 export function printA4VariantLabels({
   items,
@@ -232,6 +162,8 @@ export function ProductLabelPrintDialog({ masterId, masterSku, productName, item
   const [scope, setScope] = useState<StockLabelScope>("selected");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [toQueue, setToQueue] = useState(false);
+  const [queueKey, setQueueKey] = useState(0);
   const previewRequest = useRef(0);
 
   const updateLayout = (k: keyof A4Layout, v: number) => {
@@ -405,7 +337,19 @@ export function ProductLabelPrintDialog({ masterId, masterSku, productName, item
     else printOld();
   }
 
-  async function applyBatch(applyMode: StockLabelMode) {
+  async function enqueue(batchId: string | null) {
+    if (format === "old") return;
+    const list = variants.filter((v) => (numericQty[v.id] || 0) > 0 && v.code).map((v) => ({
+      variant_id: v.id, code: v.code!, name: v.name || master?.name || productName || "",
+      variant: [v.color, v.size].filter(Boolean).join(" · "), price: v.price ?? master?.sale_price ?? null, qty: numericQty[v.id],
+    }));
+    const n = await addToLabelQueue({ storeId, format, batchId, items: list, userName: senderName || undefined });
+    toast.success(`${list.reduce((a, i) => a + i.qty, 0)} etiqueta(s) foram para a fila (${n} item(ns)).`);
+    setQueueKey((k) => k + 1);
+  }
+
+  async function applyBatch(applyMode: StockLabelMode, queue = toQueue) {
+    if (queue && (!storeId || !isSheet)) { toast.error("Para usar a fila, escolha a loja e um formato de folha (Carta ou A4)."); return; }
     if (!storeId) {
       if (applyMode === "print_only") printNow();
       else toast.error("Escolha a loja antes de aplicar o estoque.");
@@ -435,7 +379,10 @@ export function ProductLabelPrintDialog({ masterId, masterSku, productName, item
         });
       }
       setConfirmOpen(false);
-      printNow();
+      if (queue) {
+        try { await enqueue(result.batch_id); }
+        catch (e: any) { toast.error("Lote gravado, mas não entrou na fila: " + (e?.message || "erro") + ". Reimprima pelo histórico."); }
+      } else printNow();
       if (applyMode !== "print_only") void loadStorePreview(storeId);
     } catch (e: any) {
       const message = e?.message || "Erro ao aplicar o lote.";
@@ -446,9 +393,10 @@ export function ProductLabelPrintDialog({ masterId, masterSku, productName, item
     }
   }
 
-  function handlePrint() {
+  function handlePrint(queue = false) {
     if (totalLabels === 0) { toast.error("Informe a quantidade de etiquetas."); return; }
-    if (mode === "print_only") void applyBatch("print_only");
+    setToQueue(queue);
+    if (mode === "print_only") void applyBatch("print_only", queue);
     else if (!storeId) toast.error("Escolha a loja antes de aplicar o estoque.");
     else setConfirmOpen(true);
   }
@@ -562,6 +510,8 @@ export function ProductLabelPrintDialog({ masterId, masterSku, productName, item
             </div>
           )}
 
+          {storeId && isSheet && <LabelPrintQueue storeId={storeId} format={format as SheetId} refreshKey={queueKey} />}
+
           {loading ? (
             <div className="flex items-center justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>
           ) : variants.length === 0 ? (
@@ -618,9 +568,16 @@ export function ProductLabelPrintDialog({ masterId, masterSku, productName, item
             <div className="flex gap-2 flex-wrap">
               <Button variant="outline" onClick={() => setQty(Object.fromEntries(variants.map((v) => [v.id, ""])))}>Limpar campos</Button>
               {isSheet && <Button variant="outline" onClick={printTest}>Imprimir folha de teste</Button>}
-              <Button onClick={handlePrint} disabled={totalLabels === 0 || applying || filling}>
+              {isSheet && (
+                <Button variant="secondary" onClick={() => handlePrint(true)} disabled={totalLabels === 0 || applying || filling || !storeId}
+                  title={!storeId ? "Escolha a loja para usar a fila" : undefined}>
+                  <ListPlus className="h-4 w-4 mr-1" />
+                  {mode === "print_only" ? "Adicionar à fila de impressão" : "Conferir e pôr na fila"}
+                </Button>
+              )}
+              <Button onClick={() => handlePrint(false)} disabled={totalLabels === 0 || applying || filling}>
                 {applying ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Printer className="h-4 w-4 mr-1" />}
-                {mode === "print_only" ? "Imprimir" : "Conferir e imprimir"}
+                {mode === "print_only" ? "Imprimir agora" : "Conferir e imprimir agora"}
               </Button>
             </div>
           </DialogFooter>
@@ -652,10 +609,10 @@ export function ProductLabelPrintDialog({ masterId, masterSku, productName, item
           </div>
           <AlertDialogFooter className="gap-2 sm:space-x-0">
             <AlertDialogCancel disabled={applying}>Cancelar</AlertDialogCancel>
-            <Button variant="outline" disabled={applying} onClick={() => void applyBatch("print_only")}>Só imprimir</Button>
+            <Button variant="outline" disabled={applying} onClick={() => void applyBatch("print_only")}>{toQueue ? "Só pôr na fila" : "Só imprimir"}</Button>
             <Button disabled={applying} onClick={() => void applyBatch(mode)}>
               {applying && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
-              Imprimir e aplicar
+              {toQueue ? "Aplicar e pôr na fila" : "Imprimir e aplicar"}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

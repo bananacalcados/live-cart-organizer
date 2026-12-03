@@ -18,6 +18,7 @@ import { InventoryDashboard } from "@/components/inventory/InventoryDashboard";
 import { InventoryHealthDashboard } from "@/components/inventory/InventoryHealthDashboard";
 import { InventoryAnalytics } from "@/components/inventory/InventoryAnalytics";
 import { LabelBatchesHistory } from "@/components/inventory/LabelBatchesHistory";
+import { LabelPrintQueue } from "@/components/inventory/LabelPrintQueue";
 import { InventoryCycles } from "@/components/inventory/InventoryCycles";
 import InventoryAIAnalysis from "@/components/inventory/InventoryAIAnalysis";
 import InventoryBulkActions from "@/components/inventory/InventoryBulkActions";
@@ -1417,7 +1418,7 @@ export default function Inventory() {
         ) : inventoryMode === "nfe" ? (
           <NfeImporter />
         ) : inventoryMode === "labels" ? (
-          <LabelBatchesHistory stores={stores} initialStoreId={selectedStoreId} />
+          <div className="space-y-3"><LabelPrintQueue /><LabelBatchesHistory stores={stores} initialStoreId={selectedStoreId} /></div>
         ) : inventoryMode === "cycles" ? (
           <InventoryCycles stores={stores} initialStoreId={selectedStoreId} />
         ) : !activeCount ? (

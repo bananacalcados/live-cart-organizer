@@ -27950,6 +27950,119 @@ export type Database = {
           },
         ]
       }
+      stock_label_print_jobs: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          created_by_name: string | null
+          end_pos: number
+          id: string
+          next_pos: number
+          sheet_format: string
+          start_pos: number
+          store_id: string
+          total_labels: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          end_pos: number
+          id?: string
+          next_pos: number
+          sheet_format: string
+          start_pos: number
+          store_id: string
+          total_labels: number
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          end_pos?: number
+          id?: string
+          next_pos?: number
+          sheet_format?: string
+          start_pos?: number
+          store_id?: string
+          total_labels?: number
+        }
+        Relationships: []
+      }
+      stock_label_print_queue: {
+        Row: {
+          batch_id: string | null
+          created_at: string
+          created_by: string | null
+          created_by_name: string | null
+          id: string
+          price: number | null
+          print_job_id: string | null
+          printed_at: string | null
+          product_name: string
+          qty: number
+          seq: number
+          sheet_format: string
+          store_id: string
+          variant_code: string
+          variant_id: string | null
+          variant_label: string
+        }
+        ComputedFields: never
+        Insert: {
+          batch_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          id?: string
+          price?: number | null
+          print_job_id?: string | null
+          printed_at?: string | null
+          product_name?: string
+          qty: number
+          seq?: number
+          sheet_format: string
+          store_id: string
+          variant_code: string
+          variant_id?: string | null
+          variant_label?: string
+        }
+        Update: {
+          batch_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          id?: string
+          price?: number | null
+          print_job_id?: string | null
+          printed_at?: string | null
+          product_name?: string
+          qty?: number
+          seq?: number
+          sheet_format?: string
+          store_id?: string
+          variant_code?: string
+          variant_id?: string | null
+          variant_label?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "stock_label_print_queue_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "stock_label_batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stock_label_print_queue_print_job_id_fkey"
+            columns: ["print_job_id"]
+            isOneToOne: false
+            referencedRelation: "stock_label_print_jobs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       stock_movements: {
         Row: {
           barcode: string | null
@@ -36142,6 +36255,27 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      label_queue_add: {
+        Args: {
+          p_batch_id: string
+          p_items: Json
+          p_sheet_format: string
+          p_store_id: string
+          p_user_name?: string
+        }
+        Returns: number
+      }
+      label_queue_mark_printed: {
+        Args: {
+          p_allocations: Json
+          p_sheet_format: string
+          p_start_pos: number
+          p_store_id: string
+          p_user_name?: string
+        }
+        Returns: Json
+      }
+      label_queue_remove: { Args: { p_item_id: string }; Returns: undefined }
       latest_sale_freight_dates: {
         Args: { p_sale_ids: string[] }
         Returns: {

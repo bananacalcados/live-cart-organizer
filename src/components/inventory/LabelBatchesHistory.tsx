@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Loader2, Printer, RotateCcw } from "lucide-r
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useTeamIdentity } from "@/hooks/chat/useTeamIdentity";
+import { loadBatchQueueStatus } from "@/lib/labels/printQueue";
 import { printA4VariantLabels, type LabelItem } from "./ProductLabelPrintDialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -72,6 +73,7 @@ export function LabelBatchesHistory({ stores, initialStoreId }: { stores: StoreO
   const [storeFilter, setStoreFilter] = useState(initialStoreId || "all");
   const [period, setPeriod] = useState("30");
   const [modeFilter, setModeFilter] = useState("all");
+  const [printStatus, setPrintStatus] = useState<Record<string, string>>({});
   const [page, setPage] = useState(0);
   const [batches, setBatches] = useState<LabelBatch[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -104,6 +106,7 @@ export function LabelBatchesHistory({ stores, initialStoreId }: { stores: StoreO
       if (error) throw error;
       const rows = (data || []) as LabelBatch[];
       setBatches(rows);
+      loadBatchQueueStatus(rows.map((r) => r.id)).then(setPrintStatus).catch(() => setPrintStatus({}));
       setTotalCount(count || 0);
       const masterIds = Array.from(new Set(rows.map((r) => r.master_id).filter(Boolean))) as string[];
       if (!masterIds.length) {
@@ -274,6 +277,11 @@ export function LabelBatchesHistory({ stores, initialStoreId }: { stores: StoreO
                           <Badge variant={batch.status === "applied" ? "default" : "outline"}>
                             {batch.status === "applied" ? "Aplicado" : "Desfeito"}
                           </Badge>
+                          {batch.mode !== "zero" && (
+                            <Badge variant={printStatus[batch.id] === "queued" ? "destructive" : "outline"}>
+                              {printStatus[batch.id] === "queued" ? "Na fila" : printStatus[batch.id] ? `Impresso em ${new Date(printStatus[batch.id]).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : "Impresso na hora"}
+                            </Badge>
+                          )}
                         </div>
                         <div className="mt-1 truncate text-sm font-medium">
                           {batch.master_id ? masterNames[batch.master_id] || "Produto" : "Vários produtos"}

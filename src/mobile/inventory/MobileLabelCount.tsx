@@ -11,6 +11,10 @@ import {
   STOCK_LABEL_STORES, applyStockLabelBatch, fetchVariantCodes, loadStockLabelPreview, type StockLabelStorePreview,
 } from "@/lib/labels/stockLabelApi";
 import { buildLabelPdf, expandLabels } from "@/lib/labels/labelPdf";
+import { LETTER_30 } from "@/lib/labels/a4Sheet";
+import {
+  addToLabelQueue, allocateQueue, expandQueue, loadQueue, markQueuePrinted, planQueuePrint, queueFill, type QueueItem,
+} from "@/lib/labels/printQueue";
 import { confirmRows, mobileLabelItems, stepQty } from "./labelCount";
 
 interface V { id: string; color: string | null; size: string | null; code: string | null; name: string; price: number | null }
@@ -33,6 +37,46 @@ export function MobileLabelCount({ shell: Shell }: { shell: React.ComponentType<
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pdf, setPdf] = useState<{ url: string; file: File } | null>(null);
+  const [toQueue, setToQueue] = useState(false);
+  const [queue, setQueue] = useState<{ items: QueueItem[]; nextPos: number } | null>(null);
+  const [qStart, setQStart] = useState(1);
+  const [qOnlyFull, setQOnlyFull] = useState(false);
+  const [qConfirm, setQConfirm] = useState<{ allocations: { id: string; qty: number }[]; start: number } | null>(null);
+
+  const reloadQueue = async (id = storeId) => {
+    if (!id) { setQueue(null); return; }
+    try { const r = await loadQueue(id, "letter30"); setQueue(r); setQStart(r.nextPos); }
+    catch (e: any) { toast.error("Erro ao ler a fila: " + e.message); }
+  };
+  useEffect(() => { void reloadQueue(storeId); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [storeId]);
+
+  function setPdfBlob(blob: Blob, base: string) {
+    const file = new File([blob], `${base}.pdf`, { type: "application/pdf" });
+    if (pdf) URL.revokeObjectURL(pdf.url);
+    setPdf({ url: URL.createObjectURL(blob), file });
+  }
+  function queueLayout() {
+    try { const raw = localStorage.getItem(LETTER_30.layoutKey); if (raw) return { ...LETTER_30.defaultLayout, ...JSON.parse(raw) }; } catch { /* ignore */ }
+    return LETTER_30.defaultLayout;
+  }
+  function printQueue() {
+    if (!queue) return;
+    const pending = queue.items.reduce((a, i) => a + i.qty, 0);
+    const plan = planQueuePrint(pending, qStart, LETTER_30.perSheet, qOnlyFull);
+    if (!plan.count) { toast.error(qOnlyFull ? "Ainda não fecha uma folha completa." : "Fila vazia."); return; }
+    const allocations = allocateQueue(queue.items, plan.count);
+    setPdfBlob(buildLabelPdf(expandQueue(queue.items, allocations), { startPos: qStart, sheet: LETTER_30, layout: queueLayout() }), "fila-etiquetas");
+    setQConfirm({ allocations, start: qStart });
+  }
+  async function confirmQueue(yes: boolean) {
+    const c = qConfirm; setQConfirm(null);
+    if (!c || !yes) { if (c) toast.info("Nada foi marcado."); return; }
+    try {
+      const r = await markQueuePrinted(storeId, "letter30", c.start, c.allocations, senderName || undefined);
+      toast.success(`${r.total} etiqueta(s) marcadas. Próxima posição: ${r.next_pos}.`);
+    } catch (e: any) { toast.error(e.message); }
+    await reloadQueue();
+  }
 
   useEffect(() => {
     let off = false;
@@ -91,7 +135,16 @@ export function MobileLabelCount({ shell: Shell }: { shell: React.ComponentType<
       toast.success(mode === "print_only" ? `Impressão registrada no lote #${r.numero}.` : `Lote #${r.numero} aplicado: ${r.changed || 0} itens alterados.`);
       if (r.skipped?.length) toast.warning("Algumas variações foram ignoradas.", { description: r.skipped.map((s) => `${s.code}: ${s.reason}`).join("\n") });
       setConfirm(false);
-      makePdf();
+      if (toQueue) {
+        try {
+          await addToLabelQueue({ storeId, format: "letter30", batchId: r.batch_id, userName: senderName || undefined,
+            items: (variants || []).filter((v) => numeric[v.id] > 0 && v.code).map((v) => ({
+              variant_id: v.id, code: v.code!, name: v.name || name, variant: [v.color, v.size].filter(Boolean).join(" · "), price: v.price, qty: numeric[v.id],
+            })) });
+          toast.success("Etiquetas foram para a fila de impressão.");
+          await reloadQueue();
+        } catch (e: any) { toast.error("Lote gravado, mas não entrou na fila: " + e.message); }
+      } else makePdf();
       if (mode !== "print_only") setPreview(await loadStockLabelPreview([masterId], storeId));
     } catch (e: any) {
       toast.error(e?.message || "Erro ao aplicar o lote.");
@@ -121,8 +174,43 @@ export function MobileLabelCount({ shell: Shell }: { shell: React.ComponentType<
             <span className="block text-xs text-muted-foreground">{m.hint}</span>
           </button>
         ))}
+        <label className="flex items-center gap-2 rounded-lg border bg-card p-3">
+          <input type="checkbox" className="h-5 w-5" checked={toQueue} onChange={(e) => setToQueue(e.target.checked)} />
+          <span><span className="block font-medium">Adicionar à fila de impressão</span><span className="block text-xs text-muted-foreground">Grava agora e imprime depois junto com outras (folha Carta).</span></span>
+        </label>
         {mode === "balance" && <p className="text-xs text-muted-foreground">Tamanho deixado em branco não muda. Digite 0 para zerar.</p>}
       </section>
+      {queue && (() => {
+        const pending = queue.items.reduce((a, i) => a + i.qty, 0);
+        const fill = queueFill(pending, queue.nextPos, LETTER_30.perSheet);
+        const prods = new Set(queue.items.map((i) => i.variant_id || i.variant_code)).size;
+        return (
+          <section className={`space-y-2 rounded-lg border p-3 ${fill.complete ? "border-primary bg-primary/10" : "bg-card"}`}>
+            <p className="font-semibold">Fila: {fill.inSheet} de {LETTER_30.perSheet} etiquetas · {prods} produto(s)</p>
+            <p className="text-xs text-muted-foreground">{pending} na fila desta loja · começa na posição {queue.nextPos}</p>
+            {fill.complete && <p className="text-sm font-bold text-primary">Folha completa — pode imprimir</p>}
+            {qConfirm ? (
+              <div className="space-y-2">
+                <p className="text-sm font-semibold">Imprimiu certo?</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button variant="outline" className="h-12" onClick={() => void confirmQueue(false)}>Não</Button>
+                  <Button className="h-12" onClick={() => void confirmQueue(true)}>Sim</Button>
+                </div>
+              </div>
+            ) : pending > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-sm">
+                  <span>Começar na posição</span>
+                  <Input inputMode="numeric" className="h-10 w-16 text-center" value={qStart} aria-label="Começar na posição"
+                    onChange={(e) => setQStart(Math.min(30, Math.max(1, parseInt(e.target.value) || 1)))} />
+                </div>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={qOnlyFull} onChange={(e) => setQOnlyFull(e.target.checked)} /> Só folhas completas</label>
+                <Button variant="outline" className="h-12 w-full" onClick={printQueue}>Imprimir fila (PDF)</Button>
+              </div>
+            )}
+          </section>
+        );
+      })()}
       {groups.map(([color, vs]) => (
         <section key={color} className="rounded-lg border bg-card p-3">
           <p className="mb-2 font-semibold">{color}</p>
@@ -148,8 +236,8 @@ export function MobileLabelCount({ shell: Shell }: { shell: React.ComponentType<
       <div className="sticky bottom-0 space-y-2 border-t bg-background py-3">
         <p className="text-center text-sm">Total: <b>{total}</b> etiquetas</p>
         <Button className="h-14 w-full text-base" disabled={busy || (!!storeId && !preview)}
-          onClick={() => (mode === "print_only" ? (storeId ? save() : makePdf()) : storeId && preview ? setConfirm(true) : toast.error("Escolha a loja."))}>
-          {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : mode === "print_only" ? "Gerar PDF" : "Revisar e gravar"}
+          onClick={() => (toQueue && !storeId ? toast.error("Escolha a loja para usar a fila.") : mode === "print_only" ? (storeId ? save() : makePdf()) : storeId && preview ? setConfirm(true) : toast.error("Escolha a loja."))}>
+          {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : mode === "print_only" ? (toQueue ? "Pôr na fila" : "Gerar PDF") : "Revisar e gravar"}
         </Button>
         {pdf && (
           <div className="grid grid-cols-2 gap-2">
