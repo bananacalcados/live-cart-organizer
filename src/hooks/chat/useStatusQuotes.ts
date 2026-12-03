@@ -27,6 +27,7 @@ export function useStatusQuotes(messages: { message_id?: string | null; quoted_m
           .filter((id): id is string => !!id && !localIds.has(id)),
       ),
     );
+    missing.splice(100);
     if (missing.length === 0) {
       setMap((prev) => (Object.keys(prev).length ? {} : prev));
       return;

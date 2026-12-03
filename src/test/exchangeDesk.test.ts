@@ -8,16 +8,21 @@ const semProduto: DeskReq = { status: "escalado", request_type: "troca", replace
 const semConfirmacao: DeskReq = { ...semProduto, replacement_product_id: "p1", intent_confirmation_required: true };
 
 describe("troca sem produto escolhido pela cliente", () => {
-  it("não aprova sem produto separado", () => {
-    expect(canAct(semProduto, "approve", staff, "cliente antiga")).toBe("Escolha e separe o produto novo antes.");
+  it("aprova e gera reversa antes de escolher o produto", () => {
+    expect(canAct(semProduto, "approve", staff, "cliente antiga")).toBeNull();
+    expect(canAct({ ...semProduto, status: "aprovado" }, "reverse", staff)).toBeNull();
   });
-  it("não abre registro nem gera reversa sem produto separado", () => {
-    expect(canAct({ ...semProduto, status: "aprovado" }, "create_troca", staff)).not.toBeNull();
-    expect(canAct({ ...semProduto, status: "aprovado" }, "reverse", staff)).not.toBeNull();
+  it("registro da troca com reposição ainda exige produto", () => {
+    expect(canAct({ ...semProduto, status: "aprovado" }, "create_troca", staff)).toContain("produto novo");
+    expect(canAct({ ...esc, status: "aprovado" }, "create_troca", staff)).toBeNull();
   });
-  it("atendente pode escolher e separar enquanto está em análise", () => {
+  it("escolhe produto em análise e depois de aprovada, até abrir o registro", () => {
     expect(canAct(semProduto, "choose_product", staff)).toBeNull();
-    expect(canAct({ ...semProduto, status: "aprovado" }, "choose_product", staff)).not.toBeNull();
+    expect(canAct({ ...semProduto, status: "aprovado" }, "choose_product", staff)).toBeNull();
+    expect(canAct({ ...semProduto, status: "em_transito", reverse_shipping_code: "AP1" }, "choose_product", staff)).toBeNull();
+    expect(canAct({ ...semProduto, status: "recebido", trocas_devolucoes_id: "td" }, "choose_product", staff)).not.toBeNull();
+    expect(canAct({ ...semProduto, status: "concluido" }, "choose_product", staff)).not.toBeNull();
+    expect(canAct({ status: "aprovado", request_type: "devolucao" }, "choose_product", staff)).not.toBeNull();
   expect(canAct(semConfirmacao, "choose_product", staff)).toContain("Confirme com a cliente");
   expect(canAct(semConfirmacao, "approve", staff, "motivo")).toContain("Confirme com a cliente");
   expect(canAct(semConfirmacao, "confirm_intent", staff)).toBeNull();

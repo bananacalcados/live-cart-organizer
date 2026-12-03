@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/chat/friendlyError';
 import { useEffect, useId, useState } from 'react';
 import { CalendarClock, Clock, Loader2, Pencil, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -48,14 +49,14 @@ export function MobileScheduleMessageSheet({
     if (!text.trim()) { setError('Escreva a mensagem.'); return; }
     let scheduledAt: string;
     try { scheduledAt = scheduledAtFromSaoPaulo({ date, time }); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Escolha um horário no futuro.'); return; }
+    catch (cause) { setError(friendlyError(cause,'Escolha um horário no futuro.')); return; }
     setBusy(true);
     try {
       await onSave(text.trim(), scheduledAt);
       toast.success(editing ? 'Agendamento atualizado.' : `Mensagem agendada para ${formatScheduledAt(scheduledAt)}.`);
       onOpenChange(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Não consegui salvar o agendamento.');
+      setError(friendlyError(cause,'Não consegui salvar o agendamento.'));
     } finally { setBusy(false); }
   };
 
@@ -106,7 +107,7 @@ export function MobileScheduledMessagesBanner({ items, onEdit, onCancel, onOpen 
     if (!window.confirm('Cancelar esta mensagem agendada?')) return;
     setBusyId(id);
     try { await onCancel(id); toast.success('Agendamento cancelado.'); }
-    catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Não consegui cancelar.'); }
+    catch (cause) { toast.error(friendlyError(cause,'Não consegui cancelar.')); }
     finally { setBusyId(null); }
   };
   return <>

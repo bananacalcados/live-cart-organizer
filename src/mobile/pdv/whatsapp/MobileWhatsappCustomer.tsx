@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/chat/friendlyError';
 import { useEffect,useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link,useNavigate } from 'react-router-dom';
@@ -86,7 +87,7 @@ function MobileLiveOrders({phone,send}:{phone:string;send:(p:AttemptPayload)=>Pr
 }
 function MobileCustomerRefunds({phone,canRefund,isAdmin}:{phone:string;canRefund:boolean;isAdmin:boolean}){
  const [rows,setRows]=useState<RefundListRow[]>([]);const [error,setError]=useState('');const [page,setPage]=useState(0);const [more,setMore]=useState(false);
- const load=()=>refundApi.listScope({scope:'pending',search:phone,page,limit:50}).then(r=>{setRows(r.rows);setMore(r.hasMore);}).catch(e=>setError(e instanceof Error?e.message:'Consulta indisponível'));
+ const load=()=>refundApi.listScope({scope:'pending',search:phone,page,limit:50}).then(r=>{setRows(r.rows);setMore(r.hasMore);}).catch(e=>setError(friendlyError(e,'Consulta indisponível')));
  useEffect(()=>{if(canRefund)void load();},[phone,page,canRefund]);
  if(!canRefund)return <p>Sem permissão para estornos.</p>;
  return <div className="space-y-4"><h2 className="text-lg font-bold">Solicitações de estorno</h2>{error&&<p role="alert">{error}</p>}{rows.map(r=><div key={r.id} className="space-y-3 border-b py-3"><p>{r.customer_name} · {brl(r.amount)} · {r.status}</p>{isAdmin&&<RefundDecisionButtons refundId={r.id} row={r} onDone={()=>void load()}/>}</div>)}{!rows.length&&!error&&<p>Nenhuma solicitação pendente.</p>}{more&&<Button variant="outline" className="h-12 w-full" onClick={()=>setPage(p=>p+1)}>Próxima página</Button>}</div>;

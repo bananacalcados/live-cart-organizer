@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/chat/friendlyError';
 import { useEffect,useRef,useState } from 'react';
 import { Camera,Video,Image,FileText,Mic,Send,ShoppingBag,Zap,X,Loader2,Paperclip,Smile,Trash2,Headphones,LayoutTemplate,Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -32,7 +33,7 @@ export function MobileWhatsappComposer({disabled,quoted,cancelQuote,send,openCat
      }
      setText('');setFile(null);
      await send({text:draft||(kind==='audio'?'[áudio]':`[${kind}]`),mediaUrl:url||undefined,mediaType:kind,quotedMessageId:quoted?.message_id||null});cancelQuote();
-   }catch(e){toast.error(e instanceof Error?e.message:'Não consegui preparar o envio.');}finally{lock.current=false;setBusy(false);}
+   }catch(e){toast.error(friendlyError(e,'Não consegui preparar o envio.'));}finally{lock.current=false;setBusy(false);}
  };
  const startRecording=async()=>{
    try{
@@ -46,7 +47,7 @@ export function MobileWhatsappComposer({disabled,quoted,cancelQuote,send,openCat
        const f=new File(chunks,`audio.${r.mimeType.includes('mp4')?'m4a':'webm'}`,{type:r.mimeType});
        setFile(f);};
      recorder.current=r;r.start();setRecording(true);
-   }catch(e){toast.error(e instanceof Error?e.message:'Não consegui acessar o microfone.');}
+   }catch(e){toast.error(friendlyError(e,'Não consegui acessar o microfone.'));}
  };
  const stopRecording=()=>{discard.current=false;if(recorder.current?.state==='recording')recorder.current.stop();};
  const cancelRecording=()=>{discard.current=true;recorder.current?.stop();};

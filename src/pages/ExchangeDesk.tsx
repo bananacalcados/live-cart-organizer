@@ -113,7 +113,7 @@ export default function ExchangeDesk({ storeId }: { storeId: string }) {
       <SupportGuardBanner />
       <SupportAiHealthAlert />
 
-      {isSupport && <SupportConversationsPanel refreshKey={refreshKey} onOpenChat={openChat} />}
+      {isSupport && <SupportConversationsPanel refreshKey={refreshKey} onOpenChat={openChat} onOpenRequest={setOpenId} />}
       {isTraining && isAdmin && <TrainingPanel />}
       {isOutbox && <SupportOutboxPanel />}
       {isSuggestions && <AutoSuggestionsPanel />}

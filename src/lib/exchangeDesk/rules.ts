@@ -17,11 +17,13 @@ export interface DeskReq {
   intent_confirmation_required?: boolean | null;
 }
 
-/** Troca sem produto separado não pode ser aprovada, virar registro nem gerar reversa. */
+/** Troca sem produto separado pode ser aprovada e ter reversa; só não vira registro com reposição. */
 export function needsProductChoice(r: DeskReq): boolean {
   return r.request_type === "troca" && !r.replacement_product_id;
 }
-const NEED_PRODUCT = "Escolha e separe o produto novo antes.";
+const NEED_PRODUCT = "Escolha e separe o produto novo antes de abrir o registro da troca.";
+/** Produto novo pode ser escolhido/trocado até o registro da troca ser aberto (a reposição passa a viver nele). */
+const CHOOSE_OPEN = ["escalado", "solicitado", "aprovado", "aguardando_postagem", "em_transito", "recebido"];
 export interface Actor { isHuman: boolean; isStaff: boolean }
 
 export function tabOf(r: DeskReq): DeskTab {
@@ -41,10 +43,11 @@ export function canAct(r: DeskReq, action: DeskAction, actor: Actor, reason = ""
       return actor.isHuman && r.intent_confirmation_required ? null : "Esta solicitação não está aguardando confirmação.";
     case "choose_product":
       if (r.intent_confirmation_required) return confirmFirst;
-      return r.request_type === "troca" && open ? null : "Só para troca ainda em análise.";
+      if (r.request_type !== "troca") return "Só troca tem produto novo.";
+      if (r.trocas_devolucoes_id) return "O registro da troca já foi aberto; troque o produto por lá.";
+      return CHOOSE_OPEN.includes(r.status) ? null : "Esta troca não aceita mais escolher produto.";
     case "approve":
       if (r.intent_confirmation_required) return confirmFirst;
-      if (needsProductChoice(r)) return NEED_PRODUCT;
       if (r.status !== "escalado") return "Só dá para aprovar o que está com o atendente.";
       return reason.trim().length >= 3 ? null : "Escreva o motivo da aprovação.";
     case "deny":
@@ -56,7 +59,6 @@ export function canAct(r: DeskReq, action: DeskAction, actor: Actor, reason = ""
       return r.request_type === "troca" && open ? null : "Só para troca ainda em análise.";
     case "reverse":
       if (r.intent_confirmation_required) return confirmFirst;
-      if (needsProductChoice(r)) return NEED_PRODUCT;
       if (r.status !== "aprovado") return "A reversa só aparece para solicitação aprovada.";
       return r.reverse_shipping_code ? "Esta solicitação já tem reversa." : null;
     case "create_troca":

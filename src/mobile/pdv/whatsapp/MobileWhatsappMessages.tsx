@@ -9,8 +9,11 @@ import type { MobileSendAttempt } from '@/lib/chat/mobileSendAttempt';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import type { QuotedHistory } from './quotedHistory';
+import { readReferral } from '@/lib/chat/referralCard';
+import { useStatusQuotes } from '@/hooks/chat/useStatusQuotes';
 import { MobileReplyGesture } from './MobileReplyGesture';
 export function MobileWhatsappMessages({messages:recent,attempts,older,loading,loadOlder,quote,retry,readOriginal}:{messages:MobileMessage[];attempts:MobileSendAttempt[];older:boolean;loading:boolean;loadOlder:()=>Promise<void>;quote:(m:MobileMessage)=>void;retry:(a:MobileSendAttempt)=>void;readOriginal:(providerId:string)=>Promise<QuotedHistory|null>}){
+ const statusQuotes=useStatusQuotes(recent);
  const [focused,setFocused]=useState<MobileMessage[]|null>(null),[highlight,setHighlight]=useState<string|null>(null),[locating,setLocating]=useState(false);
  const messages=focused||recent;const jumpLock=useRef(false);const highlightTimer=useRef<ReturnType<typeof setTimeout>>();
  useEffect(()=>()=>clearTimeout(highlightTimer.current),[]);
@@ -44,7 +47,8 @@ export function MobileWhatsappMessages({messages:recent,attempts,older,loading,l
  {newDay&&<p className="m-wa-day">{dayLabel(m.created_at)}</p>}
  <MobileReplyGesture canReply={!!m.message_id} text={m.message} onReply={()=>quote(m)} out={out}>
  <article data-message-id={m.id} data-highlight={m.id===highlight} className={`m-wa-bubble break-words ${out?'out':'in'} ${tail?'tail':''}`}>
- {m.quoted_message_id&&<Button variant="ghost" disabled={locating} aria-label="Ir à mensagem original" onClick={()=>void jump(m.quoted_message_id||'')} className={`m-wa-quote mb-1 h-auto min-h-11 w-full justify-start whitespace-normal rounded-md border-l-4 p-2 text-left text-[13px] ${original?.direction==='outgoing'?'border-[var(--wa-brand)]':'border-[var(--wa-violet)]'}`}><span><strong className="text-[var(--wa-brand)]">{original?(original.direction==='outgoing'?'Você':original.sender_name||'Cliente'):'Mensagem anterior'}</strong><span className="block line-clamp-2 text-[var(--wa-icon)]">{original?.message||'Toque para ver a mensagem original'}</span></span></Button>}
+ {m.quoted_message_id&&!original&&statusQuotes[m.quoted_message_id]?<StatusQuote q={statusQuotes[m.quoted_message_id]} onOpen={setLightbox}/>:m.quoted_message_id&&<Button variant="ghost" disabled={locating} aria-label="Ir à mensagem original" onClick={()=>void jump(m.quoted_message_id||'')} className={`m-wa-quote mb-1 h-auto min-h-11 w-full justify-start whitespace-normal rounded-md border-l-4 p-2 text-left text-[13px] ${original?.direction==='outgoing'?'border-[var(--wa-brand)]':'border-[var(--wa-violet)]'}`}><span><strong className="text-[var(--wa-brand)]">{original?(original.direction==='outgoing'?'Você':original.sender_name||'Cliente'):'Mensagem anterior'}</strong><span className="block line-clamp-2 text-[var(--wa-icon)]">{original?.message||'Toque para ver a mensagem original'}</span></span></Button>}
+ {!out&&<MobileReferral referral={(m as {referral?:unknown}).referral}/>}
  {m.is_group&&!out&&m.sender_name&&<p className="text-[13px] font-semibold text-[var(--wa-violet)]">{m.sender_name}</p>}
  {m.template_payload&&<CarouselMessageBubble payload={m.template_payload}/>}
  {m.media_url&&(m.media_type==='image'?<button type="button" className="block w-full" aria-label="Ampliar foto" onClick={()=>setLightbox(m.media_url||null)}><img src={m.media_url} loading="lazy" alt="Foto da conversa" className="max-h-64 w-full rounded-md object-cover"/></button>:m.media_type==='audio'?<WaAudio src={m.media_url} out={out}/>:m.media_type==='video'?<video controls preload="none" src={m.media_url} className="max-h-64 w-full rounded-md"/>:<a href={m.media_url} target="_blank" rel="noopener noreferrer" className="flex min-h-12 items-center gap-2 rounded-md m-wa-quote px-3"><FileText className="h-6 w-6 text-[var(--wa-icon)]"/>Abrir documento</a>)}
@@ -75,3 +79,14 @@ function WaAudio({src,out}:{src:string;out:boolean}){
   <audio ref={ref} src={src} preload="metadata" onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} onEnded={()=>{setPlaying(false);setTime(0);}} onTimeUpdate={e=>setTime(e.currentTarget.currentTime)} onLoadedMetadata={e=>setDuration(e.currentTarget.duration)}/>
  </div>;
 }
+
+function MobileReferral({referral}:{referral:unknown}){const v=readReferral(referral);if(!v)return null;
+ return <div className="m-wa-quote mb-1 overflow-hidden rounded-md border-l-4 border-[var(--wa-brand)]">
+  {v.mediaUrl?<img src={v.mediaUrl} alt={v.label} loading="lazy" className="max-h-40 w-full object-cover" onError={e=>{e.currentTarget.style.display='none';}}/>:v.videoUrl?<video src={v.videoUrl} muted playsInline preload="metadata" className="max-h-40 w-full object-cover"/>:null}
+  <div className="p-2 text-[13px]"><strong className="text-[var(--wa-brand)]">{v.icon} {v.label}</strong>
+  {v.headline&&<span className="block font-medium">{v.headline}</span>}{v.body&&<span className="block line-clamp-2 text-[var(--wa-icon)]">{v.body}</span>}
+  {v.link&&<a href={v.link} target="_blank" rel="noopener noreferrer" className="mt-1 flex min-h-11 items-center font-medium text-[var(--wa-brand)]">Abrir anúncio ↗</a>}</div></div>;}
+function StatusQuote({q,onOpen}:{q:{media_url:string|null;caption:string|null;text_content:string|null};onOpen:(u:string)=>void}){
+ return <div className="m-wa-quote mb-1 flex min-h-11 items-center gap-2 rounded-md border-l-4 border-[var(--wa-brand)] p-2 text-[13px]">
+  <span className="flex-1"><strong className="text-[var(--wa-brand)]">Respondeu ao seu status</strong>{(q.caption||q.text_content)&&<span className="block line-clamp-2 text-[var(--wa-icon)]">{q.caption||q.text_content}</span>}</span>
+  {q.media_url&&<button type="button" aria-label="Ver status" onClick={()=>onOpen(q.media_url!)}><img src={q.media_url} alt="Status" className="h-11 w-11 rounded object-cover"/></button>}</div>;}

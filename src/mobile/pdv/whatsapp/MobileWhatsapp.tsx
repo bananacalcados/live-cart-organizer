@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/chat/friendlyError';
 import { useEffect,useRef,useState } from 'react';
 import { Link,useLocation,useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -131,7 +132,7 @@ function MobileWhatsappScreen({storeId,sellerId,onChangeSeller}:{storeId:string;
   }return ok;
  };
  const retry=(a:MobileSendAttempt)=>{if(window.confirm('A confirmação pode ter se perdido e a mensagem já pode ter chegado. Você conferiu na conversa e quer reenviar mesmo assim?'))void send(a,a.id);};
- const perform=async(run:()=>Promise<unknown>)=>{if(extraLock.current||!online)return;extraLock.current=true;setExtraBusy(true);try{await run();void api.refresh();toast.success('Atualizado.');}catch(e){toast.error(e instanceof Error?e.message:'Não consegui atualizar.');}finally{extraLock.current=false;setExtraBusy(false);}};
+ const perform=async(run:()=>Promise<unknown>)=>{if(extraLock.current||!online)return;extraLock.current=true;setExtraBusy(true);try{await run();void api.refresh();toast.success('Atualizado.');}catch(e){toast.error(friendlyError(e,'Não consegui atualizar.'));}finally{extraLock.current=false;setExtraBusy(false);}};
  const touch=useRef<number|null>(null);const [picker,setPicker]=useState<'number'|'lane'|null>(null);
  const [selected,setSelected]=useState<BulkTarget[]>([]);const [selecting,setSelecting]=useState(false);const [finishFor,setFinishFor]=useState<BulkTarget[]|null>(null);const [bulkBusy,setBulkBusy]=useState(false);const [instanceSheet,setInstanceSheet]=useState(false);
  const longPress=useLongPress((c:MobileConversation)=>{setSelecting(true);setSelected(prev=>toggleSelection(prev,c));});
@@ -142,9 +143,9 @@ function MobileWhatsappScreen({storeId,sellerId,onChangeSeller}:{storeId:string;
    const {ok,failed}=summarize(results);
    if(failed)toast.error(`${ok} ${kind==='read'?'marcada(s) como lida(s)':'finalizada(s)'}; ${failed} falharam.`);else toast.success(`${ok} ${kind==='read'?'marcada(s) como lida(s)':'finalizada(s)'}.`);
    setSelected(prev=>prev.filter(p=>!results.some(r=>r.ok&&bulkKey(r)===bulkKey(p))));if(!failed)setSelecting(false);void api.refresh();return failed===0;
-  }catch(e){toast.error(e instanceof Error?e.message:'Não consegui concluir.');return false;}finally{setBulkBusy(false);}
+  }catch(e){toast.error(friendlyError(e,'Não consegui concluir.'));return false;}finally{setBulkBusy(false);}
  };
- const openWhatsappPhone=async(p:string)=>{try{const list=await fetchContactInstances(storeId,p);if(list.filter(i=>i.last_message_at).length>1){setWaPick(p);return;}const best=list.find(i=>i.last_message_at)||list[0];if(!best){toast.error('Nenhuma instância disponível.');return;}setChosen(null);navigate(`/m/pdv/whatsapp/${encodeURIComponent(best.phone||p)}/${best.id}`);}catch(e){toast.error(e instanceof Error?e.message:'Não consegui abrir.');}};
+ const openWhatsappPhone=async(p:string)=>{try{const list=await fetchContactInstances(storeId,p);if(list.filter(i=>i.last_message_at).length>1){setWaPick(p);return;}const best=list.find(i=>i.last_message_at)||list[0];if(!best){toast.error('Nenhuma instância disponível.');return;}setChosen(null);navigate(`/m/pdv/whatsapp/${encodeURIComponent(best.phone||p)}/${best.id}`);}catch(e){toast.error(friendlyError(e,'Não consegui abrir.'));}};
  const laneOptions:[string,string][]=LANES;
  const numberLabel=numberId?api.numbers.find(n=>n.id===numberId)?.label||'Instância':'Instância';
  const laneLabel=lane==='all'||lane==='unread'?'Linha':laneOptions.find(([k])=>k===lane)?.[1]||'Linha';

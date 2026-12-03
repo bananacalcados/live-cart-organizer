@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { readReferral } from "@/lib/chat/referralCard";
 
 interface Props {
   referral: any;
@@ -14,27 +15,25 @@ const STYLE_MAP: Record<string, { icon: string; label: string; color: string; bo
 };
 
 export function InstagramReferralCard({ referral }: Props) {
-  if (!referral || typeof referral !== 'object') return null;
-
-  const sourceType = referral.source_type || '';
-  const style = STYLE_MAP[sourceType];
-  if (!style) return null;
+  const view = readReferral(referral);
+  if (!view) return null;
+  const style = STYLE_MAP[view.kind];
 
   return (
     <div className={cn("mb-2 rounded-md border overflow-hidden", style.border, style.bg)}>
-      {referral.media_url && (
+      {view.mediaUrl && (
         <img
-          src={referral.media_url}
+          src={view.mediaUrl}
           alt={style.label}
           className="w-full max-h-[150px] object-cover"
           loading="lazy"
           onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
         />
       )}
-      {referral.video_url && !referral.media_url && (
+      {view.videoUrl && !view.mediaUrl && (
         <div className="relative">
           <video
-            src={referral.video_url}
+            src={view.videoUrl}
             className="w-full max-h-[150px] object-cover"
             muted
             playsInline
@@ -49,14 +48,14 @@ export function InstagramReferralCard({ referral }: Props) {
         <span className={cn("text-[10px] font-semibold uppercase tracking-wide", style.color)}>
           {style.icon} {style.label}
         </span>
-        {referral.headline && (
-          <p className="text-xs font-medium text-foreground leading-tight mt-0.5">{referral.headline}</p>
+        {view.headline && (
+          <p className="text-xs font-medium text-foreground leading-tight mt-0.5">{view.headline}</p>
         )}
-        {referral.body && (
-          <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">{referral.body}</p>
+        {view.body && (
+          <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">{view.body}</p>
         )}
-        {referral.source_url && (
-          <a href={referral.source_url} target="_blank" rel="noopener noreferrer" className="text-[10px] text-blue-500 hover:underline mt-1 block truncate">
+        {view.link && (
+          <a href={view.link} target="_blank" rel="noopener noreferrer" className="text-[10px] text-blue-500 hover:underline mt-1 block truncate">
             Ver original ↗
           </a>
         )}

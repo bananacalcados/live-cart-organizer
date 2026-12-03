@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/chat/friendlyError';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useQuery } from '@tanstack/react-query';
@@ -38,7 +39,7 @@ export function useMobileWhatsapp(storeId: string, sellerId: string | null, quer
       if(versionRef.current!==version)return;
       setRows(prev=>more?[...prev,...batch.filter(b=>!prev.some(p=>p.phone===b.phone&&p.whatsapp_number_id===b.whatsapp_number_id))]:JSON.stringify(prev)===JSON.stringify(batch)?prev:batch);
       setHasMore(batch.length===50);setError('');
-    }catch(e){setError((e as {message?:string})?.message||'Não consegui carregar as conversas.');}
+    }catch(e){setError(friendlyError(e,'Não consegui carregar as conversas.'));}
     finally{listBusy.current=false;setLoading(false);if(listDirty.current&&!document.hidden){listDirty.current=false;queueMicrotask(()=>void refreshRef.current());}}
   },[scope.data,storeId,sellerId,query,numberId,lane,listVersion]);
   refreshRef.current=refreshList;
@@ -57,7 +58,7 @@ export function useMobileWhatsapp(storeId: string, sellerId: string | null, quer
           const merged=mergeMobileMessages(messagesRef.current,batch);messagesRef.current=merged;setMessages(merged);cursor=batch.at(-1);
         } while(batch.length===50&&cursor&&!document.hidden);
       }
-    }catch(e){setError((e as {message?:string})?.message||'Não consegui carregar as mensagens.');}
+    }catch(e){setError(friendlyError(e,'Não consegui carregar as mensagens.'));}
     finally{messageBusy.current=false;if(messageDirty.current&&!document.hidden){messageDirty.current=false;queueMicrotask(()=>void refreshMessages());}}
   },[]);
   const targetKey=target?`${target.phone}|${target.whatsapp_number_id}`:'';
@@ -69,7 +70,7 @@ export function useMobileWhatsapp(storeId: string, sellerId: string | null, quer
       if(!sameTarget(t))return;
       if(batch.length<50&&!archive.current){archive.current=true; const older=await fetchMobileMessagePage(t,true,batch[0]||messagesRef.current[0]);batch=[...older,...batch];if(!sameTarget(t))return;setHasOlder(older.length===50);}else setHasOlder(batch.length===50);
       const merged=mergeMobileMessages(messagesRef.current,batch);messagesRef.current=merged;setMessages(merged);
-    }catch(e){setError((e as {message?:string})?.message||'Não consegui carregar o histórico antigo.');}finally{olderBusy.current=false;setOlderLoading(false);}
+    }catch(e){setError(friendlyError(e,'Não consegui carregar o histórico antigo.'));}finally{olderBusy.current=false;setOlderLoading(false);}
   },[hasOlder]);
   const pendingList=useRef(false),pendingChat=useRef(false),statusIds=useRef(new Set<string>());
   useWaMessageBroadcast(()=>{

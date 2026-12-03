@@ -177,8 +177,8 @@ export function ExchangeDeskCard({ id, staff, onClose, onChanged, onOpenChat }: 
             {can("offer_size") === null && <Button size="sm" variant="outline" onClick={openSizes}>Oferecer outra numeração</Button>}
             {can("request_info") === null && <Button size="sm" variant="outline" onClick={() => setForm({ kind: "request_info", reason: "", note: "", tpl: "pedir_foto" })}>Pedir mais informação</Button>}
             {can("choose_product") === null && <Button size="sm" variant={d.replacement ? "outline" : "default"} onClick={openChoices}>{d.replacement ? "Trocar produto separado" : "Escolher e separar produto"}</Button>}
-            {r.status === "escalado" && can("approve", "xxx") === null && <Button size="sm" onClick={() => setForm({ kind: "approve", reason: "", note: "" })}>Aprovar</Button>}
-            {r.status === "escalado" && can("approve", "xxx") !== null && <span className="text-xs text-muted-foreground self-center">{can("approve", "xxx")}</span>}
+            {(r.status === "escalado" || r.status === "solicitado") && <Button size="sm" disabled={can("approve", "xxx") !== null} onClick={() => setForm({ kind: "approve", reason: "", note: "" })}>Aprovar</Button>}
+            {(r.status === "escalado" || r.status === "solicitado") && can("approve", "xxx") !== null && <span className="text-xs text-muted-foreground self-center">{can("approve", "xxx")}</span>}
             {can("deny", "xxx") === null && <Button size="sm" variant="destructive" onClick={() => setForm({ kind: "deny", reason: "", note: "", tpl: "negada" })}>Negar</Button>}
             {!r.is_test && can("create_troca") === null && <Button size="sm" onClick={() => setForm({ kind: "create_troca", reason: "", note: "" })}>Abrir registro da {r.request_type === "troca" ? "troca" : "devolução"}</Button>}
             {!r.is_test && can("reverse") === null && <Button size="sm" onClick={() => setConfirmReverse(true)}>Gerar reversa dos Correios</Button>}

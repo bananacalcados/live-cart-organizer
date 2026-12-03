@@ -51,17 +51,20 @@ const refundStatus: Record<string, string> = {
   concluido: "Concluído", erro: "Falhou", rejeitado: "Rejeitado", cancelado: "Cancelado",
 };
 
-function RelationBadges({ row }: { row: SupportConversation }) {
-  const items: { key: string; label: string }[] = [];
-  for (const r of row.requests) items.push({ key: `req-${r.id}`, label: `${r.request_type === "troca" ? "Troca" : "Devolução"} · ${STATUS_LABEL[r.status] || text(r.status)}` });
+function RelationBadges({ row, onOpenRequest }: { row: SupportConversation; onOpenRequest?: (id: string) => void }) {
+  const items: { key: string; label: string; requestId?: string }[] = [];
+  for (const r of row.requests) items.push({ key: `req-${r.id}`, requestId: r.id, label: `${r.request_type === "troca" ? "Troca" : "Devolução"} · ${STATUS_LABEL[r.status] || text(r.status)}` });
   for (const r of row.exchanges) items.push({ key: `td-${r.id}`, label: `${r.code} · ${legacyStatus[r.status] || text(r.status)}` });
   for (const r of row.reverses) items.push({ key: `rv-${r.id}`, label: `Reversa ${r.code || "sem código"} · ${text(r.status)}` });
   for (const r of row.refunds) items.push({ key: `rf-${r.id}`, label: `Estorno · ${refundStatus[r.status] || text(r.status)}` });
   if (!items.length) return <p className="text-xs text-muted-foreground">Nenhuma troca, devolução, reversa ou estorno vinculado.</p>;
-  return <div className="flex flex-wrap gap-1.5">{items.map((item) => <Badge key={item.key} variant="outline" className="font-normal">{item.label}</Badge>)}</div>;
+  return <div className="flex flex-wrap gap-1.5">{items.map((item) => item.requestId && onOpenRequest
+    ? <button key={item.key} type="button" onClick={() => onOpenRequest(item.requestId!)} aria-label={`Abrir solicitação: ${item.label}`}><Badge variant="outline" className="font-normal cursor-pointer hover:bg-muted">{item.label}</Badge></button>
+    : <Badge key={item.key} variant="outline" className="font-normal">{item.label}</Badge>)}</div>;
 }
 
-export function SupportConversationsPanel({ refreshKey, onOpenChat }: {
+export function SupportConversationsPanel({ refreshKey, onOpenChat, onOpenRequest }: {
+  onOpenRequest?: (id: string) => void;
   refreshKey: number;
   onOpenChat: (phone: string, whatsappNumberId: string | null) => void;
 }) {
@@ -171,7 +174,7 @@ export function SupportConversationsPanel({ refreshKey, onOpenChat }: {
                   <Badge key={order.id} variant="secondary" className="font-normal">Pedido {order.order_ref} · {text(order.expedition_stage || order.status)}{order.store_name ? ` · ${order.store_name}` : ""}</Badge>
                 ))}</div> : <p className="text-xs text-muted-foreground">Nenhum pedido localizado por este telefone.</p>}
               </div>
-              <RelationBadges row={row} />
+              <RelationBadges row={row} onOpenRequest={onOpenRequest} />
             </article>
           );
         })}
