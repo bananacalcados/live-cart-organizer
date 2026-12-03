@@ -2577,6 +2577,27 @@
       "when": 1796262259260,
       "tag": "0367_meta_audience_exclude_purchase_bans",
       "breakpoints": true
+    },
+    {
+      "idx": 368,
+      "version": "7",
+      "when": 1796290996857,
+      "tag": "0368_chat_ig_whatsapp_link_and_mobile_bulk",
+      "breakpoints": true
+    },
+    {
+      "idx": 369,
+      "version": "7",
+      "when": 1796291022626,
+      "tag": "0369_fix_ig_link_set_unassigned_record",
+      "breakpoints": true
+    },
+    {
+      "idx": 370,
+      "version": "7",
+      "when": 1796291226776,
+      "tag": "0370_mobile_contact_instances_whatsapp_only",
+      "breakpoints": true
     }
   ]
 }

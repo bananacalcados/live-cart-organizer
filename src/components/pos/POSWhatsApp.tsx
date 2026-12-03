@@ -68,6 +68,7 @@ import { SellerTaskReminderPopup } from "./SellerTaskReminderPopup";
 
 
 
+import { ChannelLinkBar } from "@/components/chat/ChannelLinkBar";
 import { POSFinishConversationDialog } from "./POSFinishConversationDialog";
 import { posSendText } from "@/lib/pos/posWhatsappSend";
 import { POSWhatsAppDashboard } from "./POSWhatsAppDashboard";
@@ -1645,13 +1646,13 @@ export function POSWhatsApp({ storeId, initialFilter, initialPhone, initialWhats
 
   const normalizePhoneKey = (phone: string | null | undefined) => String(phone || '').replace(/\D/g, '').slice(-8);
 
-  const handleSelectConversationImpl = async (phone: string, whatsappNumberId?: string | null) => {
+  const handleSelectConversationImpl = async (phone: string, whatsappNumberId?: string | null, channelHint?: string | null) => {
     const conversationKey = `${phone}__${whatsappNumberId || 'none'}`;
     const selectedConversation = mergedConversations.find((conversation) => {
       const key = conversation.conversationKey || `${conversation.phone}__${conversation.whatsapp_number_id || 'none'}`;
       return key === conversationKey;
     }) || null;
-    const conversationChannel = selectedConversation?.channel || null;
+    const conversationChannel = selectedConversation?.channel || channelHint || null;
 
     // Atualiza a referência síncrona ANTES de qualquer await: um envio ainda em
     // andamento no chat anterior passa a saber, na hora, que não é mais o chat aberto.
@@ -2675,6 +2676,20 @@ export function POSWhatsApp({ storeId, initialFilter, initialPhone, initialWhats
 
               {selectedPhone && <CustomerActivePrizesBadge phone={selectedPhone} />}
 
+              {selectedPhone && !selectedConversation?.isGroup && (selectedChannel === "instagram" || !selectedChannel || selectedChannel === "whatsapp") && (
+                <ChannelLinkBar
+                  className="flex-shrink-0"
+                  channel={selectedChannel === "instagram" ? "instagram" : "whatsapp"}
+                  id={selectedPhone}
+                  handleHint={selectedChannel === "instagram" ? selectedConversation?.customerName : null}
+                  onOpenWhatsapp={(phone) => {
+                    const key = phone.replace(/\D/g, "").slice(-8);
+                    const existing = mergedConversations.find((c) => c.channel !== "instagram" && c.channel !== "messenger" && c.phone.replace(/\D/g, "").slice(-8) === key);
+                    void handleSelectConversationImpl(existing?.phone || phone, existing ? (existing.whatsapp_number_id ?? null) : (storeNumbers[0]?.id ?? null));
+                  }}
+                  onOpenDirect={(ig, numberId) => { void handleSelectConversationImpl(ig, numberId, "instagram"); }}
+                />
+              )}
               {/* Instância da conversa */}
               {selectedChannel === "instagram" ? (() => {
                 const igUser = messageBoundNumberId ? igUsernameById[messageBoundNumberId] : null;

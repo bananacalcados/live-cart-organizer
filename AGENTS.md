@@ -84,3 +84,4 @@
 - Finish with zero no-RLS tables; anon EXECUTE only for the documented public list.
 - Code search: RPC search_product_code_keys (fuzzy, cap 200).
 - Escala: see src/components/pos/escala/AGENTS.md.
+- IG↔WhatsApp link: only customers_unified.instagram_user_id via chat_ig_whatsapp_link* RPCs; another @ needs confirmation (one source, no silent overwrite).

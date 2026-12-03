@@ -33572,6 +33572,7 @@ export type Database = {
       _exp_scan_keys: { Args: { p_code: string }; Returns: string[] }
       _group_draft_owner: { Args: { p_id: string }; Returns: string }
       _group_draft_signature: { Args: { p_id: string }; Returns: string }
+      _ig_handle_clean: { Args: { p: string }; Returns: string }
       _is_group_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
       _mobile_can_create: { Args: Record<PropertyKey, never>; Returns: boolean }
       _mobile_check_created: {
@@ -34120,6 +34121,24 @@ export type Database = {
           whatsapp_number_id: string
         }[]
       }
+      chat_ig_whatsapp_link: {
+        Args: { p_handle?: string; p_ig_user_id: string }
+        Returns: Json
+      }
+      chat_ig_whatsapp_link_clear: {
+        Args: { p_ig_user_id: string }
+        Returns: number
+      }
+      chat_ig_whatsapp_link_set: {
+        Args: {
+          p_confirm?: boolean
+          p_handle?: string
+          p_ig_user_id: string
+          p_phone: string
+        }
+        Returns: Json
+      }
+      chat_whatsapp_ig_link: { Args: { p_phone: string }; Returns: Json }
       check_chargeback_risk:
         | {
             Args: {
@@ -36668,6 +36687,11 @@ export type Database = {
         }
         Returns: Json
       }
+      mobile_contact_instances: {
+        Args: { p_phone: string; p_store_id: string }
+        Returns: Json
+      }
+      mobile_conversations_mark_read: { Args: { p_items: Json }; Returns: Json }
       mobile_create_product: {
         Args: {
           p_gender?: string
