@@ -1,7 +1,7 @@
 // Fase 7 — Busca/consulta de trocas e devoluções
 // Tela de listagem/pesquisa com filtros: código de devolução, cliente,
 // nº do pedido, loja, status, motivo e código de postagem reversa.
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,6 +25,9 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { markExchangesDispatched } from "@/lib/pos/markExchangeDispatched";
+import {
+  EXCHANGE_LIST_PAGE_SIZE, FINALIZE_SEARCH_CAP, buildClientLookup, buildOrderLookup, buildDirectPattern, buildIdsOr,
+} from "@/lib/pos/finalizeExchangeSearch";
 
 type TdEvent = Database["public"]["Tables"]["trocas_devolucoes"]["Row"];
 type TdStatus = Database["public"]["Enums"]["td_status"];
@@ -89,45 +92,84 @@ export function ExchangeSearchList({ open, onClose }: Props) {
   const [bulkConfirm, setBulkConfirm] = useState(false);
   const [bulkSaving, setBulkSaving] = useState(false);
 
+  const [total, setTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // termos digitados com atraso (~300 ms) para não consultar a cada tecla
+  const [dq, setDq] = useState({ codigo: "", cliente: "", pedido: "", postagem: "" });
+  useEffect(() => {
+    const t = setTimeout(() => setDq({ codigo, cliente, pedido, postagem }), 300);
+    return () => clearTimeout(t);
+  }, [codigo, cliente, pedido, postagem]);
+
+  /** Busca no servidor entre TODAS as trocas (sem corte por "mais recentes"). */
+  const fetchPage = useCallback(async (offset: number): Promise<{ rows: EventRow[]; count: number }> => {
+    let query = supabase
+      .from("trocas_devolucoes")
+      .select("*", { count: "exact" })
+      .order("created_at", { ascending: false })
+      .range(offset, offset + EXCHANGE_LIST_PAGE_SIZE - 1);
+
+    if (loja !== "all") query = query.eq("loja_origem_id", loja);
+    if (status !== "all") query = query.eq("status", status as TdStatus);
+    if (motivo !== "all") query = query.eq("motivo", motivo as TdMotivo);
+    const codP = buildDirectPattern(dq.codigo);
+    if (codP) query = query.ilike("codigo_devolucao", codP);
+    const postP = buildDirectPattern(dq.postagem);
+    if (postP) query = query.ilike("codigo_postagem_reversa", postP);
+
+    const client = buildClientLookup(dq.cliente);
+    if (client) {
+      const [sales, custs] = await Promise.all([
+        supabase.from("pos_sales").select("id").or(client.saleOr).limit(FINALIZE_SEARCH_CAP),
+        supabase.from("pos_customers").select("id").or(client.customerOr).limit(FINALIZE_SEARCH_CAP),
+      ]);
+      if (sales.error) throw sales.error;
+      if (custs.error) throw custs.error;
+      const idsOr = buildIdsOr((sales.data || []).map((r: any) => r.id), (custs.data || []).map((r: any) => r.id));
+      if (!idsOr) return { rows: [], count: 0 };
+      query = query.or(idsOr);
+    }
+    const orderOr = buildOrderLookup(dq.pedido);
+    if (orderOr) {
+      const { data: os, error: oe } = await supabase.from("pos_sales").select("id").or(orderOr).limit(FINALIZE_SEARCH_CAP);
+      if (oe) throw oe;
+      const ids = (os || []).map((r: any) => r.id);
+      if (!ids.length) return { rows: [], count: 0 };
+      query = query.in("pedido_original_id", ids);
+    }
+
+    const { data, error, count } = await query;
+    if (error) throw error;
+    const rows = (data || []) as EventRow[];
+
+    // enriquece com nome do cliente / nº do pedido (só a página carregada)
+    const saleIds = [...new Set(rows.map((r) => r.pedido_original_id).filter(Boolean))] as string[];
+    if (saleIds.length > 0) {
+      const { data: sales } = await supabase
+        .from("pos_sales")
+        .select("id, customer_name, external_order_id, notes")
+        .in("id", saleIds);
+      const map = new Map<string, { name: string | null; label: string | null }>();
+      for (const s of sales || []) {
+        const m = ((s as any).notes || "").match(/#\s*(\d+)/);
+        const label = m ? `#${m[1]}` : (s as any).external_order_id ? `#${(s as any).external_order_id}` : null;
+        map.set((s as any).id, { name: (s as any).customer_name || null, label });
+      }
+      for (const r of rows) {
+        const info = r.pedido_original_id ? map.get(r.pedido_original_id) : undefined;
+        r.customer_name = info?.name || null;
+        r.order_label = info?.label || null;
+      }
+    }
+    return { rows, count: count ?? rows.length };
+  }, [loja, status, motivo, dq]);
+
   const loadEvents = useCallback(async () => {
     setLoading(true);
     try {
-      let query = supabase
-        .from("trocas_devolucoes")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(300);
-
-      if (loja !== "all") query = query.eq("loja_origem_id", loja);
-      if (status !== "all") query = query.eq("status", status as TdStatus);
-      if (motivo !== "all") query = query.eq("motivo", motivo as TdMotivo);
-      if (codigo.trim()) query = query.ilike("codigo_devolucao", `%${codigo.trim()}%`);
-      if (postagem.trim()) query = query.ilike("codigo_postagem_reversa", `%${postagem.trim()}%`);
-
-      const { data, error } = await query;
-      if (error) throw error;
-      const rows = (data || []) as EventRow[];
-
-      // enriquece com nome do cliente / nº do pedido
-      const saleIds = [...new Set(rows.map((r) => r.pedido_original_id).filter(Boolean))] as string[];
-      if (saleIds.length > 0) {
-        const { data: sales } = await supabase
-          .from("pos_sales")
-          .select("id, customer_name, external_order_id, notes")
-          .in("id", saleIds);
-        const map = new Map<string, { name: string | null; label: string | null }>();
-        for (const s of sales || []) {
-          const m = ((s as any).notes || "").match(/#\s*(\d+)/);
-          const label = m ? `#${m[1]}` : (s as any).external_order_id ? `#${(s as any).external_order_id}` : null;
-          map.set((s as any).id, { name: (s as any).customer_name || null, label });
-        }
-        for (const r of rows) {
-          const info = r.pedido_original_id ? map.get(r.pedido_original_id) : undefined;
-          r.customer_name = info?.name || null;
-          r.order_label = info?.label || null;
-        }
-      }
+      const { rows, count } = await fetchPage(0);
       setEvents(rows);
+      setTotal(count);
       setSelectedIds(new Set());
     } catch (e) {
       console.error("[ExchangeSearchList] loadEvents", e);
@@ -135,7 +177,21 @@ export function ExchangeSearchList({ open, onClose }: Props) {
     } finally {
       setLoading(false);
     }
-  }, [loja, status, motivo, codigo, postagem]);
+  }, [fetchPage]);
+
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const { rows, count } = await fetchPage(events.length);
+      setEvents((prev) => [...prev, ...rows.filter((r) => !prev.some((p) => p.id === r.id))]);
+      setTotal(count);
+    } catch (e) {
+      console.error("[ExchangeSearchList] loadMore", e);
+      toast.error("Erro ao carregar mais trocas/devoluções");
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     if (open) {
@@ -146,19 +202,9 @@ export function ExchangeSearchList({ open, onClose }: Props) {
 
   useEffect(() => {
     if (open) loadEvents();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, loja, status, motivo]);
+  }, [open, loadEvents]);
 
-  // filtros de texto livres aplicados no cliente (cliente / pedido)
-  const filtered = useMemo(() => {
-    const c = cliente.trim().toLowerCase();
-    const p = pedido.trim().toLowerCase();
-    return events.filter((e) => {
-      if (c && !(e.customer_name || "").toLowerCase().includes(c)) return false;
-      if (p && !(e.order_label || "").toLowerCase().includes(p)) return false;
-      return true;
-    });
-  }, [events, cliente, pedido]);
+  const filtered = events;
 
   const pendingVisible = filtered.filter((e) => e.status === "aguardando_envio");
   const toggleSel = (id: string) => setSelectedIds((prev) => {
@@ -204,7 +250,7 @@ export function ExchangeSearchList({ open, onClose }: Props) {
             className="bg-pos-black border-pos-white/20 text-pos-white text-sm"
           />
           <Input
-            placeholder="Cliente"
+            placeholder="Cliente ou telefone"
             value={cliente}
             onChange={(e) => setCliente(e.target.value)}
             className="bg-pos-black border-pos-white/20 text-pos-white text-sm"
@@ -276,7 +322,7 @@ export function ExchangeSearchList({ open, onClose }: Props) {
         </div>
 
         <div className="flex items-center justify-between gap-2 flex-wrap text-xs text-pos-white/50">
-          <span>{filtered.length} resultado(s)</span>
+          <span>Mostrando {events.length} de {total}</span>
           {pendingVisible.length > 0 && (
             <div className="flex items-center gap-2">
               <label className="flex items-center gap-1 cursor-pointer">
@@ -380,6 +426,15 @@ export function ExchangeSearchList({ open, onClose }: Props) {
                   <ExchangeNfeActions ev={e} />
                 </div>
               ))}
+            </div>
+          )}
+          {!loading && events.length < total && (
+            <div className="flex justify-center py-3">
+              <Button variant="outline" onClick={loadMore} disabled={loadingMore}
+                className="border-pos-white/20 text-pos-white">
+                {loadingMore ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
+                Carregar mais
+              </Button>
             </div>
           )}
         </ScrollArea>
