@@ -2675,6 +2675,13 @@
       "when": 1796316991924,
       "tag": "0381_live_registration_gate_override_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 382,
+      "version": "7",
+      "when": 1796318099970,
+      "tag": "0382_live_registration_gate_respects_later_registration",
+      "breakpoints": true
     }
   ]
 }

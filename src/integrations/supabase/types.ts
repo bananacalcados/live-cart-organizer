@@ -36563,6 +36563,10 @@ export type Database = {
         }
         Returns: string
       }
+      live_customer_registered_at: {
+        Args: { p_customer_id: string }
+        Returns: string
+      }
       live_event_sender: { Args: { p_event_id: string }; Returns: Json }
       live_followup_admin_summary: {
         Args: { p_event_id?: string }
