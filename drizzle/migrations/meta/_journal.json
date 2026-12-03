@@ -2661,6 +2661,20 @@
       "when": 1796312252299,
       "tag": "0379_stock_label_print_queue",
       "breakpoints": true
+    },
+    {
+      "idx": 380,
+      "version": "7",
+      "when": 1796316968870,
+      "tag": "0380_live_incomplete_registration_cart_gate",
+      "breakpoints": true
+    },
+    {
+      "idx": 381,
+      "version": "7",
+      "when": 1796316991924,
+      "tag": "0381_live_registration_gate_override_indexes",
+      "breakpoints": true
     }
   ]
 }

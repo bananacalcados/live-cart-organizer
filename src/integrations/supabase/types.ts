@@ -15153,6 +15153,75 @@ export type Database = {
         }
         Relationships: []
       }
+      live_registration_gate_overrides: {
+        Row: {
+          consumed_at: string | null
+          consumed_order_id: string | null
+          created_at: string
+          created_by: string | null
+          customer_id: string
+          event_id: string
+          expires_at: string
+          id: string
+          order_id: string | null
+          reason: string
+        }
+        ComputedFields: never
+        Insert: {
+          consumed_at?: string | null
+          consumed_order_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          customer_id: string
+          event_id: string
+          expires_at?: string
+          id?: string
+          order_id?: string | null
+          reason?: string
+        }
+        Update: {
+          consumed_at?: string | null
+          consumed_order_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          customer_id?: string
+          event_id?: string
+          expires_at?: string
+          id?: string
+          order_id?: string | null
+          reason?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "live_registration_gate_overrides_consumed_order_id_fkey"
+            columns: ["consumed_order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "live_registration_gate_overrides_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "live_registration_gate_overrides_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "live_registration_gate_overrides_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       live_selfservice_accesses: {
         Row: {
           advertising_consent_id: string | null
@@ -36731,12 +36800,29 @@ export type Database = {
         Args: { _key: string; _limit: number; _window_seconds: number }
         Returns: boolean
       }
+      live_order_product_quantity: {
+        Args: { p_products: Json }
+        Returns: number
+      }
       live_presenter_available_pairs: {
         Args: { p_event_id: string; p_limit?: number; p_offset?: number }
         Returns: {
           code: string
           sizes: Json
         }[]
+      }
+      live_registration_gate: {
+        Args: { p_customer_id: string; p_event_id: string; p_order_id?: string }
+        Returns: Json
+      }
+      live_registration_gate_override: {
+        Args: {
+          p_customer_id: string
+          p_event_id: string
+          p_order_id?: string
+          p_reason?: string
+        }
+        Returns: Json
       }
       live_repurchase_cohorts: {
         Args: { p_filter?: string }

@@ -37,6 +37,7 @@ import { useDbOrderStore } from "@/stores/dbOrderStore";
 import { DbOrder } from "@/types/database";
 import { OrderStage } from "@/types/order";
 import { isOrderMarkedPaid } from "@/lib/orderPaymentStages";
+import { fetchDbOrderById } from "@/stores/dbOrderRealtime";
 import { Calendar, Search, Trophy, MessageSquare, ShoppingCart, Zap, Settings, UserPlus, Users } from "lucide-react";
 
 
@@ -164,6 +165,29 @@ const Index = () => {
     setEditingOrder(order);
     setDialogOpen(true);
   }, [lockOrderEditing]);
+
+  useEffect(() => {
+    let active = true;
+    const openPending = async (orderId: string) => {
+      try {
+        const order = await fetchDbOrderById(orderId);
+        if (!active || !order) return;
+        sessionStorage.removeItem("live-open-order-id");
+        useEventStore.getState().setCurrentEvent(order.event_id);
+        handleEditOrder(order);
+      } catch {
+        if (active) toast.error("Não foi possível abrir o pedido pendente");
+      }
+    };
+    const listener = (event: Event) => {
+      const orderId = (event as CustomEvent<{ orderId?: string }>).detail?.orderId;
+      if (orderId) void openPending(orderId);
+    };
+    window.addEventListener("live-open-order", listener);
+    const pending = sessionStorage.getItem("live-open-order-id");
+    if (pending) void openPending(pending);
+    return () => { active = false; window.removeEventListener("live-open-order", listener); };
+  }, [handleEditOrder]);
 
   const handleOrderDialogOpenChange = (open: boolean) => {
     if (!open && editingOrder) {

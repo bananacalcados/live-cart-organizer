@@ -17,6 +17,8 @@ import { useDbOrderStore } from "@/stores/dbOrderStore";
 import { codeIntentDirectConfirmBlocked, computeLiveConditions, conditionsSummary, confirmCodeIntentOrder, mergeProducts, type LiveConditions } from "@/lib/liveCodeOrder";
 import { findDuplicateLiveOrder } from "@/lib/liveDuplicateOrder";
 import { getOrderFinalValue } from "@/lib/orderTotal";
+import { LiveRegistrationGateError, type LiveRegistrationGate } from "@/lib/liveRegistrationGate";
+import { RegistrationGateDialog } from "@/components/events/RegistrationGateDialog";
 
 const db = supabase as any;
 const brl = (v?: number | null) => (v == null ? "" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
@@ -265,9 +267,18 @@ export function LiveCodeIntentCards({ eventId }: { eventId: string }) {
 
   const [confirming, setConfirming] = useState<string | null>(null);
   const [duplicateConfirm, setDuplicateConfirm] = useState<{ intent: CodeIntent; products: DbOrderProduct[]; order: DbOrder } | null>(null);
-  const confirmDirect = async (r: CodeIntent, resolvedProducts?: DbOrderProduct[], duplicateAction: "add" | "new" | null = null, duplicateTarget: DbOrder | null = null) => {
+  const [blockedIntents, setBlockedIntents] = useState<Record<string, number>>({});
+  const [registrationGate, setRegistrationGate] = useState<{
+    gate: LiveRegistrationGate;
+    intent: CodeIntent;
+    products: DbOrderProduct[];
+    duplicateAction: "add" | "new" | null;
+    duplicateTarget: DbOrder | null;
+  } | null>(null);
+  const confirmDirect = async (r: CodeIntent, resolvedProducts?: DbOrderProduct[], duplicateAction: "add" | "new" | null = null, duplicateTarget: DbOrder | null = null, registrationOverride = false) => {
     if (confirming) return;
     setConfirming(r.id);
+    let attemptedProducts: DbOrderProduct[] = [];
     try {
       let cat = catalog;
       if (!cat) {
@@ -277,6 +288,7 @@ export function LiveCodeIntentCards({ eventId }: { eventId: string }) {
       const hits = resolvedProducts ? {} : await lookupShopifyHits(r, cat);
       const { products: foundProducts, missing } = resolveIntent(r, cat, hits);
       const products = resolvedProducts || foundProducts;
+      attemptedProducts = products;
       if (missing.length > 0 || products.length === 0) {
         toast.warning("Algum item não foi localizado — confira no carrinho.");
         setOpenId(r.id); setOrderOpen(true);
@@ -292,11 +304,18 @@ export function LiveCodeIntentCards({ eventId }: { eventId: string }) {
       const orderId = await confirmCodeIntentOrder(eventId, r, products, await currentUserName(), {
         forceNew: duplicateAction === "new",
         targetOrderId: duplicateAction === "add" ? duplicateTarget?.id : undefined,
+        registrationOverride,
       });
       toast.success(r.kind === "add" || duplicateAction === "add" ? `Itens adicionados ao carrinho #${orderId.slice(-4)}` : "Pedido criado");
+      setBlockedIntents((current) => { const next = { ...current }; delete next[r.id]; return next; });
       load();
     } catch (e: any) {
-      toast.error(`Não foi possível confirmar: ${e?.message || e}`);
+      if (e instanceof LiveRegistrationGateError) {
+        setBlockedIntents((current) => ({ ...current, [r.id]: e.gate.past_count + (e.gate.current_incomplete ? 1 : 0) }));
+        setRegistrationGate({ gate: e.gate, intent: r, products: attemptedProducts, duplicateAction, duplicateTarget });
+      } else {
+        toast.error(`Não foi possível confirmar: ${e?.message || e}`);
+      }
     } finally { setConfirming(null); }
   };
 
@@ -338,6 +357,11 @@ export function LiveCodeIntentCards({ eventId }: { eventId: string }) {
               <span className="inline-flex items-center gap-1"><Hash className="h-3 w-3" /> Por código</span>
               <span>{r.status === "ready" ? "pronto" : "incompleto"}</span>
             </div>
+            {!!blockedIntents[r.id] && (
+              <div className="-mx-3 bg-destructive px-2 py-1.5 text-center text-[11px] font-black uppercase text-destructive-foreground">
+                🚨 Bloqueado: cadastro pendente ({blockedIntents[r.id]})
+              </div>
+            )}
             <div className="flex min-w-0 items-center gap-1.5">
               <Instagram className="h-4 w-4 shrink-0 text-pink-500" />
               <span className="truncate text-xs font-semibold">@{r.username}</span>
@@ -473,6 +497,28 @@ export function LiveCodeIntentCards({ eventId }: { eventId: string }) {
           )}
         </DialogContent>
       </Dialog>
+
+      <RegistrationGateDialog
+        gate={registrationGate?.gate || null}
+        whatsapp={registrationGate?.intent.phone}
+        onOpenChange={(open) => { if (!open) setRegistrationGate(null); }}
+        onOverride={async () => {
+          const current = registrationGate;
+          if (!current) return;
+          setRegistrationGate(null);
+          await confirmDirect(current.intent, current.products, current.duplicateAction, current.duplicateTarget, true);
+        }}
+        onOpenPendingOrder={(orderId) => {
+          setRegistrationGate(null);
+          window.dispatchEvent(new CustomEvent("live-open-order", { detail: { orderId } }));
+          try {
+            sessionStorage.setItem("live-open-order-id", orderId);
+            window.setTimeout(() => {
+              if (sessionStorage.getItem("live-open-order-id") === orderId) window.location.assign("/");
+            }, 150);
+          } catch { window.location.assign("/"); }
+        }}
+      />
 
       <Dialog open={!!duplicateConfirm} onOpenChange={(open) => { if (!open) setDuplicateConfirm(null); }}>
         <DialogContent className="max-w-md">

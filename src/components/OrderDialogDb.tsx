@@ -47,11 +47,13 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { EmbeddedDialog, EmbeddedDialogContent } from "@/components/chat/EmbeddedDialog";
-import { conditionsSummary, type LiveConditions } from "@/lib/liveCodeOrder";
+import { conditionsSummary, mergeProducts, type LiveConditions } from "@/lib/liveCodeOrder";
 import { useCartBuildingTracker } from "@/hooks/events/useCartBuildingPresence";
 import { findDuplicateLiveOrder } from "@/lib/liveDuplicateOrder";
 import { getOrderFinalValue } from "@/lib/orderTotal";
 import { savedLivePhoneLast4 } from "@/lib/livePhoneLast4";
+import { assertLiveRegistrationGate, hasProductQuantityIncrease, LiveRegistrationGateError, type LiveRegistrationGate } from "@/lib/liveRegistrationGate";
+import { RegistrationGateDialog } from "@/components/events/RegistrationGateDialog";
 
 /** @ normalizado (sem arroba, minúsculo) para comparar dono do telefone. */
 const normHandle = (v?: string | null) =>
@@ -128,6 +130,14 @@ export function OrderDialogDb({ open, onOpenChange, editingOrder, eventId, prefi
   const [chargebackConfirmed, setChargebackConfirmed] = useState(false);
   const [showChargebackConfirm, setShowChargebackConfirm] = useState(false);
   const [duplicateOrder, setDuplicateOrder] = useState<DbOrder | null>(null);
+  const [registrationGate, setRegistrationGate] = useState<{
+    gate: LiveRegistrationGate;
+    customerId: string;
+    orderId: string | null;
+    forceChargeback: boolean;
+    duplicateAction: "add" | "new" | null;
+    duplicateTarget: DbOrder | null;
+  } | null>(null);
 
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookup, setLookup] = useState<any | null>(null);
@@ -660,7 +670,7 @@ export function OrderDialogDb({ open, onOpenChange, editingOrder, eventId, prefi
     return out;
   };
 
-  const handleSubmit = async (forceChargeback = false, duplicateAction: "add" | "new" | null = null, duplicateTarget: DbOrder | null = duplicateOrder) => {
+  const handleSubmit = async (forceChargeback = false, duplicateAction: "add" | "new" | null = null, duplicateTarget: DbOrder | null = duplicateOrder, registrationOverride = false) => {
     if (isSubmitting) return;
     const nameWords = fullName.trim().split(/\s+/).filter(Boolean);
     const hasValidFullName = nameWords.length >= 2;
@@ -792,7 +802,14 @@ export function OrderDialogDb({ open, onOpenChange, editingOrder, eventId, prefi
           (orderUpdates as any).payment_confirmed_source = null;
         }
 
-        
+        if (hasProductQuantityIncrease(editingOrder.products, localProducts)) {
+          await assertLiveRegistrationGate(
+            eventId,
+            editingOrder.customer_id || editingOrder.customer.id,
+            editingOrder.id,
+            registrationOverride,
+          );
+        }
         await updateOrder(editingOrder.id, orderUpdates);
 
         // Refresh orders to reflect updated joined customer data
@@ -847,12 +864,12 @@ export function OrderDialogDb({ open, onOpenChange, editingOrder, eventId, prefi
           }
         }
         if (activeOrder) {
+          await assertLiveRegistrationGate(eventId, activeOrder.customer_id || newCustomer.id, activeOrder.id, registrationOverride);
           if (phoneLast4Edited.current || prefillPhoneLast4) {
             await updateOrder(activeOrder.id, { phone_last4: phoneLast4.length === 4 ? phoneLast4 : null });
           }
-          for (const product of localProducts) {
-            await useDbOrderStore.getState().addProductToOrder(activeOrder.id, product);
-          }
+          // Uma única gravação: a exceção libera a inclusão inteira, não apenas o primeiro item.
+          await updateOrder(activeOrder.id, { products: mergeProducts(activeOrder.products, localProducts) });
           if (notes) {
             await updateOrder(activeOrder.id, { 
               notes: activeOrder.notes ? `${activeOrder.notes}\n${notes}` : notes 
@@ -870,6 +887,7 @@ export function OrderDialogDb({ open, onOpenChange, editingOrder, eventId, prefi
           toast.success("Produtos adicionados ao pedido existente!");
           onCreated?.(activeOrder.id);
         } else {
+          await assertLiveRegistrationGate(eventId, newCustomer.id, null, registrationOverride);
           const newOrder = await createOrder(eventId, newCustomer, localProducts, { forceNew: duplicateAction === "new" });
           
           // Apply discount, shipping, and extras if set during creation
@@ -939,6 +957,17 @@ export function OrderDialogDb({ open, onOpenChange, editingOrder, eventId, prefi
       onOpenChange(false);
       resetForm();
     } catch (error) {
+      if (error instanceof LiveRegistrationGateError) {
+        setRegistrationGate({
+          gate: error.gate,
+          customerId: error.customerId,
+          orderId: error.orderId,
+          forceChargeback,
+          duplicateAction,
+          duplicateTarget,
+        });
+        return;
+      }
       console.error('Error saving order:', error);
       toast.error("Erro ao salvar pedido. Tente novamente.");
       // Dialog stays open so the user can retry
@@ -1753,6 +1782,29 @@ export function OrderDialogDb({ open, onOpenChange, editingOrder, eventId, prefi
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <RegistrationGateDialog
+        gate={registrationGate?.gate || null}
+        whatsapp={whatsapp || editingOrder?.customer?.whatsapp}
+        onOpenChange={(open) => { if (!open) setRegistrationGate(null); }}
+        onOverride={async () => {
+          const current = registrationGate;
+          if (!current) return;
+          setRegistrationGate(null);
+          await handleSubmit(current.forceChargeback, current.duplicateAction, current.duplicateTarget, true);
+        }}
+        onOpenPendingOrder={(orderId) => {
+          setRegistrationGate(null);
+          onOpenChange(false);
+          window.dispatchEvent(new CustomEvent("live-open-order", { detail: { orderId } }));
+          try {
+            sessionStorage.setItem("live-open-order-id", orderId);
+            window.setTimeout(() => {
+              if (sessionStorage.getItem("live-open-order-id") === orderId) window.location.assign("/");
+            }, 150);
+          } catch { window.location.assign("/"); }
+        }}
+      />
 
       <AlertDialog open={!!duplicateOrder} onOpenChange={(open) => { if (!open) setDuplicateOrder(null); }}>
         <AlertDialogContent>

@@ -147,6 +147,8 @@ const CommentCard = memo(function CommentCard({
       className={`border transition-all ${
         isHighlighted
           ? "bg-orange-500/20 border-orange-400 shadow-lg shadow-orange-500/30 animate-pulse"
+          : data?.unconfirmedOther
+          ? "bg-destructive/10 border-2 border-destructive shadow-lg shadow-destructive/20"
           : cart
           ? "bg-orange-500/10 border-orange-500/40"
           : "bg-card border-border"
@@ -203,11 +205,7 @@ const CommentCard = memo(function CommentCard({
                   ⚠️ Cadastro não concluído · esta live{data.unconfirmedCurrent > 1 ? ` (${data.unconfirmedCurrent})` : ""}
                 </span>
               )}
-              {!!data?.unconfirmedOther && (
-                <span className="rounded-full bg-orange-800 px-2 py-0.5 text-[11px] font-bold uppercase text-white">
-                  ⚠️ Cadastro não concluído · outras lives ({data.unconfirmedOther})
-                </span>
-              )}
+
               {!!data?.openCurrent && (
                 <span className="rounded-full bg-neutral-900 px-2 py-0.5 text-[11px] font-bold uppercase text-white">
                   Pedido aberto · esta live{data.openCurrent > 1 ? ` (${data.openCurrent})` : ""}
@@ -246,6 +244,17 @@ const CommentCard = memo(function CommentCard({
                 </span>
               )}
             </div>
+
+            {!!data?.unconfirmedOther && (
+              <div className="mb-3 mt-2 w-full animate-pulse rounded-lg border-4 border-accent bg-destructive px-4 py-4 text-center text-destructive-foreground shadow-xl shadow-destructive/40">
+                <p className="text-xl font-black uppercase leading-tight tracking-wide md:text-2xl">
+                  🚨 CADASTRO PENDENTE DE OUTRA LIVE ({data.unconfirmedOther})
+                </p>
+                <p className="mt-2 text-base font-extrabold uppercase leading-snug md:text-lg">
+                  Avise no ar: carrinho e novos itens só depois do cadastro
+                </p>
+              </div>
+            )}
 
             <p className="text-lg leading-snug font-medium text-foreground mb-1 break-words">{comment.comment_text}</p>
 

@@ -5,6 +5,7 @@ import { useCustomerStore } from "@/stores/customerStore";
 import { useDbOrderStore } from "@/stores/dbOrderStore";
 import { normalizeBRPhone } from "@/lib/phoneUtils";
 import { isPresenterSizeAllowed } from "@/lib/livePresenterProducts";
+import { assertLiveRegistrationGate } from "@/lib/liveRegistrationGate";
 
 const db = supabase as any;
 const numId = (v?: string | null) => String(v || "").split("/").pop() || "";
@@ -114,7 +115,7 @@ export function codeIntentDirectConfirmBlocked(
  * (kind='add' ou carrinho aberto encontrado) ou cria um pedido novo. Recalcula
  * preço, frete e cashback pelo compute com TODOS os itens do carrinho resultante.
  */
-export async function confirmCodeIntentOrder(eventId: string, intent: CodeIntentLike, newProducts: DbOrderProduct[], by: string, options: { forceNew?: boolean; targetOrderId?: string } = {}): Promise<string> {
+export async function confirmCodeIntentOrder(eventId: string, intent: CodeIntentLike, newProducts: DbOrderProduct[], by: string, options: { forceNew?: boolean; targetOrderId?: string; registrationOverride?: boolean } = {}): Promise<string> {
   const username = intent.username.replace(/^@/, "");
   const phone = intent.phone || null;
 
@@ -148,7 +149,7 @@ export async function confirmCodeIntentOrder(eventId: string, intent: CodeIntent
   let orderId: string;
   if (targetId) {
     const { data: ord, error } = await db.from("orders")
-      .select("id,products,free_shipping,custom_shipping_cost,cashback_id,checkout_installment_config").eq("id", targetId).single();
+      .select("id,customer_id,products,free_shipping,custom_shipping_cost,cashback_id,checkout_installment_config").eq("id", targetId).single();
     if (error) throw error;
     const merged = mergeProducts((ord.products || []) as DbOrderProduct[], newProducts);
     const { cond, products } = await computeLiveConditions(eventId, username, phone, merged);
@@ -158,6 +159,7 @@ export async function confirmCodeIntentOrder(eventId: string, intent: CodeIntent
     if (cond.cashback_blocked) patch.cashback_id = null;
     else if (cond.cashback && !ord.cashback_id) patch.cashback_id = cond.cashback.id;
     if (cond.installment_config && !ord.checkout_installment_config) patch.checkout_installment_config = cond.installment_config;
+    await assertLiveRegistrationGate(eventId, ord.customer_id, targetId, options.registrationOverride);
     const { error: upErr } = await db.from("orders").update(patch).eq("id", targetId);
     if (upErr) throw upErr;
     orderId = targetId;
@@ -166,6 +168,7 @@ export async function confirmCodeIntentOrder(eventId: string, intent: CodeIntent
     const wa = phone ? normalizeBRPhone(phone) : undefined;
     const customer = await useCustomerStore.getState().createOrUpdateCustomer(username, wa);
     if (!customer) throw new Error("Não foi possível criar o cliente");
+    await assertLiveRegistrationGate(eventId, customer.id, null, options.registrationOverride);
     const created = await useDbOrderStore.getState().createOrder(eventId, customer, pre.products, { forceNew: options.forceNew });
     if (!created) throw new Error("Não foi possível criar o pedido");
     const patch: Record<string, unknown> = {

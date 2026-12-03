@@ -273,3 +273,10 @@
 - [x] Faixa/lista de pendentes com edição e cancelamento condicionados a status pending.
 - [x] 34 testes passaram; agendar/editar/cancelar conferidos em 390px com gravações interceptadas, zero erro de página; falha/duplicidade do disparador apenas relatadas.
 - [ ] Matthews publicar a tela após a entrega; não publicar automaticamente.
+
+# Cadastro incompleto trava carrinho — Eventos (03/12)
+- [x] Regra aprovada: qualquer pedido de outra live, inclusive cancelado/vencido, com cadastro ausente ou dados faltando bloqueia; exceção manual única de 15 minutos.
+- [x] Trava no servidor para criar carrinho e acrescentar itens, sem bloquear edição, cancelamento, cadastro ou pagamento.
+- [x] Aviso grande na apresentadora e bloqueio com atalhos no novo carrinho e no anotador; anotação preservada e marcada como bloqueada.
+- [x] 10 testes SQL isolados + testes de tela; aviso real conferido na live de hoje e RPC real detectou pedido cancelado antigo; sem escrita real.
+- [x] Revisão final, índices conferidos com EXPLAIN e commit; Matthews publica depois.
