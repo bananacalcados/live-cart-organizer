@@ -28,6 +28,8 @@ import { markOpenConversation } from '@/lib/push/posMobilePush';
 import { MobilePushCard } from '../MobilePushCard';
 import { usePurchaseBan, usePurchaseBanBatch } from '@/hooks/usePurchaseBan';
 import { PurchaseBanBanner, PurchaseBanBadge, PurchaseBanWatermark } from '@/components/chat/PurchaseBanControls';
+import { MobileScheduledMessagesBanner } from './MobileWhatsappSchedule';
+import { cancelPendingScheduledMessage, createScheduledMessage, listPendingScheduledMessages, updatePendingScheduledMessage } from '@/lib/chat/scheduledMessages';
 
 const LANES:[string,string][]=[['all','Todas as linhas'],...Object.entries(CHAT_LANE_META).map(([k,v])=>[k,v.title]),['awaiting_payment','Aguardando pagamento'],['archived','Arquivadas'],['dispatch','Disparos']] as [string,string][];
 const listTime=(iso:string)=>{const d=new Date(iso),now=new Date(),y=new Date();y.setDate(now.getDate()-1);if(d.toDateString()===now.toDateString())return d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});if(d.toDateString()===y.toDateString())return 'Ontem';return d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit'});};
@@ -82,6 +84,17 @@ function MobileWhatsappScreen({storeId,sellerId,onChangeSeller}:{storeId:string;
  const sendNumber=api.numbers.find(n=>n.id===(target?.whatsapp_number_id||routingNumber))||(target&&!target.whatsapp_number_id&&api.numbers.length===1?api.numbers[0]:null);
  const provider:SendProvider=sendNumber?.provider==='meta'?'meta':sendNumber?.provider==='uazapi'?'uazapi':sendNumber?.provider==='wasender'?'wasender':'zapi';
  const activeKey=target?mobileConversationKey(target.phone,sendNumber?.id||target.whatsapp_number_id):'';
+ const scheduleNumberId=sendNumber?.id||target?.whatsapp_number_id||null;
+ const canSchedule=Boolean(target&&sendNumber&&target.channel!=='instagram'&&target.channel!=='messenger');
+ const scheduled=useQuery({queryKey:['m-wa-scheduled',target?.phone,scheduleNumberId],enabled:canSchedule,staleTime:30000,queryFn:()=>listPendingScheduledMessages(target!.phone,scheduleNumberId)});
+ const refreshScheduled=()=>scheduled.refetch().catch(()=>undefined);
+ const saveScheduled=async(message:string,scheduledAt:string)=>{
+  if(!target||!canSchedule||!online)throw new Error('Sem internet ou instância disponível para agendar.');
+  await createScheduledMessage({phone:target.phone,message,scheduledAt,whatsappNumberId:scheduleNumberId,createdBy:seller.data?.linked_user_id||currentUserId});
+  await refreshScheduled();
+ };
+ const editScheduled=async(id:string,message:string,scheduledAt:string)=>{await updatePendingScheduledMessage(id,message,scheduledAt);await refreshScheduled();};
+ const cancelScheduled=async(id:string)=>{await cancelPendingScheduledMessage(id);await refreshScheduled();};
  const busy=attempts.some(a=>a.state==='sending'&&mobileConversationKey(a.phone,a.numberId)===activeKey);
  const open=(c:MobileConversation)=>{setChosen(c);navigate(`/m/pdv/whatsapp/${encodeURIComponent(c.phone)}/${c.whatsapp_number_id||'none'}`);};
  const baseUrl=target?`/m/pdv/whatsapp/${encodeURIComponent(target.phone)}/${target.whatsapp_number_id||'none'}`:'/m/pdv/whatsapp';
@@ -140,10 +153,12 @@ function MobileWhatsappScreen({storeId,sellerId,onChangeSeller}:{storeId:string;
    {attempts.some(a=>!a.superseded&&a.state==='uncertain'&&mobileConversationKey(a.phone,a.numberId)===activeKey)&&<Button variant="outline" className="mb-4 h-auto min-h-12 w-full whitespace-normal text-destructive" onClick={()=>navigate(baseUrl)}>Não confirmada — confira na conversa antes de reenviar</Button>}
    {action==='catalogo'?<MobileWhatsappCatalog provider={provider} send={p=>send(p)} onDone={()=>navigate(baseUrl)}/>:action==='respostas'||action==='modelos'?<MobileWhatsappReplies templates={action==='modelos'} numberId={sendNumber?.id||null} name={target.customer_name} send={p=>send(p)} onDone={()=>navigate(baseUrl)}/>:action==='atendente'?<div className="space-y-4"><h2 className="font-bold">Atendente e linha</h2><p>{target.assigned_name||'Sem atendente'}</p><Button variant="outline" className="h-12 w-full" disabled={extraBusy||!online} onClick={()=>void perform(()=>markMobileConversationRead(target.phone,target.whatsapp_number_id))}><CheckCheck className="mr-2 h-5 w-5"/>Marcar como lida</Button><Select disabled={extraBusy||!online} onValueChange={v=>void perform(()=>moveMobileConversationLane(target.phone,target.whatsapp_number_id,v as 'new'|'unread'|'followup'|'live'|'support'))}><SelectTrigger className="h-12" aria-label="Mover de linha"><SelectValue placeholder="Mover de linha"/></SelectTrigger><SelectContent>{(['new','unread','followup','live','support'] as ChatLane[]).map(k=><SelectItem key={k} value={k}>{CHAT_LANE_META[k].title}</SelectItem>)}</SelectContent></Select><h3 className="font-bold">Atribuir atendimento</h3>{colleagues.data?.map(s=><Button key={s.id} variant="outline" className="h-12 w-full justify-start" disabled={extraBusy||!online} onClick={()=>void perform(()=>assignMobileConversation(target.phone,target.whatsapp_number_id,s.linked_user_id||s.id,s.name))}><ArrowRightLeft className="mr-2 h-4 w-4"/>{s.name}</Button>)}</div>:<MobileWhatsappCustomer key={`${targetKey}:${action}:${parts[3]||''}`} target={target} action={action} saleId={parts[3]} sellerId={sellerId} sellerName={seller.data?.name||null} provider={provider} send={p=>send(p)}/>}
   </main>:<>
+   {canSchedule&&<MobileScheduledMessagesBanner items={scheduled.data||[]} onEdit={editScheduled} onCancel={cancelScheduled} onOpen={()=>void refreshScheduled()}/>}
+   {scheduled.isError&&<p role="alert" className="shrink-0 p-2 text-center text-sm text-destructive">Não consegui carregar os agendamentos. <button type="button" className="underline" onClick={()=>void refreshScheduled()}>Tentar de novo</button></p>}
    {api.error&&<p role="alert" className="p-2 text-sm text-destructive">{api.error}</p>}
    {!sendNumber&&<Select value={routingNumber||undefined} onValueChange={setRoutingNumber}><SelectTrigger className="h-12" aria-label="Instância de envio"><SelectValue placeholder="Escolha a instância"/></SelectTrigger><SelectContent>{api.numbers.map(n=><SelectItem key={n.id} value={n.id}>{n.label}</SelectItem>)}</SelectContent></Select>}
    <div className="relative flex min-h-0 flex-1 flex-col"><PurchaseBanWatermark active={Boolean(purchaseBan.ban)}/><MobileWhatsappMessages key={`history:${targetKey}`} messages={api.messages} attempts={attempts.filter(a=>mobileConversationKey(a.phone,a.numberId)===activeKey)} older={api.hasOlder} loading={api.olderLoading} loadOlder={api.loadOlder} quote={setQuoted} retry={retry} readOriginal={id=>readQuotedHistory(target,id)}/></div>
-   <MobileWhatsappComposer key={targetKey} disabled={!online||busy||!sendNumber} quoted={quoted} cancelQuote={()=>setQuoted(null)} send={p=>send(p)} openCatalog={()=>navigate(`${baseUrl}/catalogo`)} openReplies={()=>navigate(`${baseUrl}/respostas`)} openTemplates={provider==='meta'?()=>navigate(`${baseUrl}/modelos`):undefined}/>
+   <MobileWhatsappComposer key={targetKey} disabled={!online||busy||!sendNumber} quoted={quoted} cancelQuote={()=>setQuoted(null)} send={p=>send(p)} openCatalog={()=>navigate(`${baseUrl}/catalogo`)} openReplies={()=>navigate(`${baseUrl}/respostas`)} openTemplates={provider==='meta'?()=>navigate(`${baseUrl}/modelos`):undefined} schedule={canSchedule?saveScheduled:undefined}/>
   </>}
  </div>;
 }

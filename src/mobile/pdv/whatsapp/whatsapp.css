@@ -58,6 +58,9 @@ body[data-mobile-pdv-whatsapp] [role="dialog"] { overflow-wrap:anywhere; }
 .m-wa-draft { background:var(--wa-surface); }
 .m-wa-gesture { touch-action:pan-y; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
 .m-wa-attachment { background:var(--wa-attachment-color,var(--wa-brand)); color:var(--wa-surface); }
+.m-wa-schedule-banner { background:var(--wa-chip); color:var(--wa-chip-text); }
+.m-wa-schedule-sheet { background:var(--wa-surface); color:var(--wa-text); font-family:system-ui,Roboto,sans-serif; }
+.m-wa-schedule-save { background:var(--wa-brand); color:var(--wa-surface); }
 .m-wa-row:active { background:var(--wa-search); }
 body[data-mobile-pdv-whatsapp] [data-floating-tasks] { display:none; }
 body[data-mobile-pdv-whatsapp] .text-muted-foreground { color:var(--wa-secondary); }

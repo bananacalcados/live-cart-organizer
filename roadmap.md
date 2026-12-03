@@ -266,3 +266,10 @@
 - [x] Dois testes de prioridade e validações do pedido passaram; Franciele apareceu primeiro como SEDEX na fila autenticada, com alerta e observação; zero notas, reversas novas ou mensagens.
 - [ ] Matthews: publicar o ajuste exclusivo da Expedição para prioridade máxima e alerta visível sem abrir o pedido.
 - [ ] Equipe: conferir Bege 35 fisicamente e gerar somente o PDF da reversa existente (autorização Correios válida até 09/12; recibo de PDF falhou).
+
+# WhatsApp mobile — agendamento de texto (03/12)
+- [x] Reutilizar scheduled_messages e o disparador atual; nenhum banco, worker, cron ou polling novo; envio imediato intacto.
+- [x] Folha com texto, data/hora nativos, atalhos futuros em America/Sao_Paulo e aviso de citação não suportada.
+- [x] Faixa/lista de pendentes com edição e cancelamento condicionados a status pending.
+- [x] 34 testes passaram; agendar/editar/cancelar conferidos em 390px com gravações interceptadas, zero erro de página; falha/duplicidade do disparador apenas relatadas.
+- [ ] Matthews publicar a tela após a entrega; não publicar automaticamente.

@@ -1,5 +1,5 @@
 import { useEffect,useRef,useState } from 'react';
-import { Camera,Video,Image,FileText,Mic,Send,ShoppingBag,Zap,X,Loader2,Paperclip,Smile,Trash2,Headphones,LayoutTemplate } from 'lucide-react';
+import { Camera,Video,Image,FileText,Mic,Send,ShoppingBag,Zap,X,Loader2,Paperclip,Smile,Trash2,Headphones,LayoutTemplate,Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { uploadMediaToStorage } from '@/components/MediaAttachmentPicker';
 import { toast } from 'sonner';
@@ -7,14 +7,15 @@ import type { AttemptPayload } from '@/lib/chat/mobileSendAttempt';
 import type { MobileMessage } from '@/lib/chat/mobileWhatsappReads';
 import { getMaxSizeForType,getMaxSizeLabel } from '@/constants/mediaLimits';
 import { MobileMediaPreview } from './MobileMediaPreview';
+import { MobileScheduleMessageSheet } from './MobileWhatsappSchedule';
 import { mobileMediaKind,mediaDraftError } from './mediaDraft';
-interface Props { disabled:boolean; quoted:MobileMessage|null; cancelQuote:()=>void; send:(p:AttemptPayload)=>Promise<boolean>; openCatalog:()=>void; openReplies:()=>void; openTemplates?:()=>void }
+interface Props { disabled:boolean; quoted:MobileMessage|null; cancelQuote:()=>void; send:(p:AttemptPayload)=>Promise<boolean>; openCatalog:()=>void; openReplies:()=>void; openTemplates?:()=>void; schedule?:(message:string,scheduledAt:string)=>Promise<void> }
 const EMOJIS='😀 😂 😍 🥰 😘 😊 😉 🙏 👍 👏 🙌 💪 ❤️ 💛 💚 💜 🔥 ✨ 🎉 🎁 👠 👡 👟 🛍️ 📦 🚚 💳 💰 ✅ ❌ ⏰ 📍 📸 😢 😅 🤩 😎 🤗 👋 💬'.split(' ');
 const fmt=(s:number)=>`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
-export function MobileWhatsappComposer({disabled,quoted,cancelQuote,send,openCatalog,openReplies,openTemplates}:Props){
+export function MobileWhatsappComposer({disabled,quoted,cancelQuote,send,openCatalog,openReplies,openTemplates,schedule}:Props){
  const [text,setText]=useState('');const [file,setFile]=useState<File|null>(null);const [busy,setBusy]=useState(false);const lock=useRef(false);
  const [recording,setRecording]=useState(false);const [seconds,setSeconds]=useState(0);const recorder=useRef<MediaRecorder|null>(null);const stream=useRef<MediaStream|null>(null);const discard=useRef(false);
- const [sheet,setSheet]=useState<'attach'|'emoji'|'camera'|null>(null);
+ const [sheet,setSheet]=useState<'attach'|'emoji'|'camera'|null>(null);const [scheduleOpen,setScheduleOpen]=useState(false);
  const image=useRef<HTMLInputElement>(null),camera=useRef<HTMLInputElement>(null),videoCamera=useRef<HTMLInputElement>(null),document=useRef<HTMLInputElement>(null),audio=useRef<HTMLInputElement>(null),field=useRef<HTMLTextAreaElement>(null);
  useEffect(()=>()=>{discard.current=true;if(recorder.current?.state==='recording')recorder.current.stop();stream.current?.getTracks().forEach(t=>t.stop());},[]);
  useEffect(()=>{if(!recording)return;setSeconds(0);const t=setInterval(()=>setSeconds(s=>s+1),1000);return()=>clearInterval(t);},[recording]);
@@ -53,6 +54,7 @@ export function MobileWhatsappComposer({disabled,quoted,cancelQuote,send,openCat
  const attach:[typeof Camera,string,string,()=>void][]=[
    [FileText,'Documento','var(--wa-violet)',()=>document.current?.click()],[Camera,'Câmera','var(--wa-camera)',()=>setSheet('camera')],[Image,'Galeria','var(--wa-gallery)',()=>image.current?.click()],
    [Headphones,'Áudio','var(--wa-audio)',()=>audio.current?.click()],[ShoppingBag,'Catálogo','var(--wa-brand)',()=>{setSheet(null);openCatalog();}],[Zap,'Respostas rápidas','var(--wa-quick)',()=>{setSheet(null);openReplies();}],
+   ...(schedule?[[Clock,'Agendar','var(--wa-template)',()=>{setSheet(null);setScheduleOpen(true);}] as [typeof Camera,string,string,()=>void]]:[]),
    ...(openTemplates?[[LayoutTemplate,'Modelos API','var(--wa-template)',()=>{setSheet(null);openTemplates();}] as [typeof Camera,string,string,()=>void]]:[]),
  ];
  return <footer className="m-wa-composer shrink-0 px-2 pt-2 pb-[max(8px,env(safe-area-inset-bottom))]">
@@ -82,5 +84,6 @@ export function MobileWhatsappComposer({disabled,quoted,cancelQuote,send,openCat
   <input ref={videoCamera} aria-label="Vídeo da câmera" type="file" accept="video/*" capture="environment" hidden onChange={e=>{pick(e.target.files?.[0]);e.target.value='';}}/>
   <input ref={audio} type="file" accept="audio/*" hidden onChange={e=>{pick(e.target.files?.[0]);e.target.value='';}}/>
   <input ref={document} type="file" hidden onChange={e=>{pick(e.target.files?.[0]);e.target.value='';}}/>
+  {schedule&&<MobileScheduleMessageSheet open={scheduleOpen} onOpenChange={setScheduleOpen} initialText={text} quoted={Boolean(quoted)} hasMedia={Boolean(file)} onSave={async(message,scheduledAt)=>{await schedule(message,scheduledAt);setText('');cancelQuote();}}/>}
  </footer>;
 }
