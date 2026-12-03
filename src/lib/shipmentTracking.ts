@@ -23,7 +23,7 @@ export const publicTrackingUrl = (code: string) =>
 async function resolveShipmentRow(saleId: string): Promise<any | null> {
   const { data } = await supabase
     .from('shipment_simulations')
-    .select('id, tracking_code, real_tracking_code, incident_type, fulfillment, merged_into_id')
+    .select('id, tracking_code, real_tracking_code, incident_type, incident_at, fulfillment, merged_into_id')
     .eq('sale_id', saleId)
     .maybeSingle();
   let row = data as any;
@@ -31,7 +31,7 @@ async function resolveShipmentRow(saleId: string): Promise<any | null> {
   while (row?.merged_into_id && guard < 5) {
     const { data: parent } = await supabase
       .from('shipment_simulations')
-      .select('id, tracking_code, real_tracking_code, incident_type, fulfillment, merged_into_id')
+      .select('id, tracking_code, real_tracking_code, incident_type, incident_at, fulfillment, merged_into_id')
       .eq('id', row.merged_into_id)
       .maybeSingle();
     if (!parent) break;
@@ -67,8 +67,40 @@ export type ShipmentTrackingInfo = {
   trackingCode: string;
   realTrackingCode: string | null;
   incidentType: IncidentType | null;
+  incidentAt: string | null;
   fulfillment: string | null;
 };
+
+/** Valor aceito pelo campo de data/hora, no fuso de quem está editando. */
+export function toIncidentInputValue(value?: string | null, now = new Date()): string {
+  const date = value ? new Date(value) : now;
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** Converte a data escolhida sem permitir um aviso datado no futuro. */
+export function incidentInputToIso(value: string, now = new Date()): string {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) throw new Error("Informe uma data válida para o aviso");
+  if (date.getTime() > now.getTime()) throw new Error("A data do aviso não pode estar no futuro");
+  return date.toISOString();
+}
+
+/**
+ * O aviso manual é isolado do rastreio: esta atualização nunca pode tocar em
+ * código, serviço, eventos, etapa ou entrega da transportadora.
+ */
+export function buildShipmentIncidentPatch(
+  type: IncidentType | null,
+  incidentAt?: string,
+  now = new Date(),
+): { incident_type: IncidentType | null; incident_at: string | null } {
+  return {
+    incident_type: type,
+    incident_at: type ? incidentInputToIso(incidentAt ?? now.toISOString(), now) : null,
+  };
+}
 
 /** Dados do acompanhamento de um pedido (código público + aviso ativo). */
 export async function getShipmentTracking(saleId: string): Promise<ShipmentTrackingInfo | null> {
@@ -78,20 +110,22 @@ export async function getShipmentTracking(saleId: string): Promise<ShipmentTrack
     trackingCode: row.tracking_code,
     realTrackingCode: row.real_tracking_code ?? null,
     incidentType: (row.incident_type as IncidentType) || null,
+    incidentAt: row.incident_at ?? null,
     fulfillment: row.fulfillment ?? null,
   };
 }
 
-/** Marca (ou remove, com null) o aviso mostrado ao cliente no acompanhamento. */
-export async function setShipmentIncident(saleId: string, type: IncidentType | null): Promise<void> {
+/** Marca, remove ou muda a data do aviso sem alterar nenhum dado do rastreio. */
+export async function setShipmentIncident(
+  saleId: string,
+  type: IncidentType | null,
+  incidentAt?: string,
+): Promise<void> {
   const row = await resolveShipmentRow(saleId);
   if (!row?.id) return;
   const { error } = await supabase
     .from('shipment_simulations')
-    .update({
-      incident_type: type,
-      incident_at: type ? new Date().toISOString() : null,
-    } as any)
+    .update(buildShipmentIncidentPatch(type, incidentAt) as any)
     .eq('id', row.id);
   if (error) throw new Error(error.message);
 }

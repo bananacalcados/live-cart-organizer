@@ -280,3 +280,8 @@
 - [x] Aviso grande na apresentadora e bloqueio com atalhos no novo carrinho e no anotador; anotação preservada e marcada como bloqueada.
 - [x] 10 testes SQL isolados + testes de tela; aviso real conferido na live de hoje e RPC real detectou pedido cancelado antigo; sem escrita real.
 - [x] Revisão final, índices conferidos com EXPLAIN e commit; Matthews publica depois.
+
+# Data do problema no envio + auditoria do rastreio (03/12)
+- [x] Aviso manual ganhou edição de data passada; pedido real não foi alterado nos testes.
+- [x] Auditoria Frenet/Correios confirmou campos isolados; pedido real sincronizou 1 min após o aviso e manteve 6 eventos.
+- [x] 5 testes passaram, revisão e prévia sem erros; alterações commitadas, sem publicar.

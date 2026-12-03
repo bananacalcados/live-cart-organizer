@@ -1,6 +1,19 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, Copy, Loader2, Send, Truck } from "lucide-react";
+import { AlertTriangle, CalendarClock, Copy, Loader2, Send, Truck } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  EmbeddedDialog,
+  EmbeddedDialogContent,
+} from "@/components/chat/EmbeddedDialog";
+import {
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,8 +28,10 @@ import {
   INCIDENT_OPTIONS,
   type IncidentType,
   getShipmentTracking,
+  incidentInputToIso,
   publicTrackingUrl,
   setShipmentIncident,
+  toIncidentInputValue,
 } from "@/lib/shipmentTracking";
 
 interface Props {
@@ -33,6 +48,10 @@ export function OrderTrackingLinkActions({ saleId, customerName, customerPhone }
   const [code, setCode] = useState<string | null>(null);
   const [realCode, setRealCode] = useState<string | null>(null);
   const [incident, setIncident] = useState<IncidentType | null>(null);
+  const [incidentAt, setIncidentAt] = useState<string | null>(null);
+  const [incidentDate, setIncidentDate] = useState("");
+  const [dateDialogOpen, setDateDialogOpen] = useState(false);
+  const [savingDate, setSavingDate] = useState(false);
   const [sending, setSending] = useState(false);
   const { effectiveNumberId } = useConversationInstance(customerPhone || null);
 
@@ -44,6 +63,7 @@ export function OrderTrackingLinkActions({ saleId, customerName, customerPhone }
         setCode(info.trackingCode);
         setRealCode(info.realTrackingCode);
         setIncident(info.incidentType);
+        setIncidentAt(info.incidentAt);
       })
       .catch(() => undefined);
     return () => {
@@ -86,11 +106,34 @@ export function OrderTrackingLinkActions({ saleId, customerName, customerPhone }
 
   const mark = async (type: IncidentType | null) => {
     try {
-      await setShipmentIncident(saleId, type);
+      const at = type ? new Date().toISOString() : null;
+      await setShipmentIncident(saleId, type, at ?? undefined);
       setIncident(type);
+      setIncidentAt(at);
       toast.success(type ? "Aviso publicado no acompanhamento" : "Aviso removido");
     } catch (e: any) {
       toast.error(e?.message || "Erro ao salvar o aviso");
+    }
+  };
+
+  const openDateEditor = () => {
+    setIncidentDate(toIncidentInputValue(incidentAt));
+    setDateDialogOpen(true);
+  };
+
+  const saveIncidentDate = async () => {
+    if (!incident) return;
+    setSavingDate(true);
+    try {
+      const at = incidentInputToIso(incidentDate);
+      await setShipmentIncident(saleId, incident, at);
+      setIncidentAt(at);
+      setDateDialogOpen(false);
+      toast.success("Data do aviso atualizada; o rastreio continua ativo");
+    } catch (e: any) {
+      toast.error(e?.message || "Erro ao salvar a data do aviso");
+    } finally {
+      setSavingDate(false);
     }
   };
 
@@ -142,11 +185,49 @@ export function OrderTrackingLinkActions({ saleId, customerName, customerPhone }
           {incident ? (
             <>
               <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={openDateEditor}>
+                <CalendarClock className="mr-2 h-4 w-4" /> Alterar data do aviso
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => mark(null)}>Remover aviso</DropdownMenuItem>
             </>
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
+
+      <EmbeddedDialog open={dateDialogOpen} onOpenChange={setDateDialogOpen}>
+        <EmbeddedDialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Alterar data do aviso</DialogTitle>
+            <DialogDescription>
+              Escolha quando “{incidentLabel || "aviso de envio"}” aconteceu. O rastreio dos Correios continua sendo atualizado normalmente.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor={`incident-date-${saleId}`}>Data e hora do problema</Label>
+            <Input
+              id={`incident-date-${saleId}`}
+              type="datetime-local"
+              value={incidentDate}
+              max={toIncidentInputValue()}
+              onChange={(event) => setIncidentDate(event.target.value)}
+              disabled={savingDate}
+              autoFocus
+            />
+            <p className="text-xs text-muted-foreground">
+              Pode escolher uma data passada. Eventos mais recentes da transportadora continuam aparecendo depois do aviso.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setDateDialogOpen(false)} disabled={savingDate}>
+              Cancelar
+            </Button>
+            <Button type="button" onClick={saveIncidentDate} disabled={savingDate || !incidentDate}>
+              {savingDate ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Salvar data
+            </Button>
+          </DialogFooter>
+        </EmbeddedDialogContent>
+      </EmbeddedDialog>
     </>
   );
 }
