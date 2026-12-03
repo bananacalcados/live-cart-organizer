@@ -70,7 +70,7 @@ export function friendlyScanError(e: unknown, fallback = "Não consegui registra
 }
 
 export type BoxScanStatus = "ok" | "divergencia" | "desconhecido" | "repetido";
-export interface BoxScanResult { status: BoxScanStatus; sale_item_id?: string; product_name?: string; read_name?: string | null; expected?: string | null; valid?: number; needed?: number }
+export interface BoxScanResult { status: BoxScanStatus; sale_item_id?: string; product_name?: string; read_name?: string | null; expected?: string | null; valid?: number; needed?: number; equivalent?: boolean }
 export interface BoxScanPending { stock_missing: boolean; items: { id: string; product_name: string; valid: number; needed: number; has_real_code: boolean }[] }
 
 // bind: sem ele o supabase perde o "this" e dá "Cannot read properties of undefined (reading 'rest')".

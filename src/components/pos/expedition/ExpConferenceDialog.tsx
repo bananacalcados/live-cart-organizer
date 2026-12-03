@@ -283,7 +283,8 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
       const r = await registerBoxScan(groupIds, code, inputKind, operatorName);
       if (r.status === "ok") {
         setWrongAlert(null);
-        toast.success(`Caixa conferida: ${r.product_name} (${r.valid}/${r.needed})`);
+        if (r.equivalent) toast.warning(`Aceito: mesmo produto, cadastro duplicado (código ${code}) — ${r.product_name} (${r.valid}/${r.needed})`);
+        else toast.success(`Caixa conferida: ${r.product_name} (${r.valid}/${r.needed})`);
       } else if (r.status === "repetido") {
         toast.error("Essa caixa já foi bipada — todas as unidades desse produto já estão conferidas");
       } else {

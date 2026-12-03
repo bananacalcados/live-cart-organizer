@@ -10152,6 +10152,7 @@ export type Database = {
           flow: string
           id: string
           input_kind: string | null
+          matched_equivalent: boolean
           method: string
           operator_id: string | null
           operator_name: string | null
@@ -10181,6 +10182,7 @@ export type Database = {
           flow: string
           id?: string
           input_kind?: string | null
+          matched_equivalent?: boolean
           method: string
           operator_id?: string | null
           operator_name?: string | null
@@ -10209,6 +10211,7 @@ export type Database = {
           flow?: string
           id?: string
           input_kind?: string | null
+          matched_equivalent?: boolean
           method?: string
           operator_id?: string | null
           operator_name?: string | null
@@ -33576,8 +33579,17 @@ export type Database = {
       _dispatch_can_read: { Args: Record<PropertyKey, never>; Returns: boolean }
       _erp_fold: { Args: { p: string }; Returns: string }
       _exchange_desk_staff: { Args: { p_uid: string }; Returns: boolean }
+      _exp_attr_norm: { Args: { p: string }; Returns: string }
       _exp_code_known: { Args: { p_code: string }; Returns: boolean }
       _exp_item_codes: {
+        Args: { p_barcode: string; p_sku: string }
+        Returns: string[]
+      }
+      _exp_item_equiv_codes: {
+        Args: { p_barcode: string; p_sku: string }
+        Returns: string[]
+      }
+      _exp_item_exact_codes: {
         Args: { p_barcode: string; p_sku: string }
         Returns: string[]
       }
