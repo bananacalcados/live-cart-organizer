@@ -11,6 +11,12 @@ import { uploadMediaToStorage } from "@/components/MediaAttachmentPicker";
 import { supabase } from "@/integrations/supabase/client";
 import { useWhatsAppNumberStore, WhatsAppNumber } from "@/stores/whatsappNumberStore";
 import { toast } from "sonner";
+import {
+  selectableNewConversationInstances, firstMessageMode, isOutsideWindowError, invokeConfirmed,
+  newConversationGate, newConversationKey, recordUncertain, clearUncertain, uncertainFor,
+  fetchContactState, searchCustomers, validNewConversationPhone, CUSTOMER_PAGE,
+  type ContactState, type CustomerHit, type SendOutcome,
+} from "@/lib/chat/newConversation";
 
 interface Props {
   open: boolean;
@@ -66,6 +72,15 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
   const [templateVars, setTemplateVars] = useState<Record<string, string>>({});
   const [templateSearch, setTemplateSearch] = useState("");
 
+  // Cliente / estado da conversa
+  const [customerTerm, setCustomerTerm] = useState("");
+  const [customerHits, setCustomerHits] = useState<CustomerHit[]>([]);
+  const [customerHasMore, setCustomerHasMore] = useState(false);
+  const [searchingCustomers, setSearchingCustomers] = useState(false);
+  const [contactStates, setContactStates] = useState<ContactState[] | null>([]);
+  const sendLock = useRef(false);
+  const [uncertainTick, setUncertainTick] = useState(0);
+
   // Lead data auto-fill
   const [leadData, setLeadData] = useState<LeadData | null>(null);
   const [lookingUpLead, setLookingUpLead] = useState(false);
@@ -102,7 +117,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
   // connection flag (always reachable via API), so they're always considered online.
   const onlineInstances = useMemo(() => {
     const pool = (instances && instances.length > 0) ? instances : storeNumbers;
-    return pool.filter(n => n.provider === "meta" || n.is_online === true);
+    return selectableNewConversationInstances(pool);
   }, [instances, storeNumbers]);
 
   const selectedInstance = useMemo(
@@ -126,6 +141,16 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
     setSelectedInstanceId(onlineInstances[0]?.id || null);
   }, [open, onlineInstances, selectedInstanceId]);
 
+  const normalizedPhone = validNewConversationPhone(contactPhone);
+  const stateHere = contactStates?.find(s => s.whatsapp_number_id === selectedInstanceId) || null;
+  // Número oficial fora da janela (ou estado desconhecido): só template aprovado.
+  const mustUseTemplate = provider === "meta" && (contactStates === null || firstMessageMode("meta", stateHere?.last_incoming_at) === "template");
+  const sendKey = normalizedPhone ? newConversationKey(normalizedPhone, selectedInstanceId) : "";
+  const pendingUncertain = useMemo(() => (sendKey ? uncertainFor(sendKey) : null), [sendKey, uncertainTick]);
+  useEffect(() => {
+    if (mustUseTemplate && messageType !== "template") setMessageType("template");
+  }, [mustUseTemplate, messageType]);
+
   // Reset template flow if we leave a meta instance.
   useEffect(() => {
     if (provider !== "meta" && messageType === "template") {
@@ -144,11 +169,10 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
 
   // Lookup lead data when phone changes
   useEffect(() => {
-    if (contactPhone.replace(/\D/g, "").length >= 8) {
-      lookupLead(contactPhone);
-    } else {
-      setLeadData(null);
-    }
+    setContactStates([]);
+    if (contactPhone.replace(/\D/g, "").length < 8) { setLeadData(null); return; }
+    const t = setTimeout(() => lookupLead(contactPhone), 400);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contactPhone]);
 
@@ -169,35 +193,40 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
     }
   };
 
+  const applyHit = (h: CustomerHit | undefined) => {
+    if (!h) { setLeadData(null); return; }
+    setLeadData({ name: h.name || undefined, email: h.email || undefined, phone: h.phone || undefined, city: h.city || undefined, state: h.state || undefined, cpf: h.cpf || undefined });
+    setContactName(prev => prev || h.name || "");
+  };
+  // Uma leitura indexada por telefone (final de 8 dígitos) + estado da conversa (janela 24h).
   const lookupLead = async (phone: string) => {
     const clean = phone.replace(/\D/g, "");
     if (clean.length < 8) return;
     setLookingUpLead(true);
     try {
-      const [posRes] = await Promise.all([
-        supabase.from("pos_customers" as any).select("name, email, whatsapp, cpf, city, state, address").ilike("whatsapp", `%${clean.slice(-8)}%`).limit(1).maybeSingle(),
-        supabase.from("customers").select("instagram_handle, whatsapp").ilike("whatsapp", `%${clean.slice(-8)}%`).limit(1).maybeSingle(),
+      const [hits, states] = await Promise.all([
+        searchCustomers(clean).catch(() => [] as CustomerHit[]),
+        clean.length >= 10 ? fetchContactState(clean).catch(() => null) : Promise.resolve([] as ContactState[]),
       ]);
-
-      const posData = posRes.data as any;
-      if (posData) {
-        setLeadData({
-          name: posData.name || undefined,
-          email: posData.email || undefined,
-          phone: posData.whatsapp || undefined,
-          city: posData.city || undefined,
-          state: posData.state || undefined,
-          address: posData.address || undefined,
-          cpf: posData.cpf || undefined,
-        });
-        if (!contactName && posData.name) setContactName(posData.name);
-      } else {
-        setLeadData(null);
-      }
-    } catch (e) {
-      console.error("Lead lookup error:", e);
+      applyHit(hits[0]);
+      setContactStates(states);
     } finally {
       setLookingUpLead(false);
+    }
+  };
+
+  // Busca de cliente por nome/telefone, paginada no servidor.
+  const runCustomerSearch = async (more = false) => {
+    const term = customerTerm.trim();
+    setSearchingCustomers(true);
+    try {
+      const page = await searchCustomers(term, more ? customerHits.length : 0);
+      setCustomerHits(prev => more ? [...prev, ...page] : page);
+      setCustomerHasMore(page.length === CUSTOMER_PAGE);
+    } catch {
+      toast.error("Não consegui buscar clientes.");
+    } finally {
+      setSearchingCustomers(false);
     }
   };
 
@@ -327,26 +356,35 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
 
   const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
-  const sendMediaUrl = async (numberId: string, phone: string, mediaUrl: string, mediaType: string, caption?: string) => {
-    const body: Record<string, any> = { phone, mediaUrl, mediaType, caption: caption || "", whatsapp_number_id: numberId };
-    if (provider === "meta") {
-      await supabase.functions.invoke("meta-whatsapp-send", { body: { ...body, type: mediaType } });
-    } else if (provider === "wasender") {
-      await supabase.functions.invoke("wasender-send-media", { body });
-    } else if (provider === "uazapi") {
-      await supabase.functions.invoke("uazapi-send-media", { body });
-    } else {
-      await supabase.functions.invoke("zapi-send-media", { body });
+  const failStep = (o: SendOutcome, summary: string, key: string): never => {
+    if (o.state === "uncertain") {
+      recordUncertain(key, summary);
+      setUncertainTick(t => t + 1);
+      throw new Error("__uncertain__");
     }
+    const msg = o.state === "rejected" ? o.message : "";
+    if (provider === "meta" && isOutsideWindowError(msg)) {
+      setMessageType("template");
+      throw new Error("Fora da janela de 24h do número oficial: envie um template aprovado.");
+    }
+    throw new Error(msg ? `Não enviada: ${msg}` : "Não enviada.");
+  };
+
+  const sendMediaUrl = async (numberId: string, phone: string, mediaUrl: string, mediaType: string, key: string, caption?: string) => {
+    const body: Record<string, any> = { phone, mediaUrl, mediaType, caption: caption || "", whatsapp_number_id: numberId };
+    const fn = provider === "meta" ? "meta-whatsapp-send" : provider === "wasender" ? "wasender-send-media" : provider === "uazapi" ? "uazapi-send-media" : "zapi-send-media";
+    const o = await invokeConfirmed(fn, provider === "meta" ? { ...body, type: mediaType } : body);
+    if (o.state !== "confirmed") failStep(o, caption || `[${mediaType}]`, key);
     await supabase.from("whatsapp_messages").insert({
       phone, message: caption || "", direction: "outgoing", status: "sent",
       whatsapp_number_id: numberId, media_url: mediaUrl, media_type: mediaType,
+      message_id: o.state === "confirmed" ? o.messageId : null,
     });
   };
 
-  const handleSend = async () => {
-    const cleanPhone = contactPhone.replace(/\D/g, "");
-    if (!cleanPhone || cleanPhone.length < 10) {
+  const handleSend = async (explicitRetry = false) => {
+    const cleanPhone = validNewConversationPhone(contactPhone);
+    if (!cleanPhone) {
       toast.error("Telefone inválido");
       return;
     }
@@ -354,8 +392,21 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
       toast.error("Selecione uma instância online");
       return;
     }
+    if (mustUseTemplate && !(messageType === "template" && selectedTemplate)) {
+      toast.error("Número oficial: fora da janela de 24h só dá para enviar um template aprovado.");
+      return;
+    }
 
     const numberId = selectedInstance.id;
+    const key = newConversationKey(cleanPhone, numberId);
+    if (uncertainFor(key) && !explicitRetry) {
+      toast.error("Há um envio não confirmado para este contato. Confira a conversa antes de reenviar.");
+      return;
+    }
+    // Trava síncrona: segundo clique não passa nem antes do React redesenhar.
+    if (sendLock.current || !newConversationGate.enter(key)) return;
+    sendLock.current = true;
+    if (explicitRetry) { clearUncertain(key); setUncertainTick(t => t + 1); }
     setSending(true);
     try {
       if (provider === "meta" && messageType === "template" && selectedTemplate) {
@@ -363,24 +414,22 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
           type: "text",
           text: templateVars[v] || "",
         }));
-
-        await supabase.functions.invoke("meta-whatsapp-send-template", {
-          body: {
-            phone: cleanPhone,
-            templateName: selectedTemplate.name,
-            language: selectedTemplate.language,
-            components: parameters.length > 0 ? [{ type: "body", parameters }] : [],
-            whatsappNumberId: numberId,
-          },
-        });
-
         const previewText = `[Template: ${selectedTemplate.name}] ${getTemplatePreview(selectedTemplate)}`;
+        const o = await invokeConfirmed("meta-whatsapp-send-template", {
+          phone: cleanPhone,
+          templateName: selectedTemplate.name,
+          language: selectedTemplate.language,
+          components: parameters.length > 0 ? [{ type: "body", parameters }] : [],
+          whatsappNumberId: numberId,
+        });
+        if (o.state !== "confirmed") failStep(o, previewText, key);
         await supabase.from("whatsapp_messages").insert({
           phone: cleanPhone,
           message: previewText,
           direction: "outgoing",
           status: "sent",
           whatsapp_number_id: numberId,
+          message_id: o.state === "confirmed" ? o.messageId : null,
         });
       } else {
         const text = messageText.trim();
@@ -389,7 +438,6 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
 
         if (!text && !hasMedia && !hasAudio) {
           toast.error("Digite uma mensagem ou anexe um arquivo");
-          setSending(false);
           return;
         }
 
@@ -400,8 +448,9 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
           const ct = getAudioContentType(recordingMimeRef.current);
           const audioFile = new File([audioBlob!], `audio-${Date.now()}.${ext}`, { type: ct });
           const url = await uploadMediaToStorage(audioFile);
-          if (!url) throw new Error("upload audio failed");
-          await sendMediaUrl(numberId, cleanPhone, url, "audio");
+          if (!url) throw new Error("Falha ao subir o áudio.");
+          await sendMediaUrl(numberId, cleanPhone, url, "audio", key);
+          clearAudio();
         }
 
         // Media (image/video/document)
@@ -410,33 +459,19 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
             : pendingFile!.type.startsWith("video/") ? "video"
             : pendingFile!.type.startsWith("audio/") ? "audio" : "document";
           const url = await uploadMediaToStorage(pendingFile!);
-          if (!url) throw new Error("upload media failed");
-          await sendMediaUrl(numberId, cleanPhone, url, mediaType, text || undefined);
+          if (!url) throw new Error("Falha ao subir o arquivo.");
+          await sendMediaUrl(numberId, cleanPhone, url, mediaType, key, text || undefined);
+          clearPendingFile();
         }
 
         // Plain text (only if no media carried the caption)
         if (text && !hasMedia) {
-          if (provider === "meta") {
-            await supabase.functions.invoke("meta-whatsapp-send", {
-              body: { phone: cleanPhone, message: text, whatsapp_number_id: numberId },
-            });
-          } else if (provider === "wasender") {
-            await supabase.functions.invoke("wasender-send-message", {
-              body: { phone: cleanPhone, message: text, whatsapp_number_id: numberId },
-            });
-          } else if (provider === "uazapi") {
-            await supabase.functions.invoke("uazapi-send-message", {
-              body: { phone: cleanPhone, message: text, whatsapp_number_id: numberId },
-            });
-          } else {
-            await supabase.functions.invoke("zapi-send-message", {
-              body: { phone: cleanPhone, message: text, whatsapp_number_id: numberId },
-            });
-          }
-
+          const fn = provider === "meta" ? "meta-whatsapp-send" : provider === "wasender" ? "wasender-send-message" : provider === "uazapi" ? "uazapi-send-message" : "zapi-send-message";
+          const o = await invokeConfirmed(fn, { phone: cleanPhone, message: text, whatsapp_number_id: numberId });
+          if (o.state !== "confirmed") failStep(o, text, key);
           await supabase.from("whatsapp_messages").insert({
             phone: cleanPhone, message: text, direction: "outgoing", status: "sent",
-            whatsapp_number_id: numberId,
+            whatsapp_number_id: numberId, message_id: o.state === "confirmed" ? o.messageId : null,
           });
         }
       }
@@ -452,9 +487,16 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
       onOpenChange(false);
       resetForm();
     } catch (error) {
-      console.error("Error sending:", error);
-      toast.error("Erro ao enviar mensagem");
+      const msg = error instanceof Error ? error.message : "";
+      if (msg === "__uncertain__") {
+        toast.error("Sem confirmação do envio. A mensagem pode ter chegado: confira a conversa antes de reenviar.");
+      } else {
+        console.error("Error sending:", error);
+        toast.error(msg || "Erro ao enviar mensagem");
+      }
     } finally {
+      newConversationGate.leave(key);
+      sendLock.current = false;
       setSending(false);
     }
   };
@@ -467,6 +509,10 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
     setTemplateVars({});
     setMessageType("normal");
     setLeadData(null);
+    setCustomerTerm("");
+    setCustomerHits([]);
+    setCustomerHasMore(false);
+    setContactStates([]);
     clearPendingFile();
     clearAudio();
   };
@@ -489,6 +535,37 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
           <div className="px-4 pb-4 space-y-4">
             {/* Contact Info */}
             <div className="space-y-3">
+              <div>
+                <Label className="text-xs">Buscar cliente (nome ou telefone)</Label>
+                <div className="mt-1 flex gap-1.5">
+                  <Input
+                    value={customerTerm}
+                    onChange={e => setCustomerTerm(e.target.value)}
+                    onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void runCustomerSearch(); } }}
+                    placeholder="Ex: Maria Sil… ou 33999…"
+                    className="h-9 text-sm"
+                  />
+                  <Button type="button" variant="outline" size="sm" className="h-9" disabled={searchingCustomers} onClick={() => void runCustomerSearch()}>
+                    {searchingCustomers ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+                  </Button>
+                </div>
+                {customerHits.length > 0 && (
+                  <div className="mt-1 max-h-40 overflow-y-auto rounded-lg border">
+                    {customerHits.map(h => (
+                      <button key={h.id} type="button" className="block w-full px-3 py-1.5 text-left text-xs hover:bg-muted"
+                        onClick={() => { if (h.phone) setContactPhone(h.phone.replace(/\D/g, "")); setContactName(h.name || ""); applyHit(h); setCustomerHits([]); }}>
+                        <span className="font-medium">{h.name || "Sem nome"}</span> · {h.phone || "sem telefone"}{h.city ? ` · ${h.city}` : ""}
+                      </button>
+                    ))}
+                    {customerHasMore && (
+                      <button type="button" className="block w-full px-3 py-1.5 text-center text-xs text-[#00a884]" disabled={searchingCustomers} onClick={() => void runCustomerSearch(true)}>Carregar mais</button>
+                    )}
+                  </div>
+                )}
+                {!searchingCustomers && customerTerm.trim().length >= 3 && customerHits.length === 0 && (
+                  <p className="text-[10px] text-muted-foreground mt-1">Digite o começo do nome (3+ letras) ou o telefone e toque na lupa.</p>
+                )}
+              </div>
               <div>
                 <Label className="text-xs">Nome do contato (opcional)</Label>
                 <Input
@@ -567,6 +644,8 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                 <Label className="text-xs">Tipo de mensagem</Label>
                 <div className="flex gap-2 mt-1">
                   <button
+                    disabled={mustUseTemplate}
+                    title={mustUseTemplate ? "Fora da janela de 24h: só template" : undefined}
                     onClick={() => setMessageType("normal")}
                     className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border transition-all ${
                       messageType === "normal" ? "bg-[#00a884] text-white border-[#00a884]" : "bg-background border-border text-muted-foreground"
@@ -585,6 +664,15 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                     Template
                   </button>
                 </div>
+                {mustUseTemplate && normalizedPhone && (
+                  <p className="mt-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">
+                    {contactStates === null
+                      ? "Não consegui conferir a janela de 24h. Por segurança, use um template aprovado."
+                      : stateHere?.last_incoming_at
+                        ? "A cliente não escreve há mais de 24h neste número oficial: só dá para enviar um template aprovado."
+                        : "Esta pessoa nunca falou com este número oficial: a primeira mensagem precisa ser um template aprovado."}
+                  </p>
+                )}
               </div>
             )}
 
@@ -758,6 +846,15 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
         </div>
 
         {/* Footer */}
+        {pendingUncertain && (
+          <div className="border-t px-4 py-2 text-xs text-destructive flex items-center gap-2">
+            <span className="flex-1">Envio anterior não confirmado ({pendingUncertain.summary.slice(0, 40)}). Pode ter chegado: confira a conversa.</span>
+            <Button size="sm" variant="outline" className="h-7 text-xs" disabled={sending}
+              onClick={() => { if (window.confirm("A mensagem anterior pode já ter chegado. Você conferiu a conversa e quer reenviar mesmo assim?")) void handleSend(true); }}>
+              Reenviar mesmo assim
+            </Button>
+          </div>
+        )}
         <div className="border-t px-4 py-3 flex justify-end gap-2">
           <Button variant="outline" size="sm" onClick={() => { onOpenChange(false); resetForm(); }}>
             Cancelar
@@ -765,8 +862,8 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
           <Button
             size="sm"
             className="bg-[#00a884] hover:bg-[#00a884]/90 text-white gap-1"
-            disabled={sending || !contactPhone.replace(/\D/g, "") || !selectedInstance}
-            onClick={handleSend}
+            disabled={sending || !contactPhone.replace(/\D/g, "") || !selectedInstance || !!pendingUncertain}
+            onClick={() => void handleSend()}
           >
             {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             Enviar

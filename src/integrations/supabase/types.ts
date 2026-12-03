@@ -36882,6 +36882,27 @@ export type Database = {
         }
         Returns: Json
       }
+      new_conversation_contact_state: {
+        Args: { p_phone: string }
+        Returns: {
+          last_incoming_at: string
+          last_message_at: string
+          phone: string
+          whatsapp_number_id: string
+        }[]
+      }
+      new_conversation_search_customers: {
+        Args: { p_limit?: number; p_offset?: number; p_term: string }
+        Returns: {
+          city: string
+          cpf: string
+          email: string
+          id: string
+          name: string
+          phone: string
+          state: string
+        }[]
+      }
       next_event_wa_initial_variant: {
         Args: { p_event_id: string }
         Returns: number

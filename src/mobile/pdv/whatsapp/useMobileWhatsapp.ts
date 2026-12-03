@@ -9,7 +9,7 @@ export function useMobileWhatsapp(storeId: string, sellerId: string | null, quer
   const scope = useQuery({ queryKey: ['m-wa-scope', storeId], staleTime: 300000, queryFn: async () => {
     const [{data: links,error: linkError},{data:numbers,error: numberError}] = await Promise.all([
       supabase.from('pos_store_whatsapp_numbers').select('whatsapp_number_id').eq('store_id',storeId),
-      supabase.from('whatsapp_numbers_safe').select('id,label,provider,is_active').eq('is_active',true).order('label'),
+      supabase.from('whatsapp_numbers_safe').select('id,label,provider,is_active,is_online').eq('is_active',true).order('label'),
     ]);
     if (linkError || numberError) throw linkError || numberError;
     const ids = links?.map(n=>n.whatsapp_number_id) || [];

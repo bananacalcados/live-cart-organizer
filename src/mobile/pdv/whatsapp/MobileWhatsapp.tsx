@@ -1,7 +1,7 @@
 import { useEffect,useRef,useState } from 'react';
 import { Link,useLocation,useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft,Search,RefreshCw,User,CheckCheck,Loader2,MoreVertical,ArrowRightLeft,ChevronDown } from 'lucide-react';
+import { ArrowLeft,Search,RefreshCw,User,CheckCheck,Loader2,MoreVertical,ArrowRightLeft,ChevronDown,MessageSquarePlus } from 'lucide-react';
 import { Sheet,SheetContent,SheetHeader,SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Select,SelectContent,SelectItem,SelectTrigger,SelectValue } from '@/components/ui/select';
@@ -33,6 +33,8 @@ import { ChannelLinkBar } from '@/components/chat/ChannelLinkBar';
 import { getIgLink, igLinkQueryKey } from '@/lib/chat/igWhatsappLink';
 import { MobileFinishSheet, MobileInstanceSheet, useLongPress } from './MobileWhatsappBulk';
 import { finishConversations, markConversationsRead, summarize, toggleSelection, bulkKey, fetchContactInstances, type BulkTarget } from '@/lib/chat/mobileBulkActions';
+import { MobileNewConversationSheet,type NewConversationPick } from './MobileNewConversation';
+import { firstMessageMode } from '@/lib/chat/newConversation';
 import { cancelPendingScheduledMessage, createScheduledMessage, listPendingScheduledMessages, updatePendingScheduledMessage } from '@/lib/chat/scheduledMessages';
 
 const LANES:[string,string][]=[['all','Todas as linhas'],...Object.entries(CHAT_LANE_META).map(([k,v])=>[k,v.title]),['awaiting_payment','Aguardando pagamento'],['archived','Arquivadas'],['dispatch','Disparos']] as [string,string][];
@@ -60,6 +62,9 @@ function MobileWhatsappScreen({storeId,sellerId,onChangeSeller}:{storeId:string;
  const phone=parts[0]?decodeURIComponent(parts[0]):null,routeNumber=parts[1]==='none'?null:parts[1]||null,action=parts[2]||null;
  const [chosen,setChosen]=useState<MobileConversation|null>(null);
  const [waPick,setWaPick]=useState<string|null>(null);
+ const [newOpen,setNewOpen]=useState(false);
+ // Conversa nova sem histórico: alvo provisório até a primeira mensagem aparecer na lista.
+ const draft=useRef<MobileConversation|null>(null);
  const target=phone&&chosen?.phone===phone&&chosen.whatsapp_number_id===routeNumber?chosen:null;
  const api=useMobileWhatsapp(storeId,sellerId,query,numberId,lane,target);
  const banIdentity=target?.channel==='instagram'?{instagram_user_id:target.phone}:{phone:target?.phone};
@@ -77,7 +82,7 @@ function MobileWhatsappScreen({storeId,sellerId,onChangeSeller}:{storeId:string;
  const igPhone=target?.channel==='instagram'?igLink.data?.linked?.phone||null:null;
  useEffect(()=>{setQuoted(null);setRoutingNumber(null);if(!phone){setChosen(null);return;}let alive=true;
   const known=api.rows.find(c=>c.phone===phone&&c.whatsapp_number_id===routeNumber);if(known){setChosen(known);return;}
-  void fetchMobileConversationPage(storeId,sellerId,phone,routeNumber,'all',0).then(rows=>{if(alive)setChosen(rows.find(c=>c.phone===phone&&c.whatsapp_number_id===routeNumber)||null);}).catch(()=>{if(alive)setChosen(null);});
+  void fetchMobileConversationPage(storeId,sellerId,phone,routeNumber,'all',0).then(rows=>{if(alive)setChosen(rows.find(c=>c.phone===phone&&c.whatsapp_number_id===routeNumber)||(draft.current?.phone===phone&&draft.current.whatsapp_number_id===routeNumber?draft.current:null));}).catch(()=>{if(alive)setChosen(null);});
   return()=>{alive=false;};
  },[targetKey,storeId,sellerId]);
  // Tell the server which chat is on screen so this device gets no push for it (only when this device has push active).
@@ -103,6 +108,13 @@ function MobileWhatsappScreen({storeId,sellerId,onChangeSeller}:{storeId:string;
  };
  const editScheduled=async(id:string,message:string,scheduledAt:string)=>{await updatePendingScheduledMessage(id,message,scheduledAt);await refreshScheduled();};
  const cancelScheduled=async(id:string)=>{await cancelPendingScheduledMessage(id);await refreshScheduled();};
+ const isDraft=!!target&&draft.current===target&&api.messages.length===0;
+ // Número oficial sem conversa: a primeira mensagem só por template aprovado (regra da Nova conversa).
+ const needsTemplate=isDraft&&firstMessageMode(sendNumber?.provider,null)==='template';
+ const startNew=(p:NewConversationPick)=>{setNewOpen(false);const ph=p.existingPhone||p.phone;
+  if(!p.existingPhone)draft.current={phone:p.phone,whatsapp_number_id:p.numberId,last_message:'',last_message_at:new Date().toISOString(),unread_count:0,direction:'outgoing',customer_name:p.name||p.phone,is_group:false,channel:'whatsapp',lane:'new' as ChatLane,conversation_status:'open',assigned_to:null,assigned_name:null,archived:false,awaiting_payment:false};
+  else draft.current=null;
+  setChosen(draft.current);navigate(`/m/pdv/whatsapp/${encodeURIComponent(ph)}/${p.numberId}`);};
  const busy=attempts.some(a=>a.state==='sending'&&mobileConversationKey(a.phone,a.numberId)===activeKey);
  const open=(c:MobileConversation)=>{setChosen(c);navigate(`/m/pdv/whatsapp/${encodeURIComponent(c.phone)}/${c.whatsapp_number_id||'none'}`);};
  const baseUrl=target?`/m/pdv/whatsapp/${encodeURIComponent(target.phone)}/${target.whatsapp_number_id||'none'}`:'/m/pdv/whatsapp';
@@ -169,6 +181,8 @@ function MobileWhatsappScreen({storeId,sellerId,onChangeSeller}:{storeId:string;
   <Sheet open={!!picker} onOpenChange={o=>{if(!o)setPicker(null);}}><SheetContent side="bottom" className="max-h-[80dvh] overflow-y-auto rounded-t-2xl"><SheetHeader><SheetTitle>{picker==='number'?'Instância':'Linha de atendimento'}</SheetTitle></SheetHeader><div className="mt-2">
    {(picker==='number'?[['all','Todas as instâncias'] as [string,string],...api.numbers.map(n=>[n.id,n.label] as [string,string])]:laneOptions).map(([k,label])=>{const active=picker==='number'?(numberId||'all')===k:lane===k;return <button key={k} type="button" className={`flex min-h-12 w-full items-center justify-between px-2 text-left text-base ${active?'font-semibold text-[var(--wa-brand)]':''}`} onClick={()=>{if(picker==='number')setNumberId(k==='all'?null:k);else setLane(k);setPicker(null);}}>{label}{active&&<CheckCheck className="h-5 w-5"/>}</button>;})}
   </div></SheetContent></Sheet>
+  {!selecting&&<button type="button" aria-label="Nova conversa" className="fixed bottom-24 right-4 z-20 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--wa-brand)] text-white shadow-lg" onClick={()=>setNewOpen(true)}><MessageSquarePlus className="h-6 w-6"/></button>}
+  <MobileNewConversationSheet open={newOpen} numbers={api.numbers} defaultNumberId={numberId} onClose={()=>setNewOpen(false)} onPick={startNew}/>
   <MobileFinishSheet open={!!finishFor} count={finishFor?.length||0} busy={bulkBusy} onClose={()=>setFinishFor(null)} onPick={async r=>{if(finishFor&&await runBulk('finish',finishFor,r))setFinishFor(null);}}/>
  </div>;
  return <div ref={frame} className="m-wa-frame fixed inset-x-0 z-50 mx-auto flex w-full max-w-md flex-col bg-background">
@@ -191,7 +205,8 @@ function MobileWhatsappScreen({storeId,sellerId,onChangeSeller}:{storeId:string;
    {api.error&&<p role="alert" className="p-2 text-sm text-destructive">{api.error}</p>}
    {!sendNumber&&<Select value={routingNumber||undefined} onValueChange={setRoutingNumber}><SelectTrigger className="h-12" aria-label="Instância de envio"><SelectValue placeholder="Escolha a instância"/></SelectTrigger><SelectContent>{api.numbers.map(n=><SelectItem key={n.id} value={n.id}>{n.label}</SelectItem>)}</SelectContent></Select>}
    <div className="relative flex min-h-0 flex-1 flex-col"><PurchaseBanWatermark active={Boolean(purchaseBan.ban)}/><MobileWhatsappMessages key={`history:${targetKey}`} messages={api.messages} attempts={attempts.filter(a=>mobileConversationKey(a.phone,a.numberId)===activeKey)} older={api.hasOlder} loading={api.olderLoading} loadOlder={api.loadOlder} quote={setQuoted} retry={retry} readOriginal={id=>readQuotedHistory(target,id)}/></div>
-   <MobileWhatsappComposer key={targetKey} disabled={!online||busy||!sendNumber} quoted={quoted} cancelQuote={()=>setQuoted(null)} send={p=>send(p)} openCatalog={()=>navigate(`${baseUrl}/catalogo`)} openReplies={()=>navigate(`${baseUrl}/respostas`)} openTemplates={provider==='meta'?()=>navigate(`${baseUrl}/modelos`):undefined} schedule={canSchedule?saveScheduled:undefined}/>
+   {needsTemplate&&<div role="status" className="m-wa-surface shrink-0 border-t border-[var(--wa-divider)] p-3 text-sm"><p>Número oficial e a pessoa ainda não falou com ele: a primeira mensagem precisa ser um template aprovado.</p><Button className="mt-2 h-12 w-full rounded-full" onClick={()=>navigate(`${baseUrl}/modelos`)}>Escolher template</Button></div>}
+   {!needsTemplate&&<MobileWhatsappComposer key={targetKey} disabled={!online||busy||!sendNumber} quoted={quoted} cancelQuote={()=>setQuoted(null)} send={p=>send(p)} openCatalog={()=>navigate(`${baseUrl}/catalogo`)} openReplies={()=>navigate(`${baseUrl}/respostas`)} openTemplates={provider==='meta'?()=>navigate(`${baseUrl}/modelos`):undefined} schedule={canSchedule?saveScheduled:undefined}/>}
   </>}
  </div>;
 }
