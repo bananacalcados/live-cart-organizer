@@ -129,7 +129,7 @@ Deno.serve(withAccessLog("event-bulk-send-enqueue", async (req) => {
     }
 
     // Supressões
-    const blocked = await loadBlockedSuffixes(supabase);
+    const blocked = await loadBlockedSuffixes(supabase, 'marketing');
 
     // Já recebeu este template neste evento?
     let alreadyKeys = new Set<string>();

@@ -30,6 +30,14 @@ Deno.serve(withAccessLog("instagram-dm-automation-run", async (req) => {
       );
     }
 
+    // Purchase ban: offer automations never reach banned Instagram identities; unknown status fails closed.
+    {
+      const ban = await supabase.rpc("purchase_ban_blocked", { p_identity: { instagram_user_id: String(recipientId) }, p_order_id: null, p_sale_id: null });
+      if (ban.error || ban.data !== false) {
+        return new Response(JSON.stringify({ ok: false, skipped: ban.error ? "ban_check_unavailable" : "purchase_banned" }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+    }
+
     const { data: ev, error: evErr } = await supabase
       .from("events")
       .select("ig_automations, whatsapp_number_id")

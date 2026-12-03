@@ -79,7 +79,7 @@ serve(withAccessLog("vip-orphan-dispatch", async (req) => {
       }
 
       // Remove bloqueados (match cross-instância por DDD + 8 dígitos finais)
-      const blockedSet = await loadBlockedSuffixes(supabase);
+      const blockedSet = await loadBlockedSuffixes(supabase, 'marketing');
       list = list.filter((o) => !isBlocked(blockedSet, o.phone));
 
       if (list.length === 0) return json({ error: "Nenhum destinatário elegível" }, 400);

@@ -206,7 +206,7 @@ serve(withAccessLog("group-admin-worker", async (req) => {
         const { data: claimed, error: claimError } = await supabase.rpc("claim_next_group_admin_action", { p_number_id: numberId });
         if (claimError) throw claimError;
         const action = (Array.isArray(claimed) ? claimed[0] : claimed) as Action | null;
-        if (!action) continue; // throttle segurou (gap, janela, tetos) ou fila vazia
+        if (!action?.id) continue; // throttle segurou (a RPC devolve linha vazia quando segura) (gap, janela, tetos) ou fila vazia
         claimedAny = true;
 
         // Pin deferral happens atomically inside claim, before attempts and throttle.

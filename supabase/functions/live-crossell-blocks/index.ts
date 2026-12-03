@@ -42,6 +42,8 @@ async function guarded(phone: string, instanceId: string) {
   for (const r of [number,optout,blocked,crm]) check(r.error);
   if (!number.data?.is_active || !["uazapi","meta"].includes(number.data.provider || "meta")) throw new Error("Instância indisponível para Crossell por blocos.");
   if (optout.data?.length || blocked.data?.length || crm.data?.length) throw new Error("Oferta bloqueada: cliente descadastrada ou bloqueada.");
+  const ban = await db.rpc("purchase_ban_blocked", { p_identity: { phone }, p_order_id: null, p_sale_id: null });
+  if (ban.error || ban.data !== false) throw new Error("Oferta bloqueada: cliente sem permissão de compra.");
   const provider = number.data.provider || "meta";
   if (provider === "meta") {
     const { data, error } = await db.from("whatsapp_conversations").select("last_incoming_at").in("phone",variants).eq("instance_key",instanceId).limit(10);

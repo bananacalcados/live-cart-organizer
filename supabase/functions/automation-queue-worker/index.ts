@@ -135,7 +135,7 @@ Deno.serve(withAccessLog("automation-queue-worker", async (req) => {
     const baseGapMs = Math.floor(60_000 / Math.max(1, perMinute));
 
     // Supressão cross-instância: bloqueados + descadastrados ("PARAR")
-    const suppressed = await loadBlockedSuffixes(supabase);
+    const suppressed = await loadBlockedSuffixes(supabase, 'marketing');
 
 
 

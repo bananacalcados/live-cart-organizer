@@ -1,5 +1,6 @@
 import { withAccessLog } from "../_shared/withAccessLog.ts";
 import { requireStaffOrInternal } from "../_shared/staff-or-internal.ts";
+import { excludePurchaseBanned } from "../_shared/purchase-ban-marketing.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -52,7 +53,18 @@ Deno.serve(withAccessLog("instagram-send-bulk-dm", async (req) => {
     let sent = 0;
     let failed = 0;
 
+    // Purchase ban: commercial live DMs never reach banned Instagram identities; check failure refuses the batch.
+    let allowedTargets: Target[];
+    try {
+      allowedTargets = await excludePurchaseBanned(supabase as any, targets, (t) => ({ instagram: String(t.username || "").replace(/^@/, "") }));
+    } catch (e) {
+      return new Response(JSON.stringify({ error: (e as Error).message }), { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
     for (const target of targets) {
+      if (!allowedTargets.includes(target)) {
+        results.push({ comment_id: target.comment_id, username: target.username, status: "skipped", error: "cliente banida de compras" });
+        continue;
+      }
       const usernameClean = (target.username || "").replace(/^@/, "");
       const personalizedMsg = message_template.replace(/\{username\}/g, usernameClean);
 

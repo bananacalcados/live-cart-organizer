@@ -145,6 +145,9 @@ export async function processFollowupJob(sb: Client, cfg: FollowupConfig, job: a
       let context = await getContext();
       let reason = check(context);
       if (reason) { await stop(reason); return false; }
+      // Purchase ban: commercial follow-ups never reach banned customers; unknown status fails closed.
+      const ban=await sb.rpc('purchase_ban_blocked',{p_identity:{phone:job.phone||null,instagram:job.instagram||null},p_order_id:job.order_id||null,p_sale_id:null});
+      if (ban.error || ban.data!==false) { await stop(ban.error?'ban_check_unavailable':'purchase_banned'); return false; }
       if (!(await humanGate())) return false;
       if(job.type==='E') {
         const next=crossellWindow(new Date());

@@ -44,7 +44,7 @@ Deno.serve(withAccessLog("live-campaign-dispatch", async (req) => {
     let failed = 0;
 
     // Bloqueio cross-instância: contato bloqueado em qualquer instância não recebe.
-    const blockedSuffixes = await loadBlockedSuffixes(supabase);
+    const blockedSuffixes = await loadBlockedSuffixes(supabase, 'marketing');
 
     for (const d of ready) {
       // Pula contatos bloqueados (marca como terminal para não reprocessar).

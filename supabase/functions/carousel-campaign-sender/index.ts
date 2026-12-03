@@ -18,6 +18,7 @@ import { withAccessLog } from "../_shared/withAccessLog.ts";
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { issueMagicLink } from "../_shared/member-magic-link.ts";
+import { excludePurchaseBanned } from "../_shared/purchase-ban-marketing.ts";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { isAuthorizedCron, unauthorizedResponse } from "../_shared/cron-guard.ts";
 import { classifySendError, extractMetaErrorCode } from "../_shared/meta-send-error.ts";
@@ -219,8 +220,22 @@ Deno.serve(withAccessLog("carousel-campaign-sender", async (req) => {
   let skipped = 0;
   const touchedCampaigns = new Set<string>();
 
+  // Purchase ban: banned customers never receive commercial carousels; check failure stops this batch.
+  let allowedIds: Set<string>;
+  try {
+    const kept = await excludePurchaseBanned(sb as any, pendentes as any[], (e: any) => ({ phone: e.phone ?? null, unified_id: e.cliente_id ?? null }));
+    allowedIds = new Set(kept.map((e: any) => e.id));
+  } catch (e) {
+    return json({ error: (e as Error).message }, 503);
+  }
+
   for (const env of pendentes) {
     touchedCampaigns.add(env.campanha_id);
+    if (!allowedIds.has(env.id)) {
+      await sb.from("campanha_envios").update({ status: "falhou", proxima_tentativa: null, erro: "cliente banida de compras" }).eq("id", env.id).eq("status", "pendente");
+      skipped++;
+      continue;
+    }
 
     // TRAVA DURA ANTI-DUPLICADO: independente do motivo do reagendamento
     // (mídia, rate limit, falha pós-envio no webhook), ninguém recebe a mesma
@@ -491,12 +506,14 @@ Deno.serve(withAccessLog("carousel-campaign-sender", async (req) => {
         },
       );
 
+      const allowedCandidates = await excludePurchaseBanned(sb as any, candidates, (c) => ({ phone: c.phone, unified_id: c.unified_id }));
+      if (!allowedCandidates.length) continue;
       const tipo = (cc.campaign.tipo_comunicacao as string) || "oferta";
       const { data: gr, error: insErr } = await sb.rpc(
         "enqueue_campanha_envios_guarded",
         {
           p_campanha_id: campanhaId,
-          p_candidates: candidates,
+          p_candidates: allowedCandidates,
           p_tipo_comunicacao: tipo,
           p_template_category: cc.campaign.template_categoria || null,
         } as any,

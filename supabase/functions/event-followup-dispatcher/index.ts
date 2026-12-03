@@ -129,6 +129,11 @@ Deno.serve(withAccessLog("event-followup-dispatcher", async (req) => {
       phone = phone || (cu as any)?.phone_e164 || "";
     }
 
+    // Purchase ban: post-live charges never reach banned customers; unknown status fails closed.
+    {
+      const ban = await supabase.rpc("purchase_ban_blocked", { p_identity: { phone: phone || null, instagram: igHandle || null }, p_order_id: ord.id || null, p_sale_id: null });
+      if (ban.error || ban.data !== false) { await markSkipped(supabase, row.id, ban.error ? "ban_check_unavailable" : "purchase_banned"); skipped++; continue; }
+    }
     const ctx = buildTokenContext(ord, customerName, igHandle);
 
     // Link autenticado da Área de Membros só é gerado quando o template usa o token.

@@ -2570,6 +2570,13 @@
       "when": 1796257440103,
       "tag": "0366_purchase_ban_marketing_batch",
       "breakpoints": true
+    },
+    {
+      "idx": 367,
+      "version": "7",
+      "when": 1796262259260,
+      "tag": "0367_meta_audience_exclude_purchase_bans",
+      "breakpoints": true
     }
   ]
 }
