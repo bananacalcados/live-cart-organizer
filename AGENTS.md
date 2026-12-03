@@ -83,4 +83,4 @@
 - Code search: RPC search_product_code_keys (fuzzy, cap 200).
 - Escala: see src/components/pos/escala/AGENTS.md.
 - IG↔WhatsApp link: only chat_ig_whatsapp_link* RPCs (instagram_customer_links + resolve_instagram_customer, mirrored to customers_unified); desktop/mobile share it.
-- Live registration gate: a complete registration (order ficha or no-order self-service) clears other-live pending orders created before it, via live_customer_registered_at, used by both the gate and presenter summaries.
+- Live registration gate: later complete registration (any source) clears older pending orders.
