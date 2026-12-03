@@ -33,6 +33,28 @@ export type Database = {
         }
         Relationships: []
       }
+      _backup_pos_products_barcode_fix: {
+        Row: {
+          barcode: string | null
+          id: string | null
+          saved_at: string | null
+          sku: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          barcode?: string | null
+          id?: string | null
+          saved_at?: string | null
+          sku?: string | null
+        }
+        Update: {
+          barcode?: string | null
+          id?: string | null
+          saved_at?: string | null
+          sku?: string | null
+        }
+        Relationships: []
+      }
       _backup_shipment_tracking_fix: {
         Row: {
           id: string | null
