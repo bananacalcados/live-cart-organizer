@@ -34770,6 +34770,10 @@ export type Database = {
         Returns: string
       }
       ensure_variant_code: { Args: { p_variant_id: string }; Returns: string }
+      ensure_variant_pos_rows: {
+        Args: { p_variant_id: string }
+        Returns: number
+      }
       erp_catalog_public_items: {
         Args: { p_master_ids: string[] }
         Returns: Json
