@@ -2647,6 +2647,13 @@
       "when": 1796309170787,
       "tag": "0377_product_registration_all_stores_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 378,
+      "version": "7",
+      "when": 1796309852419,
+      "tag": "0378_close_duplicate_registrations",
+      "breakpoints": true
     }
   ]
 }

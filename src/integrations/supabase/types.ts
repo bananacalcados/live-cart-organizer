@@ -33673,6 +33673,7 @@ export type Database = {
         Args: { p_gtins: string[]; p_skus: string[]; p_tiny: string[] }
         Returns: string[]
       }
+      _pos_orphan_twin: { Args: { p_id: string }; Returns: string }
       _support_hold_to_team: {
         Args: { p_id: string; p_reason: string }
         Returns: Json

@@ -1,0 +1,11 @@
+CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role;
+CREATE SCHEMA net; CREATE FUNCTION net.http_post(url text, headers jsonb, body jsonb) RETURNS bigint LANGUAGE sql AS $$ SELECT 1::bigint $$;
+CREATE TABLE pos_stores(id uuid PRIMARY KEY,is_active boolean DEFAULT true,is_simulation boolean DEFAULT false);
+CREATE TABLE product_variants(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),master_id uuid,sku text,gtin text,color text,size text,shopify_variant_id text);
+CREATE TABLE pos_products(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),store_id uuid,name text,sku text,parent_sku text,barcode text,color text,size text,stock numeric,is_active boolean DEFAULT true,tiny_id bigint,updated_at timestamptz);
+CREATE TABLE pos_stock_adjustments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),created_at timestamptz DEFAULT now(),store_id uuid,product_id uuid,tiny_id bigint,sku text,barcode text,product_name text,direction text,quantity numeric,previous_stock numeric,new_stock numeric,reason text,movement_type text,user_name text,seller_id uuid,sale_id uuid,sale_event text);
+CREATE UNIQUE INDEX ON pos_stock_adjustments(sale_id, product_id, sale_event) WHERE sale_id IS NOT NULL;
+CREATE TABLE pos_sales(id uuid PRIMARY KEY,status text,store_id uuid,stock_source_store_id uuid,seller_id uuid,external_source text);
+CREATE TABLE pos_sale_items(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),sale_id uuid,sku text,barcode text,quantity numeric,product_name text,variant_name text);
+CREATE TABLE inventory_sale_unmatched_items(sale_id uuid,item_code text,product_name text,variant_name text,quantity numeric,store_id uuid,external_source text,UNIQUE(sale_id,item_code));
+CREATE FUNCTION is_sync_in_progress() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT COALESCE(current_setting('app.sync_in_progress', true),'off')='on' $$;
