@@ -1,0 +1,1 @@
+- Reverse tracking is display-only: on-demand from the chat ficha (≤10 codes, 30-min cache on correios_reverse_shipments.tracking_*), never a cron, never changes trocas_devolucoes status; receiving stays a manual conference.

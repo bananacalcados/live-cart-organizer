@@ -4681,6 +4681,11 @@ export type Database = {
           servico_codigo: string
           servico_nome: string | null
           status: string
+          tracking_checked_at: string | null
+          tracking_delivered_at: string | null
+          tracking_last_event: string | null
+          tracking_posted_at: string | null
+          tracking_status: string | null
           updated_at: string
           valid_until: string | null
         }
@@ -4711,6 +4716,11 @@ export type Database = {
           servico_codigo: string
           servico_nome?: string | null
           status?: string
+          tracking_checked_at?: string | null
+          tracking_delivered_at?: string | null
+          tracking_last_event?: string | null
+          tracking_posted_at?: string | null
+          tracking_status?: string | null
           updated_at?: string
           valid_until?: string | null
         }
@@ -4740,6 +4750,11 @@ export type Database = {
           servico_codigo?: string
           servico_nome?: string | null
           status?: string
+          tracking_checked_at?: string | null
+          tracking_delivered_at?: string | null
+          tracking_last_event?: string | null
+          tracking_posted_at?: string | null
+          tracking_status?: string | null
           updated_at?: string
           valid_until?: string | null
         }
@@ -34146,6 +34161,24 @@ export type Database = {
           p_phone: string
         }
         Returns: Json
+      }
+      chat_sale_exchanges: {
+        Args: { p_sale_ids: string[] }
+        Returns: {
+          codigo: string
+          created_at: string
+          id: string
+          reverse_code: string
+          sale_id: string
+          status: string
+          tipo: string
+          tracking_checked_at: string
+          tracking_delivered_at: string
+          tracking_last_event: string
+          tracking_posted_at: string
+          tracking_status: string
+          valid_until: string
+        }[]
       }
       chat_whatsapp_ig_link: { Args: { p_phone: string }; Returns: Json }
       check_chargeback_risk:

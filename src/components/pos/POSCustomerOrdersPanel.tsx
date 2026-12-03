@@ -1,3 +1,6 @@
+import { toast } from "sonner";
+import { useSaleExchanges } from "@/hooks/useSaleExchanges";
+import { exchangeBadgeLabel, isOpenExchange, reverseTrackingLine, type SaleExchange } from "@/lib/chat/saleExchanges";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { fetchRefundBadges, type RefundBadge } from "@/lib/refunds";
 import { RefundSourceBadges } from "@/components/refunds/RefundSourceBadges";
@@ -93,6 +96,8 @@ export function POSCustomerOrdersPanel({
   const unpaidOrders = (data?.orders || []).filter((order) => order.paymentState === "unpaid");
   const unpaidCount = unpaidOrders.length;
   const canRefund = useCanRefund();
+  // Trocas/devoluções dos pedidos exibidos: 1 leitura ao abrir (rastreio reverso sob demanda, cache 30 min).
+  const saleExchanges = useSaleExchanges((data?.orders || []).filter((o) => o.kind === "pos_sale").map((o) => o.id));
   // Selos de estorno: UMA chamada em lote para os ids exibidos (pedido↔venda vinculados inclusos).
   const idsKey = useMemo(() => (data?.orders || []).map((o) => o.id).sort().join(","), [data?.orders]);
   const [refundBadges, setRefundBadges] = useState<RefundBadge[]>([]);
@@ -224,7 +229,7 @@ export function POSCustomerOrdersPanel({
           {paidOrders.length ? (
             <div className="space-y-2">
               {paidOrders.map((order) => (
-                <OrderCard key={order.id} order={order} statusLabels={statusLabels} renderOrderActions={renderOrderActions} refundBadges={badgesFor(order.id)} canRefund={canRefund} />
+                <OrderCard key={order.id} order={order} statusLabels={statusLabels} renderOrderActions={renderOrderActions} refundBadges={badgesFor(order.id)} exchanges={saleExchanges.bySale.get(order.id)} canRefund={canRefund} />
               ))}
             </div>
           ) : refundedOrders.length ? null : (
@@ -234,7 +239,7 @@ export function POSCustomerOrdersPanel({
           {refundedOrders.length ? (
             <div className="mt-2 space-y-2">
               {refundedOrders.map((order) => (
-                <OrderCard key={order.id} order={order} statusLabels={statusLabels} renderOrderActions={renderOrderActions} renderUnpaidActions={renderUnpaidActions} refundBadges={badgesFor(order.id)} canRefund={canRefund} />
+                <OrderCard key={order.id} order={order} statusLabels={statusLabels} renderOrderActions={renderOrderActions} renderUnpaidActions={renderUnpaidActions} refundBadges={badgesFor(order.id)} exchanges={saleExchanges.bySale.get(order.id)} canRefund={canRefund} />
               ))}
             </div>
           ) : null}
@@ -247,7 +252,7 @@ export function POSCustomerOrdersPanel({
               </div>
               <div className="space-y-2 opacity-90">
                 {unpaidOrders.map((order) => (
-                  <OrderCard key={order.id} order={order} statusLabels={statusLabels} renderOrderActions={renderOrderActions} renderUnpaidActions={renderUnpaidActions} refundBadges={badgesFor(order.id)} canRefund={canRefund} />
+                  <OrderCard key={order.id} order={order} statusLabels={statusLabels} renderOrderActions={renderOrderActions} renderUnpaidActions={renderUnpaidActions} refundBadges={badgesFor(order.id)} exchanges={saleExchanges.bySale.get(order.id)} canRefund={canRefund} />
                 ))}
               </div>
             </div>
@@ -258,14 +263,27 @@ export function POSCustomerOrdersPanel({
   );
 }
 
+function ExchangeLine({ e }: { e: SaleExchange }) {
+  const tracking = reverseTrackingLine(e);
+  return (
+    <p className="text-xs text-muted-foreground">
+      <span className="font-semibold text-foreground">{e.codigo || "Troca"}</span> · {exchangeBadgeLabel(e)}
+      {e.reverse_code ? <> · postagem <button type="button" className="font-mono underline" onClick={() => void navigator.clipboard.writeText(e.reverse_code || "").then(() => toast.success("Código copiado"))}>{e.reverse_code}</button>{e.valid_until ? ` (válido até ${e.valid_until.split("-").reverse().join("/")})` : ""}</> : null}
+      {tracking ? <> · <strong>{tracking}</strong></> : null}
+    </p>
+  );
+}
+
 function OrderCard({
   order,
   statusLabels,
   renderOrderActions,
   renderUnpaidActions,
   refundBadges = [],
+  exchanges = [],
   canRefund = false,
 }: {
+  exchanges?: SaleExchange[];
   refundBadges?: RefundBadge[];
   canRefund?: boolean;
   order: POSCustomerOrder;
@@ -293,12 +311,14 @@ function OrderCard({
             ) : null}
             <Badge variant="outline" className="text-[10px]">{statusLabels[order.status || ""] || order.status}</Badge>
             {order.modality ? <Badge variant="secondary" className="text-[10px]">{order.modality}</Badge> : null}
+            {exchanges.filter(isOpenExchange).map((e) => <Badge key={e.id} className="bg-violet-600 text-[10px] font-bold text-white hover:bg-violet-600">{exchangeBadgeLabel(e)}</Badge>)}
             {order.paymentState === "unpaid" ? (
               <Badge variant="outline" className="border-destructive/40 text-[10px] text-destructive">
                 {order.shipped ? "Enviado sem pagamento" : "Não enviado"}
               </Badge>
             ) : null}
           </div>
+          {exchanges.map((e) => <ExchangeLine key={e.id} e={e} />)}
           {order.createdAt ? <p className="text-xs text-muted-foreground">{new Date(order.createdAt).toLocaleString("pt-BR")}{order.storeName ? ` · ${order.storeName}` : ""}</p> : null}
           {order.issuerCnpj ? <p className="text-xs text-muted-foreground">CNPJ emissor: <span className="font-mono">{order.issuerCnpj}</span></p> : null}
           {order.items?.length ? (
