@@ -2696,6 +2696,13 @@
       "when": 1796338127920,
       "tag": "0384_live_same_event_confirmed_registration_reuse",
       "breakpoints": true
+    },
+    {
+      "idx": 385,
+      "version": "7",
+      "when": 1796404929116,
+      "tag": "0385_group_drafts_add_remove_blocks",
+      "breakpoints": true
     }
   ]
 }

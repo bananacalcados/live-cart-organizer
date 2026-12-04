@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { CheckCircle, Clock, Loader2, Pencil, RefreshCw, Trash2, Unlink, Upload, XCircle, AlertTriangle, BarChart2, Contact } from "lucide-react";
+import { CheckCircle, Clock, Loader2, Pencil, RefreshCw, Trash2, Unlink, Upload, XCircle, Plus, AlertTriangle, BarChart2, Contact } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -24,7 +24,7 @@ const fmtTime = (s: string | null) => s ? new Date(s).toLocaleString('pt-BR', { 
 const reasonLabel = (r: string) => DRAFT_REASON_LABELS[r] || r;
 const MEDIA = ['image', 'video', 'audio', 'document'];
 
-function BlockPreview({ b, onEdit, onMedia, busy }: { b: DraftBlock; onEdit: () => void; onMedia: () => void; busy: boolean }) {
+function BlockPreview({ b, onEdit, onMedia, onRemove, busy }: { b: DraftBlock; onEdit: () => void; onMedia: () => void; onRemove?: () => void; busy: boolean }) {
   return (
     <div className="rounded-md border bg-muted/30 p-2 text-xs space-y-1">
       <div className="flex items-center gap-1">
@@ -37,6 +37,7 @@ function BlockPreview({ b, onEdit, onMedia, busy }: { b: DraftBlock; onEdit: () 
             </Button>
           )}
           <Button size="sm" variant="ghost" className="h-6 px-2" onClick={onEdit}><Pencil className="h-3 w-3" /></Button>
+          {onRemove && <Button size="sm" variant="ghost" className="h-6 px-2 text-destructive" title="Remover bloco" onClick={onRemove}><Trash2 className="h-3 w-3" /></Button>}
         </div>
       </div>
       {MEDIA.includes(b.message_type) && (b.media_url
@@ -67,6 +68,17 @@ export function GroupDraftsApprovalTab() {
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<DraftCard[] | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [addFor, setAddFor] = useState<DraftCard | null>(null);
+  const [removeFor, setRemoveFor] = useState<{ card: DraftCard; block: DraftBlock } | null>(null);
+
+  const doRemove = async () => {
+    if (!removeFor) return;
+    setWorking(true);
+    const { data, error } = await rpc('remove_group_draft_block', { p_block_id: removeFor.block.id, p_owner_ids: removeFor.card.copies.map(c => c.id) });
+    setWorking(false); setRemoveFor(null);
+    if (error) { toast.error(error.message); return; }
+    toast.success(`Bloco removido de ${data || 0} cópia(s)`); load(0);
+  };
 
   const load = useCallback(async (offset: number) => {
     setLoading(true);
@@ -229,9 +241,11 @@ export function GroupDraftsApprovalTab() {
               {(card.blocks || []).map(b => (
                 <BlockPreview key={b.id} b={b} busy={uploadingId === b.id}
                   onEdit={() => setEdit({ card, block: b })}
-                  onMedia={() => { setMediaFor({ card, block: b }); fileRef.current?.click(); }} />
+                  onMedia={() => { setMediaFor({ card, block: b }); fileRef.current?.click(); }}
+                  onRemove={b.block_order > 0 ? () => setRemoveFor({ card, block: b }) : undefined} />
               ))}
             </div>
+            <Button size="sm" variant="outline" onClick={() => setAddFor(card)}><Plus className="h-3.5 w-3.5 mr-1" />Adicionar bloco</Button>
           </CardContent>
         </Card>
       ))}
@@ -277,6 +291,19 @@ export function GroupDraftsApprovalTab() {
       </Dialog>
 
       {edit && <EditBlockDialog card={edit.card} block={edit.block} onClose={() => setEdit(null)} onSave={applyPatch} />}
+
+      {addFor && <AddBlockDialog card={addFor} onClose={() => setAddFor(null)} onDone={() => { setAddFor(null); load(0); }} />}
+
+      <Dialog open={!!removeFor} onOpenChange={o => !o && setRemoveFor(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Remover bloco {removeFor ? removeFor.block.block_order + 1 : ''}</DialogTitle></DialogHeader>
+          <p className="text-sm">O bloco sai de todas as {removeFor?.card.copies.length} cópia(s) desta mensagem que ainda são rascunho.</p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRemoveFor(null)}>Cancelar</Button>
+            <Button variant="destructive" disabled={working} onClick={doRemove}>Remover</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!confirmDelete} onOpenChange={o => !o && setConfirmDelete(null)}>
         <DialogContent>
@@ -355,6 +382,88 @@ function EditBlockDialog({ card, block, onClose, onSave }: {
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancelar</Button>
           <Button disabled={saving} onClick={save}>{saving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Salvar em {chosen.length} cópia(s)</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const BLOCK_TYPES: { v: string; l: string }[] = [
+  { v: 'text', l: 'Texto' }, { v: 'image', l: 'Imagem' }, { v: 'video', l: 'Vídeo' }, { v: 'audio', l: 'Áudio' },
+  { v: 'document', l: 'Documento' }, { v: 'poll', l: 'Enquete' }, { v: 'contact', l: 'Contato' },
+];
+
+function AddBlockDialog({ card, onClose, onDone }: { card: DraftCard; onClose: () => void; onDone: () => void }) {
+  const [type, setType] = useState('text');
+  const [text, setText] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [poll, setPoll] = useState('');
+  const [cName, setCName] = useState('');
+  const [cPhone, setCPhone] = useState('');
+  const [mention, setMention] = useState(false);
+  const [copies, setCopies] = useState<Record<string, boolean>>(() => Object.fromEntries(card.copies.map(c => [c.id, true])));
+  const [saving, setSaving] = useState(false);
+  const chosen = Object.keys(copies).filter(k => copies[k]);
+  const isMedia = MEDIA.includes(type);
+  const accept = type === 'image' ? 'image/*' : type === 'video' ? 'video/*' : type === 'audio' ? 'audio/*' : 'application/pdf,.doc,.docx,.xls,.xlsx';
+
+  const save = async () => {
+    if (!chosen.length) { toast.error('Escolha ao menos uma cópia'); return; }
+    const opts = poll.split('\n').map(s => s.trim()).filter(Boolean);
+    if (type === 'text' && !text.trim()) { toast.error('Escreva o texto'); return; }
+    if (isMedia && !file) { toast.error('Escolha o arquivo'); return; }
+    if (type === 'poll' && opts.length < 2) { toast.error('A enquete precisa de 2 opções'); return; }
+    if (type === 'contact' && !cPhone.trim()) { toast.error('Informe o telefone do contato'); return; }
+    setSaving(true);
+    try {
+      let media_url: string | null = null;
+      if (isMedia && file) {
+        const { getMaxSizeForType, getMaxSizeLabel, getMediaTypeLabel } = await import('@/constants/mediaLimits');
+        if (file.size > getMaxSizeForType(file.type)) throw new Error(`${getMediaTypeLabel(file.type)} muito grande. O limite é ${getMaxSizeLabel(file.type)}.`);
+        const ext = file.name.split('.').pop();
+        const path = `group-messages/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+        const { error } = await supabase.storage.from('marketing-attachments').upload(path, file, { contentType: file.type });
+        if (error) throw error;
+        media_url = supabase.storage.from('marketing-attachments').getPublicUrl(path).data.publicUrl;
+      }
+      const { data, error } = await rpc('add_group_draft_block', { p_owner_ids: chosen, p_block: {
+        message_type: type, message_content: text, media_url, mention_all: mention,
+        poll_options: type === 'poll' ? opts : null, contact_name: cName, contact_phone: cPhone,
+      } });
+      if (error) throw error;
+      toast.success(`Bloco adicionado em ${data || 0} cópia(s)`);
+      onDone();
+    } catch (err: any) { toast.error(reasonLabel(err.message || 'Erro ao adicionar bloco')); }
+    finally { setSaving(false); }
+  };
+
+  return (
+    <Dialog open onOpenChange={o => !o && onClose()}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader><DialogTitle>Adicionar bloco no final</DialogTitle></DialogHeader>
+        <div className="space-y-3">
+          <div><Label>Tipo</Label>
+            <Select value={type} onValueChange={v => { setType(v); setFile(null); }}><SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>{BLOCK_TYPES.map(t => <SelectItem key={t.v} value={t.v}>{t.l}</SelectItem>)}</SelectContent></Select></div>
+          {isMedia && <div><Label>Arquivo</Label><Input type="file" accept={accept} onChange={e => setFile(e.target.files?.[0] || null)} /></div>}
+          {type !== 'contact' && <div><Label>{isMedia ? 'Legenda (opcional)' : type === 'poll' ? 'Pergunta' : 'Texto'}</Label><Textarea rows={5} value={text} onChange={e => setText(e.target.value)} /></div>}
+          {type === 'poll' && <div><Label>Opções (uma por linha)</Label><Textarea rows={4} value={poll} onChange={e => setPoll(e.target.value)} /></div>}
+          {type === 'contact' && <div className="grid grid-cols-2 gap-2"><Input placeholder="Nome" value={cName} onChange={e => setCName(e.target.value)} /><Input placeholder="Telefone" value={cPhone} onChange={e => setCPhone(e.target.value)} /></div>}
+          <label className="flex items-center gap-2 text-sm"><Checkbox checked={mention} onCheckedChange={v => setMention(!!v)} />Marcar todos</label>
+          <div className="rounded border p-2 space-y-1">
+            <p className="text-xs font-medium">Adicionar em ({chosen.length} cópia(s)):</p>
+            {card.copies.map(c => (
+              <label key={c.id} className="flex items-center gap-2 text-sm">
+                <Checkbox checked={!!copies[c.id]} onCheckedChange={v => setCopies(s => ({ ...s, [c.id]: !!v }))} />
+                {c.campaign_name || 'Campanha'} · {fmtTime(c.scheduled_at)}
+              </label>
+            ))}
+            <p className="text-[11px] text-muted-foreground">O horário de cada campanha não muda.</p>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancelar</Button>
+          <Button disabled={saving} onClick={save}>{saving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Adicionar</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

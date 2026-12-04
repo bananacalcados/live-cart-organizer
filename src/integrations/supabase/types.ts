@@ -33937,6 +33937,10 @@ export type Database = {
         Args: { p_days: number; p_start: string }
         Returns: string
       }
+      add_group_draft_block: {
+        Args: { p_block: Json; p_owner_ids: string[] }
+        Returns: number
+      }
       analyze_catalog_sync_from_pos: {
         Args: Record<PropertyKey, never>
         Returns: Json
@@ -37875,6 +37879,10 @@ export type Database = {
       relink_products_from_shopify_mirror: {
         Args: Record<PropertyKey, never>
         Returns: Json
+      }
+      remove_group_draft_block: {
+        Args: { p_block_id: string; p_owner_ids: string[] }
+        Returns: number
       }
       reopen_finished_conversation: {
         Args: { p_phone: string; p_whatsapp_number_id?: string }
