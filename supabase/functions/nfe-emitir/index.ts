@@ -96,18 +96,27 @@ function splitStreetNumber(addr1: string | null | undefined): { logradouro: stri
   return { logradouro: s, numero: "S/N" };
 }
 
+async function fetchJson(url: string, label: string): Promise<any | null> {
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { Accept: "application/json", "User-Agent": "BananaCalcados-NFe/1.0" } });
+    if (!r.ok) { console.warn(`[nfe-emitir] ${label} HTTP ${r.status}`); return null; }
+    return await r.json();
+  } catch (e) {
+    console.warn(`[nfe-emitir] ${label} falhou: ${(e as Error)?.message}`);
+    return null;
+  }
+}
+
+// ViaCEP primeiro; BrasilAPI como reserva (o IBGE sai pelo nome da cidade),
+// porque o ViaCEP às vezes recusa/estoura o tempo para o servidor e a nota travava com CEP correto.
 async function lookupAddressByCep(cep: string): Promise<any | null> {
   const cleanCep = digits(cep);
   if (cleanCep.length !== 8) return null;
-  try {
-    const r = await fetch(`https://viacep.com.br/ws/${cleanCep}/json/`, { signal: AbortSignal.timeout(8000) });
-    if (!r.ok) return null;
-    const json = await r.json();
-    if (json?.erro) return null;
-    return json;
-  } catch {
-    return null;
-  }
+  const via = await fetchJson(`https://viacep.com.br/ws/${cleanCep}/json/`, "viacep");
+  if (via && !via.erro && via.localidade) return via;
+  const br = await fetchJson(`https://brasilapi.com.br/api/cep/v1/${cleanCep}`, "brasilapi-cep");
+  if (br?.city) return { localidade: br.city, uf: br.state, bairro: br.neighborhood, logradouro: br.street, ibge: null };
+  return null;
 }
 
 const UF_IBGE_PREFIX: Record<string, string> = {
@@ -127,27 +136,32 @@ const UF_IBGE_PREFIX: Record<string, string> = {
 async function lookupIbge(city: string, uf: string, cepIbge?: string | null): Promise<string | null> {
   const fromCep = digits(cepIbge);
   if (fromCep.length === 7 && (!UF_IBGE_PREFIX[uf] || fromCep.startsWith(UF_IBGE_PREFIX[uf]))) return fromCep;
-  try {
-    const r = await fetch(`https://brasilapi.com.br/api/ibge/municipios/v1/${uf}?providers=dados-abertos-br`, { signal: AbortSignal.timeout(8000) });
-    if (!r.ok) return null;
-    const arr = await r.json();
-    const norm = (s: string) => sanitize(s).toUpperCase().replace(/\s+/g, "");
-    const target = norm(city);
-    let hit = arr.find((m: any) => norm(m.nome) === target)
-      || arr.find((m: any) => norm(m.nome).startsWith(target) || target.startsWith(norm(m.nome)));
-    // Fallback: o campo cidade às vezes vem com bairro + município colados
-    // ("Monte Sinai Itabirito"). Pega o município cujo nome está CONTIDO no texto
-    // (o mais longo vence, para não casar "Belo" dentro de "Belo Horizonte").
+  const norm = (s: string) => sanitize(s).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const target = norm(city);
+  if (!target) return null;
+  const pick = (arr: any[], nameOf: (m: any) => string) => {
+    let hit = arr.find((m) => norm(nameOf(m)) === target)
+      || arr.find((m) => norm(nameOf(m)).startsWith(target) || target.startsWith(norm(nameOf(m))));
+    // Fallback: cidade com bairro + município colados ("Monte Sinai Itabirito"); o mais longo vence.
     if (!hit) {
-      const candidates = arr.filter((m: any) => {
-        const n = norm(m.nome);
-        return n.length >= 4 && target.includes(n);
-      });
-      candidates.sort((a: any, b: any) => norm(b.nome).length - norm(a.nome).length);
-      hit = candidates[0];
+      const c = arr.filter((m) => { const n = norm(nameOf(m)); return n.length >= 4 && target.includes(n); });
+      c.sort((a, b) => norm(nameOf(b)).length - norm(nameOf(a)).length);
+      hit = c[0];
     }
-    return hit?.codigo_ibge ? String(hit.codigo_ibge) : null;
-  } catch { return null; }
+    return hit;
+  };
+  const br = await fetchJson(`https://brasilapi.com.br/api/ibge/municipios/v1/${uf}?providers=dados-abertos-br`, "brasilapi-ibge");
+  if (Array.isArray(br)) {
+    const hit = pick(br, (m) => m.nome);
+    if (hit?.codigo_ibge) return String(hit.codigo_ibge);
+  }
+  // Reserva oficial do IBGE (BrasilAPI cai com frequência).
+  const ibge = await fetchJson(`https://servicodados.ibge.gov.br/api/v1/localidades/estados/${uf}/municipios`, "ibge-oficial");
+  if (Array.isArray(ibge)) {
+    const hit = pick(ibge, (m) => m.nome);
+    if (hit?.id) return String(hit.id);
+  }
+  return null;
 }
 
 
