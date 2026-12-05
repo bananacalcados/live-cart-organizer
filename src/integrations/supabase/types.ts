@@ -28972,6 +28972,9 @@ export type Database = {
           claimed_at: string | null
           created_at: string
           error: string | null
+          fallback_from_instance_id: string | null
+          fallback_reason: string | null
+          fallback_to_instance_id: string | null
           id: string
           idempotency_key: string | null
           link: string | null
@@ -28991,6 +28994,9 @@ export type Database = {
           claimed_at?: string | null
           created_at?: string
           error?: string | null
+          fallback_from_instance_id?: string | null
+          fallback_reason?: string | null
+          fallback_to_instance_id?: string | null
           id?: string
           idempotency_key?: string | null
           link?: string | null
@@ -29009,6 +29015,9 @@ export type Database = {
           claimed_at?: string | null
           created_at?: string
           error?: string | null
+          fallback_from_instance_id?: string | null
+          fallback_reason?: string | null
+          fallback_to_instance_id?: string | null
           id?: string
           idempotency_key?: string | null
           link?: string | null
@@ -29023,6 +29032,34 @@ export type Database = {
           whatsapp_number_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "support_outbox_fallback_from_instance_id_fkey"
+            columns: ["fallback_from_instance_id"]
+            isOneToOne: false
+            referencedRelation: "whatsapp_numbers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "support_outbox_fallback_from_instance_id_fkey"
+            columns: ["fallback_from_instance_id"]
+            isOneToOne: false
+            referencedRelation: "whatsapp_numbers_safe"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "support_outbox_fallback_to_instance_id_fkey"
+            columns: ["fallback_to_instance_id"]
+            isOneToOne: false
+            referencedRelation: "whatsapp_numbers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "support_outbox_fallback_to_instance_id_fkey"
+            columns: ["fallback_to_instance_id"]
+            isOneToOne: false
+            referencedRelation: "whatsapp_numbers_safe"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "support_outbox_link_id_fkey"
             columns: ["link_id"]
@@ -38972,6 +39009,9 @@ export type Database = {
           claimed_at: string | null
           created_at: string
           error: string | null
+          fallback_from_instance_id: string | null
+          fallback_reason: string | null
+          fallback_to_instance_id: string | null
           id: string
           idempotency_key: string | null
           link: string | null
@@ -39002,6 +39042,10 @@ export type Database = {
           p_text: string
         }
         Returns: string
+      }
+      support_outbox_official_fallback: {
+        Args: { p_failed_id: string; p_reason: string; p_text: string }
+        Returns: Json
       }
       support_route_settings_update: {
         Args: { p_auto_route: boolean }

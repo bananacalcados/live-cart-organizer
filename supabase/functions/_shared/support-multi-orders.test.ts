@@ -81,3 +81,14 @@ Deno.test("resposta que não dá para entender depois da pergunta: equipe, nunca
   const two = await runAgent(cfg, "x", "", null, tri("devolucao"), [conv2[0], { from: "cliente" as const, text: "os dois", at: "2026-11-17T10:01:00Z" }], base(orders, {}) as any, () => {});
   assertEquals(two.handoff?.motivo, "selecao_produto_nao_entendida");
 });
+
+Deno.test("um pedido não recebido com 2 pedidos e 1 rastreio: responde o link e escala expedição", async () => {
+  const orders = [o("P1", "Tênis A", "2026-11-18", "2026-11-27"), o("P2", "Tênis B", "2026-11-18", "2026-11-27")];
+  const delivered = { url: T + "BC6WUZDL", etapa: "entregue", enviado_em: "2026-11-18", entregue_em: "2026-11-27", ocorrencia: false, dias_desde_envio: 17 };
+  const deps = { ...base(orders, { P1: delivered, P2: delivered }), now: Date.parse("2026-12-05T17:39:43Z") };
+  const current = [{ from: "cliente" as const, text: "Boa tarde, o meu segundo tênis não chegou", at: "2026-12-05T17:39:43Z" }];
+  const out = await runAgent(cfg, "x", "", "Sandra", tri("rastreio"), current, deps as any, () => {});
+  assertEquals(out.handoff?.motivo, "possivel_erro_expedicao: 2 pedidos, 1 rastreio");
+  assertStringIncludes(out.text, T + "BC6WUZDL");
+  assertEquals(finalDecision(out, orders as any), { decision: "conversa", reason: "possivel_erro_expedicao: 2 pedidos, 1 rastreio" });
+});

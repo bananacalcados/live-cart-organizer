@@ -2717,6 +2717,13 @@
       "when": 1796490809546,
       "tag": "0387_live_lifetime_registration_guard_parity",
       "breakpoints": true
+    },
+    {
+      "idx": 388,
+      "version": "7",
+      "when": 1796512886205,
+      "tag": "0388_support_link_lock_and_uazapi_fallback",
+      "breakpoints": true
     }
   ]
 }

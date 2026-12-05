@@ -4,11 +4,25 @@ import type { OrderCtx, TrackingInfo } from "./support-ai.ts";
 export const MULTI_ORDER_MAX = 4;
 const DAY = 864e5;
 
-/** Pedidos online pagos nos últimos 30 dias, menos os entregues há mais de 7 dias. */
-export function recentTrackableOrders(orders: OrderCtx[], now: number): OrderCtx[] {
+const foldText = (value: string) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** Relato de não recebimento mantém até pedidos cuja transportadora marcou como entregues. */
+export function reportsNonReceipt(text: string): boolean {
+  const t = foldText(text);
+  return /\b(nao chegou|nao recebi|nao foi entregue|nao veio|faltou|nao encontrei)\b/.test(t);
+}
+
+/** "Um/segundo não chegou": pedidos diferentes no mesmo pacote precisam de conferência humana. */
+export function reportsOneOfManyMissing(text: string): boolean {
+  const t = foldText(text);
+  return reportsNonReceipt(t) && /\b(um|uma|segundo|segunda|outro|outra|parte)\b/.test(t);
+}
+
+/** Pedidos online pagos nos últimos 30 dias, menos os entregues há mais de 7 dias (salvo relato de não recebimento). */
+export function recentTrackableOrders(orders: OrderCtx[], now: number, includeReportedMissing = false): OrderCtx[] {
   return orders.filter((o) => o.canal === "online"
     && now - Date.parse(o.data + "T12:00:00Z") <= 30 * DAY
-    && !(o.entregue_em && now - Date.parse(o.entregue_em + "T12:00:00Z") > 7 * DAY));
+    && (includeReportedMissing || !(o.entregue_em && now - Date.parse(o.entregue_em + "T12:00:00Z") > 7 * DAY)));
 }
 
 export function productSummary(o: OrderCtx, max = 45): string {

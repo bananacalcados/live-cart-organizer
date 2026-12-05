@@ -1,3 +1,10 @@
+# Suporte automático — travas, pedidos e reversa (05/12)
+- [x] Parte 1: trava de 24h só no mesmo tipo/pedido, bloqueios visíveis à equipe e reserva uazapi após erro oficial confirmado, com origem/destino/motivo auditados; erros incertos nunca repetem.
+- [x] Parte 2: vendas por DDD + 8 dígitos antes do corte de cinco, confirmação de nome sem ambiguidade e escala de pedidos com um rastreio; causa era exclusão de entregues antigos mesmo com relato de não recebimento.
+- [x] Parte 3: pedido/solicitação mais recentes, mesmo código válido, vencido sem reemissão, validade desconhecida falha fechada, modelos e aviso nas centrais; telas não publicadas.
+- [x] Parte 4: pausa do Whats Pérola investigada sem reativar; só criação aquecendo ou botão manual, sem autor/data auditados.
+- [x] 153 testes Deno + 29 Vitest, teste SQL com rollback, typecheck/build e central fictícia no celular; quatro funções implantadas, nenhuma mensagem real, live intocada e sem publicação.
+
 # Comissões e metas — novembro/2026 (30/11)
 ## Cadastro confirmado compartilhado na mesma live (03/12)
 - [x] Reaproveitamento atômico com identidade comprovada, histórico e links pendentes sem repetição; fila e pagamentos intactos.

@@ -10,6 +10,7 @@ import { EmbeddedDialog, EmbeddedDialogContent } from "@/components/chat/Embedde
 import { posSendText, posSendMedia, type PosSendProvider } from "@/lib/pos/posWhatsappSend";
 import { loadKnownCustomerByPhone } from "@/lib/posCustomerResolve";
 import { toast } from "sonner";
+import { REVERSE_POSTAGE_WARNING } from "@/lib/reversePostagePolicy";
 
 interface Props {
   open: boolean;
@@ -86,7 +87,7 @@ export function reverseWhatsAppText(code: string, purpose: ReversePurpose, valid
     reissued && validUntil
       ? `⏳ *Este é um código novo, mas o prazo continua o mesmo do primeiro código: até ${validUntil}.*`
       : `⏳ *Ele tem a validade de 7 dias contando a partir de hoje*${validUntil ? ` (até ${validUntil})` : ""}.`,
-    "⚠️ Após esse prazo não é possível gerar um novo código e, por isso, se perde o direito à solicitação feita.",
+    REVERSE_POSTAGE_WARNING,
     "",
     prazo,
     "",
@@ -236,7 +237,7 @@ export function POSWhatsAppReverseDialog({ open, onOpenChange, phone, customerNa
         <DialogTitle className="flex items-center gap-2"><PackageOpen className="h-5 w-5" /> Logística reversa Correios</DialogTitle>
       </DialogHeader>
       <p className="text-xs text-muted-foreground">A cliente é a remetente e envia para a loja Pérola, por conta do nosso contrato. Antes do código, o sistema emite a nota de devolução, que vai junto com a mensagem.</p>
-      <p className="rounded-md bg-muted px-2 py-1.5 text-xs font-medium">O código vale {REVERSE_VALID_DAYS} dias para postagem. Depois disso não funciona mais e é preciso gerar outra etiqueta.</p>
+      <p className="rounded-md bg-muted px-2 py-1.5 text-xs font-medium">O código vale {REVERSE_VALID_DAYS} dias corridos para postagem. Depois desse prazo não é possível gerar um novo código, independente do motivo.</p>
       {loading ? <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin" /></div> : (
         <>
           <div className="grid grid-cols-2 gap-2">
@@ -314,7 +315,7 @@ export function POSWhatsAppReverseDialog({ open, onOpenChange, phone, customerNa
                     <Badge variant={it.status === "erro" || it.status === "cancelada" ? "destructive" : "secondary"}>{STATUS[it.status] || it.status}</Badge>
                   </div>
                   <div className="text-muted-foreground">{it.servico_nome} · válido até {brDate(it.valid_until)} ({REVERSE_VALID_DAYS} dias) · {new Date(it.created_at).toLocaleDateString("pt-BR")}{it.sent_at ? " · enviado à cliente" : ""}</div>
-                  {expired(it) && <div className="rounded bg-destructive/10 px-2 py-1 font-medium text-destructive">Prazo de {REVERSE_VALID_DAYS} dias vencido em {brDate(it.valid_until)} — gerar nova etiqueta para postar.</div>}
+                  {expired(it) && <div className="rounded bg-destructive/10 px-2 py-1 font-medium text-destructive">Prazo de {REVERSE_VALID_DAYS} dias corridos vencido em {brDate(it.valid_until)} — não é possível gerar um novo código, independente do motivo.</div>}
                   {it.nfe_devolucao?.status === "authorized" && <div>Nota de devolução nº {it.nfe_devolucao.numero}{it.nfe_devolucao.danfe_url && <> · <a className="underline" href={it.nfe_devolucao.danfe_url} target="_blank" rel="noreferrer">abrir nota</a></>}</div>}
                   {!it.nfe_devolucao && it.status !== "cancelada" && <div className="text-muted-foreground">Sem nota de devolução (etiqueta antiga — gere de novo)</div>}
                   {it.error_message && <div className="text-destructive">{it.error_message}</div>}

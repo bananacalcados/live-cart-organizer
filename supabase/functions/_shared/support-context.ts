@@ -6,6 +6,8 @@ import { consolidationAllowed, cpfIdentityConfirmed, humanOtherInstances, unifyM
 import { customerReceiptFromConversation } from "./support-received-date.ts";
 import { consultSupportRefund } from "./support-refund.ts";
 import { normalizeInstagramHandle } from "./instagram-support.ts";
+import { SUPPORT_NAME_QUESTION_MARK, distinctSupportCustomerNames, supportPhoneDddKey, supportSalesMatchingName } from "./support-phone.ts";
+import type { SupportReverseCodeContext } from "./support-reverse-code.ts";
 
 export const ONLINE_CHANNELS = ["site", "live", "link_online", "whatsapp"];
 export const TRACK_BASE = "https://checkout.bananacalcados.com.br/rastreio/";
@@ -16,6 +18,8 @@ export type SupportContext = {
   deps: Omit<AgentDeps, "offersAlreadyMade" | "maxOffers">;
   otherInstances: { id: string; label: string }[];
   instagramHandle: string | null;
+  nameConfirmationRequired: boolean;
+  nameConfirmationFailed: boolean;
   configure: (facts: SupportFacts, category?: string) => void;
 };
 
@@ -47,7 +51,11 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
   const sims = new Map<string, any>();
   let reverseRows: any[] = [];
   let orders: OrderCtx[] = []; let nome: string | null = null;
+  let latestSaleAt: string | null = null;
+  let scopedSaleIds: string[] = [];
   let facts: SupportFacts = {};
+  let nameConfirmationRequired = false;
+  let nameConfirmationFailed = false;
   const otherInstances = [...new Map(conv.filter(m => m.instance_id && m.instance_id !== s.whatsapp_number_id).map(m => [m.instance_id, { id: m.instance_id as string, label: m.instance ?? "WhatsApp" }])).values()];
   const humanIds = humanOtherInstances(conv, s.whatsapp_number_id, Date.parse(opts.until ?? new Date().toISOString()));
   const { data: conversationNames } = await sb.from("whatsapp_conversations").select("sender_name").eq("phone", s.phone).limit(1);
@@ -65,7 +73,7 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
     nome = conversationName;
   }
   if (opts.saleId || s8.length === 8) {
-    let saleQuery = sb.from("pos_sales").select("id,created_at,sales_channel,status,customer_name,status_cancelamento,shipped_at,expedition_finished_at,expedition_group_id,tracking_code,payment_method");
+    let saleQuery = sb.from("pos_sales").select("id,created_at,sales_channel,status,customer_name,customer_phone,status_cancelamento,shipped_at,expedition_finished_at,expedition_group_id,tracking_code,payment_method");
     saleQuery = opts.saleId ? saleQuery.eq("id", opts.saleId) : saleQuery.eq("phone_suffix8", s8);
     // Pedido original também pelo telefone da reversa/troca (mesmos 8 dígitos): venda "cancelada por troca/devolução" segue valendo para o suporte.
     const linked = new Set<string>();
@@ -78,13 +86,34 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
       reverseRows = (revs ?? []).filter((r: any) => r.codigo_objeto);
     }
     const { data: sales } = await saleQuery.gte("created_at", new Date(Date.now() - 60 * 864e5).toISOString())
-      .in("status", ["completed", "paid"]).order("created_at", { ascending: false }).limit(5);
+      .in("status", ["completed", "paid"]).order("created_at", { ascending: false }).limit(60);
     const extraIds = [...linked].filter((id) => !(sales ?? []).some((x: any) => x.id === id));
     const { data: extra } = extraIds.length
-      ? await sb.from("pos_sales").select("id,created_at,sales_channel,status,customer_name,status_cancelamento,motivo_cancelamento,shipped_at,expedition_finished_at,expedition_group_id,tracking_code,payment_method").in("id", extraIds).in("status", ["completed", "paid"])
+      ? await sb.from("pos_sales").select("id,created_at,sales_channel,status,customer_name,customer_phone,status_cancelamento,motivo_cancelamento,shipped_at,expedition_finished_at,expedition_group_id,tracking_code,payment_method").in("id", extraIds).in("status", ["completed", "paid"])
       : { data: [] };
-    const valid = [...(sales ?? []), ...(extra ?? [])].filter((x: any) => String(x.status_cancelamento ?? "") !== "cancelado" || linked.has(x.id)).slice(0, 5);
+    const valid = [...(sales ?? []), ...(extra ?? [])]
+      .filter((x: any) => String(x.status_cancelamento ?? "") !== "cancelado" || linked.has(x.id))
+      .sort((a: any, b: any) => String(b.created_at).localeCompare(String(a.created_at)));
+    if (s.channel === "whatsapp" && !opts.saleId) {
+      const phoneKey = supportPhoneDddKey(s.phone);
+      const matched = valid.filter((x: any) => supportPhoneDddKey(x.customer_phone) === phoneKey);
+      valid.splice(0, valid.length, ...matched);
+      if (distinctSupportCustomerNames(valid).length > 1) {
+        const challenge = [...conv].reverse().find((m) => m.from === "loja" && m.text.includes(SUPPORT_NAME_QUESTION_MARK));
+        if (!challenge) nameConfirmationRequired = true;
+        else {
+          const answer = [...conv].reverse().find((m) => m.from === "cliente" && m.at > challenge.at)?.text;
+          const named = supportSalesMatchingName(valid, answer);
+          if (named.length) valid.splice(0, valid.length, ...named);
+          else nameConfirmationFailed = true;
+        }
+        if (nameConfirmationRequired || nameConfirmationFailed) valid.splice(0, valid.length);
+      }
+    }
+    if (valid.length > 5) valid.splice(5);
     const ids = valid.map((x: any) => x.id);
+    scopedSaleIds = ids;
+    latestSaleAt = valid[0]?.created_at ?? null;
     for (const x of valid) { saleShip.set(x.id, x.shipped_at ?? null); shipKeys.set(x.id, x.expedition_group_id ? `g:${x.expedition_group_id}` : x.tracking_code ? `t:${x.tracking_code}` : null); } // só data de envio real (sem ela → análise humana)
     const [{ data: items }, { data: simRows }] = await Promise.all([
       ids.length ? sb.from("pos_sale_items").select("sale_id,product_name,size,variant_name,quantity,sku").in("sale_id", ids) : Promise.resolve({ data: [] }),
@@ -103,6 +132,7 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
       if (!prev || String(z.created_at) > String(prev.created_at)) sims.set(z.sale_id, eff);
     }
     nome = conversationName ?? firstName(valid[0]?.customer_name);
+    if (nameConfirmationRequired || nameConfirmationFailed) nome = null;
     orders = valid.map((x: any, i: number) => {
       const ref = `P${i + 1}`; saleIds.set(ref, x.id);
       const its = (items ?? []).filter((it: any) => it.sale_id === x.id).map((it: any, j: number) => {
@@ -117,6 +147,30 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
 
   const deps: SupportContext["deps"] = {
     orders,
+    reverseCode: async (): Promise<SupportReverseCodeContext | null> => {
+      if (!scopedSaleIds.length) return null;
+      const [{ data: revs }, { data: exs }, { data: tds }] = await Promise.all([
+        sb.from("correios_reverse_shipments").select("sale_id,status,codigo_objeto,valid_until,tracking_posted_at,created_at").in("sale_id", scopedSaleIds).order("created_at", { ascending: false }).limit(10),
+        sb.from("exchange_requests").select("sale_id,status,reverse_shipping_code,created_at").in("sale_id", scopedSaleIds).order("created_at", { ascending: false }).limit(10),
+        sb.from("trocas_devolucoes").select("pedido_original_id,status,codigo_postagem_reversa,created_at").in("pedido_original_id", scopedSaleIds).order("created_at", { ascending: false }).limit(10),
+      ]);
+      const rows = [
+        ...(revs ?? []).map((r: any) => ({ saleId: r.sale_id, at: r.created_at, status: r.status, code: r.codigo_objeto, validUntil: r.valid_until, postedAt: r.tracking_posted_at, open: !["postada", "entregue", "cancelada", "cancelado", "concluida", "concluido", "erro"].includes(r.status) })),
+        ...(exs ?? []).map((r: any) => ({ saleId: r.sale_id, at: r.created_at, status: r.status, code: r.reverse_shipping_code, validUntil: null, postedAt: null, open: !["concluido", "concluida", "cancelado", "cancelada", "recusado"].includes(r.status) })),
+        ...(tds ?? []).map((r: any) => ({ saleId: r.pedido_original_id, at: r.created_at, status: r.status, code: r.codigo_postagem_reversa, validUntil: null, postedAt: null, open: !["concluida", "cancelada"].includes(r.status) })),
+      ].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+      const latest = rows[0];
+      const latestSaleId = scopedSaleIds[0];
+      return {
+        latestOrderAt: latestSaleAt,
+        latestRequestAt: latest?.at ?? null,
+        latestOrderHasOpenRequest: rows.some((r) => r.saleId === latestSaleId && r.open),
+        code: latest?.code ?? null,
+        validUntil: latest?.validUntil ? String(latest.validUntil).slice(0, 10) : null,
+        status: latest?.status ?? null,
+        postedAt: latest?.postedAt ?? null,
+      };
+    },
     reverseInfo: async () => reverseRows[0] ? { codigo: String(reverseRows[0].codigo_objeto), valido_ate: reverseRows[0].valid_until ? String(reverseRows[0].valid_until).slice(0, 10) : null } : null,
     checkEligibility: async (ref, tipo, reportedDate, reason) => {
       const id = saleIds.get(ref);
@@ -195,7 +249,7 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
       return { found: true, first_name: candidate.first_name, product: candidate.product, month: candidate.month, confirmed, different_phone: true };
     },
   };
-  return { conv, orders, nome, saleIds, deps, otherInstances, instagramHandle, configure: (value, category = "") => {
+  return { conv, orders, nome, saleIds, deps, otherInstances, instagramHandle, nameConfirmationRequired, nameConfirmationFailed, configure: (value, category = "") => {
     facts = value;
     const target = value.same_subject_instance ?? "";
     deps.consolidation = humanIds.includes(target) && consolidationAllowed(conv, target, category) ? otherInstances.find(i => i.id === target) ?? null : null;

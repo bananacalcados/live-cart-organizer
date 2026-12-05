@@ -41,6 +41,29 @@ export function supportOutboxFunction(provider: string) {
     : null;
 }
 
+/** Só erros confirmados pela Meta permitem outro envio. Timeout/rede/5xx continuam incertos e nunca repetem. */
+export function supportOfficialFallbackReason(error: string | null | undefined): string | null {
+  const e = String(error || '').toLowerCase();
+  if (/fora da janela de 24|131047|janela.{0,30}24 horas/.test(e)) return 'janela_24h_fechada';
+  if (/131026|131021|número restrito|numero restrito|recipient.{0,40}(not allowed|restricted)|destinatário.{0,30}restrito/.test(e)) return 'numero_restrito';
+  if (/131000|131008|131009|131016|erro da plataforma|platform error/.test(e)) return 'erro_plataforma_oficial';
+  return null;
+}
+
+export const SUPPORT_FALLBACK_PREFIX = 'Aqui é o atendimento da Banana Calçados 😊\n\n';
+
+/** Mantém os links intactos se o aviso do novo número fizer a mensagem passar de 1.000 caracteres. */
+export function supportFallbackText(text: string): string {
+  const original = String(text || '').trim();
+  const full = SUPPORT_FALLBACK_PREFIX + original;
+  if (full.length <= 1000) return full;
+  const urls = original.match(/https:\/\/\S+/g) ?? [];
+  const suffix = urls.length ? `\n${urls.join('\n')}` : '';
+  const plain = original.replace(/https:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+  const room = Math.max(0, 1000 - SUPPORT_FALLBACK_PREFIX.length - suffix.length - 2);
+  return `${SUPPORT_FALLBACK_PREFIX}${plain.slice(0, room).trimEnd()}…${suffix}`.slice(0, 1000);
+}
+
 async function invokeError(error: any) {
   if (!error) return null;
   try {
@@ -71,10 +94,10 @@ export async function processSupportOutbox(supabase: any, opts: { wait?: (ms: nu
     const fn = instance?.is_active ? supportOutboxFunction(instance.provider) : null;
     const message = job.text + (job.link ? `\n${job.link}` : '');
     let providerMessageId: string | null = null;
-    let sendError: string | null = fn ? null : 'Instância inativa ou provedor não suportado';
+    let sendError: string | null = job.error ? String(job.error) : fn ? null : 'Instância inativa ou provedor não suportado';
     let data: any = null;
 
-    if (fn && message.length <= 1000) {
+    if (fn && !sendError && message.length <= 1000) {
       // Instagram: até 3 tentativas só para erro de plataforma (HTML/5xx), e só se o histórico
       // confirmar que nada saiu (instagram-dm-send grava o envio ao concluir). WhatsApp não repete envio incerto.
       for (let attempt = 0; ; attempt++) {
@@ -124,7 +147,17 @@ export async function processSupportOutbox(supabase: any, opts: { wait?: (ms: nu
     } else {
       await supabase.from('support_outbox').update({ status: 'failed', error: String(sendError).slice(0, 1000) })
         .eq('id', job.id).eq('status', 'pending').eq('claimed_at', job.claimed_at);
-      if (job.suggestion_id) await supabase.from('support_auto_suggestions').update({ status: 'nova', decision: 'fila', reason: 'erro_envio_automatico', auto_send_after: null }).eq('id', job.suggestion_id);
+      let fallbackId: string | null = null;
+      const fallbackReason = instance?.provider === 'meta' ? supportOfficialFallbackReason(sendError) : null;
+      if (fallbackReason) {
+        const { data: fallback, error: fallbackError } = await supabase.rpc('support_outbox_official_fallback', {
+          p_failed_id: job.id, p_reason: fallbackReason, p_text: supportFallbackText(message),
+        });
+        if (fallbackError) console.error('support-outbox-fallback', fallbackError.message);
+        fallbackId = fallback?.outbox_id ?? null;
+      }
+      // Só vai para a equipe quando não existe reserva uazapi ou quando ela também falha.
+      if (job.suggestion_id && !fallbackId) await supabase.from('support_auto_suggestions').update({ status: 'nova', decision: 'fila', reason: 'erro_envio_automatico', auto_send_after: null }).eq('id', job.suggestion_id);
       // Falha isolada: o banco move a conversa para "Em suporte" e só pausa o canal com falhas repetidas.
       // Os demais envios do mesmo canal voltam para a fila (respeitando a pausa, se houver); outros canais seguem.
       const sameChannel = rows.slice(jobIndex + 1).filter((r: any) => r.whatsapp_number_id === job.whatsapp_number_id).map((r: any) => r.id);

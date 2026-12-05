@@ -138,10 +138,10 @@ const PROTECTED_HANDOFF = /sensiv|sensív|humano|atendente|equipe_pedida|nf_|cor
 export function freeModeReplaces(o: {
   link?: unknown; linkGroups?: unknown[] | null; tracking?: unknown; refundPolicyAnswer?: boolean; policyAnswer?: boolean;
   consolidation?: unknown; resolved?: boolean; defect?: unknown; correiosAlert?: boolean; publicComment?: boolean;
-  multiOrders?: unknown; lateFee?: unknown; returnFlowPendingLink?: unknown; handoff?: { motivo: string } | null;
+  multiOrders?: unknown; lateFee?: unknown; returnFlowPendingLink?: unknown; reverseCodeAnswer?: unknown; handoff?: { motivo: string } | null;
 }, free: { text: string; handoff: string | null } | null): boolean {
   if (!free || free.handoff || !free.text?.trim()) return false;
   if (o.link || o.linkGroups?.length || o.tracking || o.refundPolicyAnswer || o.policyAnswer || o.consolidation || o.resolved
-    || o.defect || o.correiosAlert || o.publicComment || o.multiOrders || o.lateFee || o.returnFlowPendingLink) return false;
+    || o.defect || o.correiosAlert || o.publicComment || o.multiOrders || o.lateFee || o.returnFlowPendingLink || o.reverseCodeAnswer) return false;
   return !o.handoff || !PROTECTED_HANDOFF.test(o.handoff.motivo);
 }

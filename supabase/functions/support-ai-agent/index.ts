@@ -15,10 +15,11 @@ import { notifyAiOutagePause, notifyBudget, notifyCorreiosRefusal } from "../_sh
 import { hasPendingCustomerRequest, humanRepliedRecently } from "../_shared/support-policy.ts";
 import { runSupportAiWithRetry, SUPPORT_CLAUDE_AGENT_MODEL, SUPPORT_CLAUDE_TRIAGE_MODEL, type SupportAiAttempt } from "../_shared/support-ai-retry.ts";
 import { currentCustomerText, returnFlowContinuation, type ReturnFlowContext } from "../_shared/support-return-flow.ts";
+import { SUPPORT_NAME_QUESTION_MARK } from "../_shared/support-phone.ts";
 import { languageModel } from "../_shared/support-ai.ts";
 import {
   humanHandoffText, inFreeModeCohort, freeModeReplaces, invoiceCheckText, invoiceDecision, invoiceSendText, isClosingThanks, isHumanRequest, isInvoiceRequest,
-  rulesBlock, runFreeAgent, withAiDisclosure,
+  rulesBlock, runFreeAgent, withAiDisclosure, type FreeOutcome,
 } from "../_shared/support-free-mode.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret" };
@@ -120,6 +121,14 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
     }
     return json({ ok: true, decision: patch.decision, reason: patch.reason });
   };
+  if (ctx.nameConfirmationRequired) {
+    return settle({ status: "nova", decision: "conversa", reason: "identidade_confirmar_nome",
+      suggested_text: disclose(`Encontrei compras em nomes diferentes ligadas a este WhatsApp. Pra localizar o pedido certo, ${SUPPORT_NAME_QUESTION_MARK}?`), would_route_support: false });
+  }
+  if (ctx.nameConfirmationFailed) {
+    return settle({ status: "nova", decision: "fila", reason: "identidade_nome_nao_confirmado", suggested_text: null,
+      would_route_support: true, handoff_summary: "Há nomes diferentes para o mesmo DDD + 8 dígitos e a resposta não confirmou uma única pessoa." });
+  }
   const curText = currentCustomerText(conv);
   if (isPurchaseBanned && bannedPurchaseQuestion(curText)) {
     return settle({ status: 'nova', decision: 'conversa', reason: 'banido_pediu_compra', suggested_text: disclose('Vou encaminhar seu pedido para a equipe da loja.'), would_route_support: true, handoff_summary: 'Cliente banido de compras pediu para comprar. Não vender nem prometer liberação.' });
@@ -205,7 +214,7 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
       return json({ ignored: "caso_ja_resolvido" });
     }
     // Coorte da conversa livre (free_mode_pct): responde de verdade quando o fluxo não tem ação/caso protegido; tudo registrado.
-    let free: { text: string; tools: string[]; handoff: string | null } | null = null; let freeApplied = false;
+    let free: FreeOutcome | null = null; let freeApplied = false;
     if (!isPurchaseBanned && inFreeModeCohort(s.phone, st.free_mode_pct ?? 0)) {
       const t0 = Date.now(); const freeModel = st.ai_agent_model;
       try {

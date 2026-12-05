@@ -1,4 +1,5 @@
 import { reverseValidity } from './correios-reverse-domain.ts';
+import { REVERSE_CODE_WARNING } from './support-reverse-code.ts';
 
 export const CENTRAL_PENDING_TEXT = 'Recebemos seu pedido e vamos te mandar o código em breve.';
 
@@ -7,7 +8,7 @@ export function centralReverseMessage(type: 'troca' | 'devolucao', code: string,
   const after = type === 'troca'
     ? 'O envio da troca é feito em até 2 dias úteis após o recebimento do produto em nossa loja.'
     : 'O estorno da compra é feito em até 2 dias úteis após o recebimento do produto em nossa loja.';
-  return `Oi! Seu código de postagem é *${code}* 😃\n\nValidade: *${valid}*.\n\nColoque o produto em uma caixa (pode ser a original), embale bem e lacre. Depois, leve a uma agência dos Correios e apresente o código. A postagem é gratuita.\n\n${after}`;
+  return `Oi! Seu código de postagem é *${code}* 😃\n\nValidade: *${valid}*.\n\n${REVERSE_CODE_WARNING}\n\nColoque o produto em uma caixa (pode ser a original), embale bem e lacre. Depois, leve a uma agência dos Correios e apresente o código. A postagem é gratuita.\n\n${after}`;
 }
 
 /** Código inequivocamente fictício e determinístico: nunca é enviado aos Correios. */

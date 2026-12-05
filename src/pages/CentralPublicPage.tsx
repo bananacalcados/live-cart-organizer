@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
 import CentralGroupForm, { type CentralGroupSubmit } from '@/components/central/CentralGroupForm';
 import { centralCall, type CentralContext, type CentralOption, type CentralResult, type CentralType } from '@/lib/centralApi';
+import { REVERSE_POSTAGE_WARNING } from '@/lib/reversePostagePolicy';
 
 const labels: Record<string, string> = {
   aprovado: 'Solicitação aprovada', escalado: 'Em análise pela equipe', solicitado: 'Solicitação recebida',
@@ -110,6 +111,7 @@ export default function CentralPublicPage({ type }: { type: CentralType }) {
       <p className="border-l-4 border-primary bg-primary/10 p-4 text-sm leading-relaxed">
         {type === 'troca' ? 'O produto novo só será enviado depois que o produto devolvido chegar à nossa loja e for conferido.' : 'O reembolso será analisado pela equipe depois que o produto devolvido chegar à nossa loja e for conferido.'}
       </p>
+      <p className="rounded-md border border-primary bg-primary/10 p-4 text-sm font-semibold leading-relaxed" role="note">{REVERSE_POSTAGE_WARNING}</p>
       {loading ? <p role="status">Carregando seu pedido…</p> : <>
         {error && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-4">{error}</p>}
         {context && <>

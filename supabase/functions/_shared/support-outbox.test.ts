@@ -1,4 +1,4 @@
-import { supportOutboxPreflight, supportOutboxFunction, SUPPORT_OUTBOX_INSTANCES } from './support-outbox.ts';
+import { supportOutboxPreflight, supportOutboxFunction, SUPPORT_OUTBOX_INSTANCES, supportOfficialFallbackReason, supportFallbackText } from './support-outbox.ts';
 const assert = (v: boolean) => { if (!v) throw new Error('assertion failed'); };
 const base = { instanceId: SUPPORT_OUTBOX_INSTANCES[0], provider: 'uazapi', phone: '5533999999999', text: 'Teste', sentLastHour: 0, now: Date.parse('2026-11-12T12:00:00Z') };
 
@@ -33,4 +33,21 @@ Deno.test('outbox usa o provedor real da instância', () => {
   assert(supportOutboxFunction('wasender') === 'wasender-send-message');
   assert(supportOutboxFunction('zapi') === 'zapi-send-message');
   assert(supportOutboxFunction('outro') === null);
+});
+
+Deno.test('reserva oficial só aceita erro confirmado, nunca timeout ou falha incerta', () => {
+  assert(supportOfficialFallbackReason('Fora da janela de 24 horas da Meta') === 'janela_24h_fechada');
+  assert(supportOfficialFallbackReason('Meta código 131047') === 'janela_24h_fechada');
+  assert(supportOfficialFallbackReason('131026 recipient not allowed') === 'numero_restrito');
+  assert(supportOfficialFallbackReason('platform error 131008') === 'erro_plataforma_oficial');
+  assert(supportOfficialFallbackReason('timeout / fetch failed / HTTP 503') === null);
+});
+
+Deno.test('texto da reserva identifica a loja, cabe no limite e preserva o link', () => {
+  const url = 'https://checkout.bananacalcados.com.br/central/troca/token';
+  const short = supportFallbackText('Resposta de teste\n' + url);
+  assert(short.startsWith('Aqui é o atendimento da Banana Calçados'));
+  const long = supportFallbackText('x'.repeat(995) + '\n' + url);
+  assert(long.length <= 1000);
+  assert(long.includes(url));
 });

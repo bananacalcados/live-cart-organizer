@@ -11,7 +11,8 @@ import { completedRefundText, isRefundPolicyQuestion, refundPolicyAnswer, type S
 import { currentCustomerText, insistsOnReturn, recentCustomerTexts, isSizeComplaint, resolveReturnFlow, returnFlowContinuation, type ReturnFlowContext, type ReturnFlowState } from "./support-return-flow.ts";
 import { instagramDmHandoff } from "./instagram-support.ts";
 import { correiosRefusedCode, hasDefectPhoto, isSensitiveText, mentionsDefect } from "./support-sensitivity.ts";
-import { MULTI_ORDER_MAX, WHICH_PRODUCT_MARK, groupByShipment, groupedLinkText, multiTrackingText, parseProductSelection, recentTrackableOrders, whichProductQuestion } from "./support-multi-orders.ts";
+import { MULTI_ORDER_MAX, WHICH_PRODUCT_MARK, groupByShipment, groupedLinkText, multiTrackingText, parseProductSelection, recentTrackableOrders, reportsNonReceipt, reportsOneOfManyMissing, whichProductQuestion } from "./support-multi-orders.ts";
+import { REVERSE_CODE_WARNING, asksForReverseCode, expiredReverseCodeText, reverseCodeDecision, strongReverseCodeInsistence, validReverseCodeText, type SupportReverseCodeContext } from "./support-reverse-code.ts";
 
 export const TRIAGE_CATEGORIES = ["venda", "troca", "devolucao", "troca_ou_devolucao_ambiguo", "rastreio", "outro_suporte", "nada"] as const;
 export type TriageCategory = typeof TRIAGE_CATEGORIES[number];
@@ -267,6 +268,8 @@ export type AgentDeps = {
   customerReceivedDate?: (ref: string, shippedAt: string | null) => Promise<{ date: string | null; claimed: boolean }>;
   /** Reversa(s) da cliente pelo telefone: código e validade para responder recusa dos Correios. */
   reverseInfo?: () => Promise<{ codigo: string; valido_ate: string | null } | null>;
+  /** Pedido e solicitação mais recentes; consulta preguiçosa só quando a cliente pede código/link. */
+  reverseCode?: () => Promise<SupportReverseCodeContext | null>;
   cpfLookup?: () => Promise<{ found?: boolean; error?: string; first_name?: string; product?: string; month?: string; confirmed?: boolean; different_phone?: boolean }>;
   consultRefund?: (ref: string) => Promise<SupportRefundConsult>;
   returnFlow?: ReturnFlowContext | null;
@@ -296,6 +299,7 @@ export type AgentOutcome = {
   returnFlowState?: ReturnFlowState | null;
   returnFlowReason?: string | null;
   returnFlowPendingLink?: "troca" | "devolucao" | null;
+  reverseCodeAnswer?: "valido" | "vencido";
   multiOrders?: "rastreio_varios_pedidos" | "perguntou_qual_produto";
   /** Um link por pacote físico (refs P1…); 2+ pedidos no mesmo pacote = link agrupado. */
   linkGroups?: { refs: string[]; tipo: "troca" | "devolucao" }[] | null;
@@ -330,7 +334,7 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
     if (!info) return { ...handoff("correios_recusou_codigo", triage.justificativa), correiosAlert: true };
     rec("responder_recusa_correios", {}, { codigo: info.codigo, valido_ate: info.valido_ate });
     const val = info.valido_ate ? ` e vale até ${info.valido_ate.slice(8, 10)}/${info.valido_ate.slice(5, 7)}` : "";
-    return { ...out, correiosAlert: true, text: `${nome ? `${nome}, ` : ""}conferi aqui: seu código de postagem é ${info.codigo}${val}. Do nosso lado está tudo certo e o contrato com os Correios está ativo, sem suspensão nem pendência. ${CORREIOS_RETRY_MARKER} Se recusarem de novo, me manda uma foto da tela com o motivo, tá bom? 😊` };
+    return { ...out, correiosAlert: true, text: `${nome ? `${nome}, ` : ""}conferi aqui: seu código de postagem é ${info.codigo}${val}. Do nosso lado está tudo certo e o contrato com os Correios está ativo, sem suspensão nem pendência. ${CORREIOS_RETRY_MARKER} Se recusarem de novo, me manda uma foto da tela com o motivo, tá bom? 😊\n\n${REVERSE_CODE_WARNING}` };
   }
   if (sensitiveNow && !refundQuestion && !returnFlowContinuation(deps.returnFlow)) return handoff("situacao_sensivel", triage.justificativa);
   if (deps.orders.length && isRefundPolicyQuestion(conv)) {
@@ -347,6 +351,30 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
     // Para liberar 90 dias vale só imagem recebida de verdade; a frase "mandei a foto" sozinha não conta.
     const photoUrl = deps.defectPhoto ? await deps.defectPhoto() : null;
     out.defect = { photo: deps.defectPhoto ? !!photoUrl : hasDefectPhoto(recentCustomer), photoUrl, description: recentCustomer.filter(mentionsDefect).slice(-1)[0]?.slice(0, 300) ?? "" };
+  }
+  if (asksForReverseCode(curText) && deps.reverseCode) {
+    const reverse = await deps.reverseCode();
+    const decision = reverseCodeDecision(reverse, now);
+    rec("consultar_reversa_mais_recente", {}, { decisao: decision, tem_codigo: !!reverse?.code });
+    if (decision === "newer_order") {
+      if (deps.orders.length > MULTI_ORDER_MAX) return handoff("varios_pedidos_mais_de_4", triage.justificativa);
+      out.multiOrders = "perguntou_qual_produto";
+      out.text = whichProductQuestion(nome, null, deps.orders);
+      return out;
+    }
+    if (decision === "unknown") return handoff("codigo_validade_nao_confirmada", triage.justificativa);
+    if (decision === "valid" && reverse?.code) {
+      out.reverseCodeAnswer = "valido";
+      out.text = validReverseCodeText(nome, reverse.code, reverse.validUntil);
+      return out;
+    }
+    if (decision === "expired") {
+      if (defect) return handoff("codigo_vencido_defeito", triage.justificativa);
+      if (strongReverseCodeInsistence(curText)) return handoff("codigo_vencido_insistencia", triage.justificativa);
+      out.reverseCodeAnswer = "vencido";
+      out.text = expiredReverseCodeText(nome, reverse?.validUntil ?? null);
+      return out;
+    }
   }
   const checkEligibility = (ref: string, tipo: "troca" | "devolucao", date?: string | null) => defect ? deps.checkEligibility(ref, tipo, date ?? null, "defeito") : deps.checkEligibility(ref, tipo, date);
   // Só perguntou SE pode trocar/devolver e nenhum pedido foi entregue: responde a política, sem escalar.
@@ -401,7 +429,7 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
   if (deps.orders.length > 1 && !selected) {
     // Rastreio com vários pedidos: responde a situação de cada um (até 4), sem escalar.
     if (triage.categoria === "rastreio" && deps.tracking) {
-      const recent = recentTrackableOrders(deps.orders, now);
+      const recent = recentTrackableOrders(deps.orders, now, reportsNonReceipt(curText));
       if (!recent.length) return handoff("pedido_nao_localizado", triage.justificativa);
       if (recent.length > MULTI_ORDER_MAX) return handoff("varios_pedidos_mais_de_4", triage.justificativa);
       const rows: { order: OrderCtx; info: TrackingInfo }[] = [];
@@ -418,6 +446,12 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
       out.tracking = { ref: rows[0].order.ref, info: rows[0].info };
       out.multiOrders = "rastreio_varios_pedidos";
       out.text = multiTrackingText(nome, rows);
+      const sharedTracking = rows.length >= 2 && !!rows[0].info.url && rows.every((r) => r.info.url === rows[0].info.url);
+      if (sharedTracking && reportsOneOfManyMissing(curText)) {
+        const motivo = `possivel_erro_expedicao: ${rows.length} pedidos, 1 rastreio`;
+        rec("rastreio_compartilhado_sem_um_pedido", { pedidos: rows.map((r) => r.order.ref) }, { motivo });
+        out.handoff = { motivo, resumo: `${rows.length} pedidos da cliente usam o mesmo rastreio e ela relatou que um não chegou.` };
+      }
       return out;
     }
     // Troca/devolução com vários pedidos: uma pergunta listando os elegíveis, sem link.
@@ -696,11 +730,13 @@ CONTEXTO DO SISTEMA (não invente nada além disso):
 }
 
 /** Decisão final é do sistema, a partir das ações validadas. */
-export function finalDecision(o: Pick<AgentOutcome, "link" | "handoff"> & { tracking?: AgentOutcome["tracking"]; consolidation?: AgentOutcome["consolidation"]; resolved?: boolean; policyAnswer?: boolean; refundPolicyAnswer?: boolean; prazoPorEnvio?: boolean; prazoPorRecebimentoInformado?: boolean; multiOrders?: AgentOutcome["multiOrders"]; linkGroups?: AgentOutcome["linkGroups"] }, orders: OrderCtx[]): { decision: string; reason: string } {
+export function finalDecision(o: Pick<AgentOutcome, "link" | "handoff"> & { tracking?: AgentOutcome["tracking"]; consolidation?: AgentOutcome["consolidation"]; resolved?: boolean; policyAnswer?: boolean; refundPolicyAnswer?: boolean; prazoPorEnvio?: boolean; prazoPorRecebimentoInformado?: boolean; reverseCodeAnswer?: AgentOutcome["reverseCodeAnswer"]; multiOrders?: AgentOutcome["multiOrders"]; linkGroups?: AgentOutcome["linkGroups"] }, orders: OrderCtx[]): { decision: string; reason: string } {
   if (o.resolved) return { decision: "nada", reason: "caso_ja_resolvido" };
   if (o.refundPolicyAnswer) return { decision: "conversa", reason: "prazo_reembolso_respondido" };
   if (o.policyAnswer) return { decision: "conversa", reason: "politica_troca_respondida" };
   if (o.consolidation) return { decision: "consolidar_em_outra_instancia", reason: "atendimento_humano_mesmo_assunto:" + o.consolidation.id };
+  if (o.reverseCodeAnswer) return { decision: "conversa", reason: o.reverseCodeAnswer === "valido" ? "codigo_postagem_valido_reenviado" : "codigo_postagem_vencido_sem_reemissao" };
+  if (o.handoff?.motivo.startsWith("possivel_erro_expedicao:") && o.tracking) return { decision: "conversa", reason: o.handoff.motivo };
   if (o.handoff) return { decision: "fila", reason: "ia_escalou:" + o.handoff.motivo };
   if (o.linkGroups?.length) return { decision: "enviar_link", reason: o.linkGroups.length > 1 ? "links_por_envio" : o.linkGroups[0].refs.length > 1 ? "link_agrupado_envio" : "um_pedido_elegivel" };
   if (o.link) return { decision: "enviar_link", reason: o.prazoPorRecebimentoInformado ? "prazo_pela_data_informada_pela_cliente" : o.prazoPorEnvio ? "prazo_garantido_pela_data_de_envio" : "um_pedido_elegivel" };
