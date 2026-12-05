@@ -1,3 +1,4 @@
+import { resolveSelfServiceInstallments, DEFAULT_INSTALLMENT_CONFIG } from "@/lib/installmentRules";
 import { LiveInstallmentPreselect } from "@/components/events/LiveInstallmentPreselect";
 import { useState, useEffect, useRef } from "react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -137,6 +138,14 @@ export function CustomerFichaPanel({ order, onClose, className, getPixChannel }:
   /** Qual link os botões usam: checkout do pedido ou área de membros autenticada. */
   const [linkMode, setLinkMode] = useState<"checkout" | "member" | "live">("member");
   const event = useEventStore((s) => s.events.find((e) => e.id === order.event_id));
+  const [eventInstallments, setEventInstallments] = useState<{ max: number | null; min: number | null } | null>(null);
+  useEffect(() => {
+    if (!order.event_id) { setEventInstallments(null); return; }
+    let cancelled = false;
+    supabase.from("events").select("installment_max, installment_min_value").eq("id", order.event_id).maybeSingle()
+      .then(({ data }) => { if (!cancelled) setEventInstallments(data ? { max: (data as any).installment_max ?? null, min: (data as any).installment_min_value ?? null } : null); });
+    return () => { cancelled = true; };
+  }, [order.event_id]);
   const liveCartLink = liveStaffCartLink(event as (typeof event & { operation_mode?: string; self_service_slug?: string }), order.id);
   const lastDraftRef = useRef<Record<string, string> | null>(null);
   const sellerTouchedRef = useRef<Set<string>>(new Set());
@@ -895,7 +904,7 @@ export function CustomerFichaPanel({ order, onClose, className, getPixChannel }:
           <SplitPaymentSetupButton
             orderId={order.id}
             total={getOrderFinalValue(order)}
-            maxInstallments={6}
+            maxInstallments={resolveSelfServiceInstallments(DEFAULT_INSTALLMENT_CONFIG, getOrderFinalValue(order), eventInstallments?.max, eventInstallments?.min).interest_free_installments}
           />
         )}
         {isRealOrder && !order.is_paid && (
