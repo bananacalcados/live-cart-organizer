@@ -26,6 +26,7 @@ import { ColorSizeMultiCombobox } from "@/components/inventory/ColorSizeMultiCom
 import { GENDER_VALUES } from "@/lib/productGender";
 import { ProductColorPhotos } from "@/components/inventory/ProductColorPhotos";
 import { normalizeVariantOverride, splitOverridesOnParentChange } from "@/lib/variantPriceOverride";
+import { hasPositiveProductCost, hasPositiveVariantCost, PRODUCT_COST_REQUIRED } from "@/lib/productCostValidation";
 
 interface VariantRow {
   id?: string;                 // existente
@@ -334,6 +335,10 @@ export function ProductEditDialog({ masterId, open, onOpenChange, onSaved }: Pro
 
   async function handleSave(rows: VariantRow[] = variants) {
     if (!masterId) return;
+    if (rows.some((v) => !v.id && !hasPositiveVariantCost(costPrice, v.cost_price_override))) {
+      toast.error(PRODUCT_COST_REQUIRED);
+      return;
+    }
     if (!name.trim()) { toast.error("Informe o nome."); return; }
 
     // Valida formato de cor/tamanho em todas as variações preenchidas
@@ -759,6 +764,7 @@ export function ProductEditDialog({ masterId, open, onOpenChange, onSaved }: Pro
                 <div>
                   <Label>Preço de Custo (R$)</Label>
                   <Input type="number" step="0.01" value={costPrice} onChange={(e) => setCostPrice(e.target.value)} />
+                  {!hasPositiveProductCost(costPrice) && <p className="mt-1 text-sm text-destructive">Produto antigo sem custo. A edição continua permitida; novas variações precisam de custo.</p>}
                 </div>
                 <div>
                   <Label>Preço de Venda (R$)</Label>
@@ -1082,7 +1088,8 @@ export function ProductEditDialog({ masterId, open, onOpenChange, onSaved }: Pro
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
             Cancelar
           </Button>
-          <Button onClick={handleSaveClick} disabled={saving || loading}>
+          {variants.some((v) => !v.id && !hasPositiveVariantCost(costPrice, v.cost_price_override)) && <p role="alert" className="text-sm text-destructive">{PRODUCT_COST_REQUIRED}</p>}
+          <Button onClick={handleSaveClick} disabled={saving || loading || variants.some((v) => !v.id && !hasPositiveVariantCost(costPrice, v.cost_price_override))}>
             {saving ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Save className="h-4 w-4 mr-1" />}
             Salvar Alterações
           </Button>

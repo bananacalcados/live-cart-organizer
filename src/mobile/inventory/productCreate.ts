@@ -1,5 +1,6 @@
 import { isValidColor, isValidSize } from "@/lib/variantValidation";
 import { normalizeVariantOverride } from "@/lib/variantPriceOverride";
+import { hasPositiveProductCost, hasPositiveVariantCost, PRODUCT_COST_REQUIRED } from "@/lib/productCostValidation";
 
 /** Mesmos padrões do formulário "Novo produto" do computador (ProductMasterForm). */
 export const DESKTOP_DEFAULTS = { ncm: "64039900", cest: "", weight: "0.8", height: "12", width: "32", length: "22", origem: "0", unidade: "UN" };
@@ -54,6 +55,7 @@ export function validateCreate(m: MasterDraft, storeId: string, variants: Varian
   if (!m.name.trim()) return "Informe o nome do produto.";
   if (!storeId) return "Escolha a loja que receberá o estoque inicial.";
   if (!variants.length) return "Adicione pelo menos uma variação.";
+  if (!hasPositiveProductCost(m.costPrice) || variants.some((v) => !hasPositiveVariantCost(m.costPrice, v.cost))) return PRODUCT_COST_REQUIRED;
   for (const v of variants) {
     if (!v.color || !v.size) return "Todas as variações precisam de cor e tamanho.";
     if (!isValidSize(v.size)) return `Tamanho inválido: "${v.size}". Use números (39, 34/35) ou PP/P/M/G/GG.`;

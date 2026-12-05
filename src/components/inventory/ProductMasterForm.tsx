@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
 import { normalizeVariantOverride } from "@/lib/variantPriceOverride";
+import { hasPositiveProductCost, hasPositiveVariantCost, PRODUCT_COST_REQUIRED } from "@/lib/productCostValidation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -201,6 +202,10 @@ export function ProductMasterForm({ open, onOpenChange, onCreated, initial, init
   }, [variants]);
 
   async function handleSave() {
+    if (!hasPositiveProductCost(costPrice) || variants.some((v) => !hasPositiveVariantCost(costPrice, v.cost_price_override))) {
+      toast.error(PRODUCT_COST_REQUIRED);
+      return;
+    }
     if (!name.trim()) {
       toast.error("Informe o nome do produto.");
       return;
@@ -449,6 +454,7 @@ export function ProductMasterForm({ open, onOpenChange, onCreated, initial, init
               <div>
                 <Label>Preço de Custo (R$)</Label>
                 <Input type="number" step="0.01" value={costPrice} onChange={(e) => setCostPrice(e.target.value)} />
+                {!hasPositiveProductCost(costPrice) && <p role="alert" className="mt-1 text-sm text-destructive">{PRODUCT_COST_REQUIRED}</p>}
               </div>
               <div>
                 <Label>Preço de Venda (R$)</Label>
@@ -631,7 +637,7 @@ export function ProductMasterForm({ open, onOpenChange, onCreated, initial, init
       <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
         Cancelar
       </Button>
-      <Button onClick={handleSave} disabled={saving}>
+      <Button onClick={handleSave} disabled={saving || !hasPositiveProductCost(costPrice) || variants.some((v) => !hasPositiveVariantCost(costPrice, v.cost_price_override))}>
         {saving ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Plus className="h-4 w-4 mr-1" />}
         Criar Produto
       </Button>

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { GENDER_VALUES } from "@/lib/productGender";
+import { hasPositiveProductCost, hasPositiveVariantCost, PRODUCT_COST_REQUIRED } from "@/lib/productCostValidation";
 import { isValidColor, isValidSize, sanitizeColorInput, sanitizeSizeInput } from "@/lib/variantValidation";
 import { PickerField, PickerSheet } from "./PickerSheet";
 import { STOCK_LABEL_STORES, applyStockLabelBatch } from "@/lib/labels/stockLabelApi";
@@ -76,10 +77,11 @@ export function MasterFields({ m, set, nameHints }: { m: MasterDraft; set: (p: P
         {sheet === "gender" && <PickerSheet title="Gênero" options={["—", ...GENDER_VALUES]} selected={[m.gender || "—"]}
           onClose={(v) => { setSheet(null); if (v) set({ gender: v[0] === "—" ? "" : v[0] }); }} />}
       </Section>
-      <Section title="Preço e custo" summary={`Venda ${m.salePrice || "—"} · Custo ${m.costPrice || "—"}`}>
+      <Section title="Preço e custo" warn={!hasPositiveProductCost(m.costPrice)} summary={`Venda ${m.salePrice || "—"} · Custo ${m.costPrice || "—"}`}>
         <div><label className={lbl}>Preço de venda (R$)</label><Input className={big} inputMode="decimal" value={m.salePrice} onChange={(e) => set({ salePrice: e.target.value.replace(",", ".") })} /></div>
         <div><label className={lbl}>Preço de custo (R$)</label><Input className={big} inputMode="decimal" value={m.costPrice} onChange={(e) => set({ costPrice: e.target.value.replace(",", ".") })} /></div>
       </Section>
+      {!hasPositiveProductCost(m.costPrice) && <p className="text-sm text-destructive">Custo não preenchido. Para criar um produto novo, preencha o preço de custo. Produtos antigos podem ser editados.</p>}
       <Section title="Fiscal" warn={warns.length > 0}
         summary={`NCM ${m.ncm || "—"} · CEST ${m.cest || "—"} · Origem ${DESKTOP_DEFAULTS.origem} · ${DESKTOP_DEFAULTS.unidade}${warns.length ? " · Falta: " + warns.join(", ") : ""}`}>
         <div><label className={lbl}>NCM</label><Input className={big} inputMode="numeric" value={m.ncm} onChange={(e) => set({ ncm: e.target.value })} /></div>
@@ -304,7 +306,8 @@ export function MobileNewProduct({ shell: Shell }: { shell: ShellT }) {
     } finally { setBusy(false); }
   }
   const pairs = rows.reduce((a, r) => a + parseQty(r.qty), 0);
-  const nextOk = step === 0 ? !!m.name.trim() && !exact : step === 1 ? combos.length > 0 : step === 2 ? !!storeId : true;
+  const validCost = hasPositiveProductCost(m.costPrice) && rows.every((r) => hasPositiveVariantCost(m.costPrice, r.cost));
+  const nextOk = step === 0 ? !!m.name.trim() && !exact && hasPositiveProductCost(m.costPrice) : step === 1 ? combos.length > 0 : step === 2 ? !!storeId : true;
   const hintBox = (
     <>
       {(exact || dupId) && <p className="mt-1 text-sm text-destructive">Já existe um produto com esse nome. <Link className="underline" to={`/m/estoque/produto/${exact?.id || dupId}`}>Abrir o existente</Link></p>}
@@ -333,11 +336,12 @@ export function MobileNewProduct({ shell: Shell }: { shell: ShellT }) {
           <p className="text-xs text-muted-foreground">Nada é publicado na Shopify.</p>
         </section>
       )}
+      {!validCost && <p role="alert" className="text-sm text-destructive">{PRODUCT_COST_REQUIRED}</p>}
       <div className="grid grid-cols-2 gap-2">
         <Button variant="outline" className="h-14" disabled={step === 0 || busy} onClick={() => setStep(step - 1)}>Voltar</Button>
         {step < 3
           ? <Button className="h-14" disabled={!nextOk} onClick={() => setStep(step + 1)}>Continuar</Button>
-          : <Button className="h-14" disabled={busy || !!dupId} onClick={create}>{busy ? <Loader2 className="h-5 w-5 animate-spin" /> : "Criar produto"}</Button>}
+          : <Button className="h-14" disabled={busy || !!dupId || !validCost} onClick={create}>{busy ? <Loader2 className="h-5 w-5 animate-spin" /> : "Criar produto"}</Button>}
       </div>
     </Shell>
   );
@@ -370,12 +374,16 @@ export function MobileAddVariants({ shell: Shell }: { shell: ShellT }) {
   if (!data?.master) return <Shell title="Adicionar cor / tamanho" back><Loader2 className="mx-auto h-6 w-6 animate-spin" /></Shell>;
   if (result) return <Success shell={Shell} result={result} name={data.master.name} price={data.master.sale_price} />;
   async function save() {
-    const err = validateCreate({ ...emptyMaster(), name: data!.master.name }, storeId, rows);
+    const master = data?.master;
+    if (!master) return;
+    const validationCost = hasPositiveProductCost(master.cost_price) ? String(master.cost_price) : rows[0]?.cost || "";
+    const err = validateCreate({ ...emptyMaster(), name: master.name, costPrice: validationCost }, storeId, rows);
     if (err) { toast.error(err); return; }
+    if (rows.some((r) => !hasPositiveVariantCost(master.cost_price, r.cost))) { toast.error(PRODUCT_COST_REQUIRED); return; }
     setBusy(true);
     try {
       const { data: r, error } = await (supabase.rpc as any)("mobile_add_variants", {
-        p_request_id: requestId, p_master_id: masterId, p_variants: variantsPayload(rows, String(data!.master.cost_price ?? ""), String(data!.master.sale_price ?? "")), p_store_id: storeId,
+        p_request_id: requestId, p_master_id: masterId, p_variants: variantsPayload(rows, String(master.cost_price ?? ""), String(master.sale_price ?? "")), p_store_id: storeId,
       });
       if (error) throw error;
       setResult(r);
@@ -391,7 +399,8 @@ export function MobileAddVariants({ shell: Shell }: { shell: ShellT }) {
       <StorePicker value={storeId} onChange={setStoreId} />
       <p className="text-sm">Serão criadas <b>{rows.length}</b> variações{existing.length ? ` (${existing.length} já existem)` : ""}:</p>
       <QtyList rows={rows} setRows={setRows} existing={existing} />
-      <Button className="h-14 w-full text-base" disabled={busy || !rows.length || !storeId} onClick={save}>{busy ? <Loader2 className="h-5 w-5 animate-spin" /> : "Criar variações"}</Button>
+      {rows.some((r) => !hasPositiveVariantCost(data.master.cost_price, r.cost)) && <p role="alert" className="text-sm text-destructive">{PRODUCT_COST_REQUIRED}. Informe o custo próprio em Avançado.</p>}
+      <Button className="h-14 w-full text-base" disabled={busy || !rows.length || !storeId || rows.some((r) => !hasPositiveVariantCost(data.master.cost_price, r.cost))} onClick={save}>{busy ? <Loader2 className="h-5 w-5 animate-spin" /> : "Criar variações"}</Button>
     </Shell>
   );
 }

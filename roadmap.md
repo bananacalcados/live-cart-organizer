@@ -296,3 +296,8 @@
 - [x] A/B/D: fonte privada entre lives, dois telefones sem fundir fichas, gate e reaproveitamento da equipe, exclusão de lembrete incompleto. Servidor aplicado/implantado; ficha não publicada.
 - [x] Testes descartáveis reais + 96 unitários; ficha 1280/390px com respostas fictícias, sem mensagens reais; aplicação conferida.
 - [ ] C/E: confirmação em um toque, endereço mascarado, envio após prazo e configurações — adiados pela exceção autorizada para preservar a live em andamento; aguardam janela segura, sem publicação. Detalhes em docs/live/CADASTRO-VITALICIO-2026-12-05.md.
+
+## Custo obrigatório para novos produtos — telas (05/12)
+- [x] Mapear entradas manuais/importações/automáticas e relatar os riscos da trava futura.
+- [x] Bloquear criação manual/variações e linhas de importação sem custo; edição antiga apenas avisa.
+- [x] Relatório de 129 variações/182 pares/64 grupos, 52 testes e criação mobile simulada + botão desktop conferidos; sem servidor nem publicação.

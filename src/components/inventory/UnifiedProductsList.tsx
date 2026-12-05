@@ -24,6 +24,7 @@ import { ProductLabelPrintDialog, type LabelItem } from "./ProductLabelPrintDial
 import { ProductFiltersBar, matchesProductFilters, emptyProductFilters, type ProductFilters } from "./ProductFiltersBar";
 import { MultiStoreBalanceDialog, type BalanceStoreRow } from "./MultiStoreBalanceDialog";
 import { GradeStockEntryDialog } from "./GradeStockEntryDialog";
+import { hasPositiveProductCost } from "@/lib/productCostValidation";
 
 interface MasterData {
   parent_sku: string;
@@ -1049,6 +1050,7 @@ function MasterEditDialog({
                 <div>
                   <Label>Custo (R$) *</Label>
                   <Input type="number" step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} />
+                  {!hasPositiveProductCost(cost) && <p className="mt-1 text-sm text-destructive">Produto antigo sem custo. A edição continua permitida.</p>}
                 </div>
                 <div>
                   <Label>Preço de venda (R$) *</Label>
@@ -1324,6 +1326,7 @@ function PosSkuEditDialog({
                 <div>
                   <Label>Custo (R$)</Label>
                   <Input type="number" step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} />
+                  {!hasPositiveProductCost(cost) && <p className="mt-1 text-sm text-destructive">Produto antigo sem custo. A edição continua permitida.</p>}
                 </div>
               </div>
               <div className="flex justify-end">

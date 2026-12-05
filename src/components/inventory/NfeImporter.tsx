@@ -8,6 +8,7 @@ import { Upload, FileText, Loader2, CheckCircle2, AlertCircle, Trash2, Edit, Pac
 import { toast } from "sonner";
 import { parseNfeXml } from "@/lib/nfeXmlParser";
 import { NfeDetailEditor } from "./NfeDetailEditor";
+import { partitionProductCostRows } from "@/lib/productCostValidation";
 
 interface Invoice {
   id: string;
@@ -30,6 +31,7 @@ export function NfeImporter() {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [excludedLines, setExcludedLines] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function load() {
@@ -56,6 +58,13 @@ export function NfeImporter() {
     try {
       const xml = await file.text();
       const parsed = parseNfeXml(xml);
+      const numberedItems = parsed.items.map((it, idx) => ({ ...it, line_number: it.line_number ?? idx + 1 }));
+      const { accepted, rejected } = partitionProductCostRows(numberedItems, (it) => it.unit_cost);
+      setExcludedLines(rejected.map((it) => `Linha ${it.line_number}: ${it.description}`));
+      if (!accepted.length) {
+        toast.error("Nenhuma linha importada. Preencha o preço de custo para salvar");
+        return;
+      }
 
       // Verifica se já existe
       if (parsed.nfe_key) {
@@ -97,11 +106,11 @@ export function NfeImporter() {
       if (error) throw error;
 
       // Insere itens
-      if (parsed.items.length > 0) {
+      if (accepted.length > 0) {
         const { error: itErr } = await supabase
           .from("purchase_invoice_items")
           .insert(
-            parsed.items.map((it, idx) => ({
+            accepted.map((it, idx) => ({
               invoice_id: data.id,
               line_number: it.line_number ?? idx + 1,
               supplier_product_code: it.supplier_product_code,
@@ -135,7 +144,7 @@ export function NfeImporter() {
         if (insErr) throw insErr;
       }
 
-      toast.success(`NF-e importada: ${parsed.items.length} itens, ${parsed.installments.length} parcelas.`);
+      toast.success(`NF-e importada: ${accepted.length} itens, ${parsed.installments.length} parcelas.${rejected.length ? ` ${rejected.length} linha(s) sem custo ficaram de fora.` : ""}`);
       setEditingId(data.id);
       load();
     } catch (err: any) {
@@ -174,6 +183,10 @@ export function NfeImporter() {
 
   return (
     <div className="space-y-4">
+      {excludedLines.length > 0 && <section role="alert" className="rounded-md border border-destructive p-3 text-sm text-destructive">
+        <p className="font-semibold">Linhas não importadas: preencha o preço de custo para salvar</p>
+        <ul className="mt-2 list-inside list-disc">{excludedLines.map((line) => <li key={line}>{line}</li>)}</ul>
+      </section>}
       <Card>
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">

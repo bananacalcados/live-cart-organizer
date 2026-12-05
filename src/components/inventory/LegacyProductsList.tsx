@@ -26,6 +26,7 @@ import { ProductFiltersBar, matchesProductFilters, emptyProductFilters, type Pro
 import { toast } from "sonner";
 import { useProductColorPhotosMode } from "@/hooks/useProductColorPhotosMode";
 import { firstLegacyThumbnails, legacySummaryMap } from "./legacyProductSummary";
+import { hasPositiveProductCost, PRODUCT_COST_REQUIRED } from "@/lib/productCostValidation";
 
 interface Master {
   id: string;
@@ -96,6 +97,7 @@ export function LegacyProductsList() {
   const [unifyOpen, setUnifyOpen] = useState(false);
   const [unifyMode, setUnifyMode] = useState<"new" | "existing">("new");
   const [newParentName, setNewParentName] = useState("");
+  const [newParentCost, setNewParentCost] = useState("");
   const [parentSearch, setParentSearch] = useState("");
   const [parentResults, setParentResults] = useState<Master[]>([]);
   const [parentTargetId, setParentTargetId] = useState<string | null>(null);
@@ -511,6 +513,7 @@ export function LegacyProductsList() {
     }
     setUnifyMode("new");
     setNewParentName("");
+    setNewParentCost("");
     setParentSearch("");
     setParentResults([]);
     setParentTargetId(null);
@@ -520,6 +523,7 @@ export function LegacyProductsList() {
   async function doUnify() {
     const sources = Array.from(selected);
     if (sources.length === 0) return;
+    if (unifyMode === "new" && !hasPositiveProductCost(newParentCost)) { toast.error(PRODUCT_COST_REQUIRED); return; }
     setMerging(true);
     try {
       let targetId: string;
@@ -528,7 +532,7 @@ export function LegacyProductsList() {
         if (!name) { toast.error("Informe o nome do produto pai."); setMerging(false); return; }
         const { data: created, error: cErr } = await supabase
           .from("products_master")
-          .insert({ name } as any)
+          .insert({ name, cost_price: Number(newParentCost) } as any)
           .select("id")
           .single();
         if (cErr) throw cErr;
@@ -912,6 +916,9 @@ export function LegacyProductsList() {
               <p className="text-xs text-muted-foreground">
                 Um novo produto pai será criado e as variações selecionadas ficarão abaixo dele.
               </p>
+              <Label>Preço de custo (R$)</Label>
+              <Input type="number" step="0.01" value={newParentCost} onChange={(e) => setNewParentCost(e.target.value)} />
+              {!hasPositiveProductCost(newParentCost) && <p role="alert" className="text-sm text-destructive">{PRODUCT_COST_REQUIRED}</p>}
             </div>
           ) : (
             <div className="space-y-2">
@@ -949,7 +956,7 @@ export function LegacyProductsList() {
 
           <DialogFooter>
             <Button variant="ghost" onClick={() => setUnifyOpen(false)} disabled={merging}>Cancelar</Button>
-            <Button onClick={doUnify} disabled={merging} className="gap-1">
+            <Button onClick={doUnify} disabled={merging || (unifyMode === "new" && !hasPositiveProductCost(newParentCost))} className="gap-1">
               {merging ? <Loader2 className="h-4 w-4 animate-spin" /> : <GitMerge className="h-4 w-4" />}
               Unificar
             </Button>

@@ -22,6 +22,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { CapturePhotoScanner } from "@/components/inventory/CapturePhotoScanner";
+import { hasPositiveProductCost, PRODUCT_COST_REQUIRED } from "@/lib/productCostValidation";
 
 interface CaptureSession {
   id: string;
@@ -214,6 +215,10 @@ export function ProductCaptureTab({ storeId, storeName }: Props) {
   };
 
   const handleAddItem = async () => {
+    if (!hasPositiveProductCost(newCostPrice)) {
+      toast.error(PRODUCT_COST_REQUIRED);
+      return;
+    }
     if (!session || !scannedBarcode || !newParentCode || !newProductName) {
       toast.error("Preencha código pai e nome do produto");
       return;
@@ -291,6 +296,10 @@ export function ProductCaptureTab({ storeId, storeName }: Props) {
   const handleSendToTiny = async (parentCode: string) => {
     const group = grouped.find(g => g.parentCode === parentCode);
     if (!group) return;
+    if (group.items.some((i) => !hasPositiveProductCost(i.cost_price))) {
+      toast.error(`${PRODUCT_COST_REQUIRED}: ${group.productName}`);
+      return;
+    }
 
     setSendingParent(parentCode);
     try {
@@ -304,6 +313,7 @@ export function ProductCaptureTab({ storeId, storeName }: Props) {
           size: i.size || null,
           color: i.color || null,
           price: Number(i.price) || 0,
+          cost_price: Number(i.cost_price),
           barcode: i.barcode,
           stock: Number(i.quantity) || 0,
           parent_sku: group.parentCode || null,
@@ -713,6 +723,7 @@ th{background:#f5f5f5;font-weight:600}
                                     className="h-7 w-20 text-xs"
                                     placeholder="0,00"
                                   />
+                                  {!hasPositiveProductCost(item.cost_price) && <span className="text-xs text-destructive">Sem custo; edição permitida</span>}
                                 </div>
                               </div>
                             </div>
@@ -875,7 +886,8 @@ th{background:#f5f5f5;font-weight:600}
             <Button variant="outline" onClick={() => setShowNewItemDialog(false)}>
               Cancelar
             </Button>
-            <Button onClick={handleAddItem} disabled={!newParentCode || !newProductName}>
+            {!hasPositiveProductCost(newCostPrice) && <p role="alert" className="text-sm text-destructive">{PRODUCT_COST_REQUIRED}</p>}
+            <Button onClick={handleAddItem} disabled={!newParentCode || !newProductName || !hasPositiveProductCost(newCostPrice)}>
               Adicionar
             </Button>
           </DialogFooter>

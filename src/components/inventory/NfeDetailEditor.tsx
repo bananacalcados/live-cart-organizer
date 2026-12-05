@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { ProductMasterForm } from "./ProductMasterForm";
 import { ExistingParentSearchDialog } from "./ExistingParentSearchDialog";
 import { ColorSizeCombobox } from "./ColorSizeCombobox";
+import { hasPositiveProductCost, partitionProductCostRows } from "@/lib/productCostValidation";
 
 interface Invoice {
   id: string;
@@ -211,9 +212,16 @@ export function NfeDetailEditor({
   }
 
   // ---- Criar novo produto pai a partir das linhas selecionadas ----
+  const invalidCostItems = items.filter((i) => !i.master_id && !i.linked_parent_sku && !hasPositiveProductCost(i.unit_cost));
+  function eligibleIds(ids: string[]) {
+    const { accepted, rejected } = partitionProductCostRows(items.filter((i) => ids.includes(i.id)), (i) => i.unit_cost);
+    if (rejected.length) toast.warning(`Sem custo, ficaram de fora: ${rejected.map((i) => `linha ${i.line_number ?? "—"} (${i.description})`).join(", ")}`);
+    return accepted.map((i) => i.id);
+  }
   function openCreateFromSelected() {
     if (!stockStoreId) { toast.error("Escolha a loja que recebe o estoque."); return; }
-    const sel = items.filter((i) => selectedIds.has(i.id));
+    const ids = eligibleIds([...selectedIds]);
+    const sel = items.filter((i) => ids.includes(i.id));
     if (!sel.length) return;
     setProductFormItemIds(sel.map((i) => i.id));
     setProductInitial({
@@ -234,6 +242,7 @@ export function NfeDetailEditor({
   // Passo 1: prévia (dry_run) — mostra quais variações são NOVAS vs ATUALIZADAS antes de gravar.
   async function requestLink(parentSku: string, ids: string[], parentName = "") {
     if (!stockStoreId) { toast.error("Escolha a loja que recebe o estoque."); return; }
+    ids = eligibleIds(ids);
     if (!ids.length) return;
     setPreviewLoading(true);
     try {
@@ -260,6 +269,7 @@ export function NfeDetailEditor({
   // Passo 2: confirma e grava de fato.
   async function linkToParent(parentSku: string, ids: string[]) {
     if (!stockStoreId) { toast.error("Escolha a loja que recebe o estoque."); return; }
+    ids = eligibleIds(ids);
     if (!ids.length) return;
     setLinking(true);
     try {
@@ -463,6 +473,10 @@ export function NfeDetailEditor({
         />
       )}
 
+              {invalidCostItems.length > 0 && <section role="alert" className="rounded-md border border-destructive p-3 text-sm text-destructive">
+                <p>Preencha o preço de custo para salvar. Estas linhas ficam de fora da criação e da entrada:</p>
+                <ul className="mt-1 list-inside list-disc">{invalidCostItems.map((i) => <li key={i.id}>Linha {i.line_number ?? "—"}: {i.description}</li>)}</ul>
+              </section>}
               <div className="space-y-2 max-h-[50vh] overflow-y-auto">
                 {items.map((it) => {
                   const isLinked = !!it.master_id || !!it.linked_parent_sku;

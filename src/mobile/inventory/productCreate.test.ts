@@ -20,7 +20,7 @@ describe("criar produto pelo celular", () => {
     expect(c.map((x) => `${x.color}-${x.size}-${x.exists}`)).toEqual(["Preto-37-true", "Preto-38-false", "Café-37-false", "Café-38-true"]);
   });
   it("mesmas validações do computador", () => {
-    const m = { ...emptyMaster(), name: "X" };
+    const m = { ...emptyMaster(), name: "X", costPrice: "50" };
     expect(validateCreate({ ...m, name: " " }, "s", [{ color: "Preto", size: "37", qty: "" }])).toBe("Informe o nome do produto.");
     expect(validateCreate(m, "", [{ color: "Preto", size: "37", qty: "" }])).toMatch(/loja/);
     expect(validateCreate(m, "s", [{ color: "123", size: "37", qty: "" }])).toMatch(/Cor inválida/);
