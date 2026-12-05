@@ -26,6 +26,7 @@ import { useDbOrderStore } from "@/stores/dbOrderStore";
 import type { VoucherWriteResult } from "@/lib/vouchers";
 import { liveStaffCartLink, mergeSelfServiceDraft, selfServiceDraftPhoneKey } from "@/lib/selfServiceStaff";
 import { PurchaseBanControls } from '@/components/chat/PurchaseBanControls';
+import { reuseLiveRegistration } from '@/lib/liveRegistrationGate';
 
 /** Envia pela instância configurada na Live (nunca pela Z-API padrão, que pode estar vencida). */
 async function sendViaLiveInstance(eventId: string | null | undefined, phone: string, message: string) {
@@ -131,6 +132,8 @@ export function CustomerFichaPanel({ order, onClose, className, getPixChannel }:
   const [sending, setSending] = useState(false);
   const [copying, setCopying] = useState(false);
   const [fetchingCep, setFetchingCep] = useState(false);
+  const [livePhones, setLivePhones] = useState<{ phones: string[]; principal: string | null; available: boolean; conflict: boolean; needsCopy: boolean }>({ phones: [], principal: null, available: false, conflict: false, needsCopy: false });
+  const [reusingRegistration, setReusingRegistration] = useState(false);
   /** Qual link os botões usam: checkout do pedido ou área de membros autenticada. */
   const [linkMode, setLinkMode] = useState<"checkout" | "member" | "live">("member");
   const event = useEventStore((s) => s.events.find((e) => e.id === order.event_id));
@@ -152,6 +155,7 @@ export function CustomerFichaPanel({ order, onClose, className, getPixChannel }:
     const version = ++loadVersionRef.current;
     sellerTouchedRef.current = new Set();
     lastDraftRef.current = null;
+    setLivePhones({ phones: [], principal: null, available: false, conflict: false, needsCopy: false });
     (async () => {
       setLoading(true);
       try {
@@ -276,6 +280,14 @@ export function CustomerFichaPanel({ order, onClose, className, getPixChannel }:
         }
 
         if (version !== loadVersionRef.current) return;
+        if (order.customer_id && order.event_id) {
+          const { data: lifetime } = await supabase.rpc("live_registration_lifetime_ficha", { p_customer_id: order.customer_id, p_order_id: isRealOrder ? order.id : null });
+          if (version !== loadVersionRef.current) return;
+          if (lifetime && typeof lifetime === "object" && !Array.isArray(lifetime)) {
+            const row = lifetime as Record<string, unknown>;
+            setLivePhones({ phones: Array.isArray(row.phones) ? row.phones.filter((value): value is string => typeof value === "string") : [], principal: typeof row.principal === "string" ? row.principal : null, available: row.available === true, conflict: row.conflict === true, needsCopy: row.needs_copy === true });
+          }
+        }
         setForm((current) => {
           for (const key of sellerTouchedRef.current) {
             if (key in base) base[key as keyof Form] = current[key as keyof Form];
@@ -669,6 +681,24 @@ export function CustomerFichaPanel({ order, onClose, className, getPixChannel }:
 
       {/* Body */}
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">
+        {livePhones.phones.length > 0 && <div className="mb-3 border-b pb-3 text-sm">
+          <p className="font-semibold">WhatsApps do cadastro da live</p>
+          {livePhones.phones.map((phone) => <p key={phone} className="text-muted-foreground">{formatBRPhone(phone)}{normalizeBRPhone(phone) === normalizeBRPhone(livePhones.principal || "") ? " · principal da live" : ""}</p>)}
+          {livePhones.available && livePhones.needsCopy && isRealOrder && <Button variant="outline" className="mt-2 h-auto whitespace-normal" disabled={reusingRegistration || loading} onClick={async () => {
+            setReusingRegistration(true);
+            try {
+              await reuseLiveRegistration(order.id);
+              const { data: copied, error } = await supabase.from("customer_registrations").select("full_name,cpf,email,whatsapp,cep,address,address_number,complement,neighborhood,city,state").eq("order_id", order.id).maybeSingle();
+              if (error) throw error;
+              if (copied) setForm((current) => ({ ...current, ...copied, cpf: formatCpf(copied.cpf), whatsapp: formatBRPhone(copied.whatsapp), cep: formatCep(copied.cep) }));
+              toast.success("Cadastro aproveitado. Confira o endereço de entrega com a cliente.");
+              setLivePhones((current) => ({ ...current, needsCopy: false }));
+            }
+            catch (error) { toast.error(error instanceof Error ? error.message : "Confira com a cliente antes de continuar."); }
+            finally { setReusingRegistration(false); }
+          }}>{reusingRegistration ? "Usando cadastro…" : "Usar o cadastro que ela já fez"}</Button>}
+        </div>}
+        {livePhones.conflict && <p className="mb-3 text-sm font-semibold text-destructive">Há CPFs ou telefones diferentes: confira com a cliente.</p>}
         {isRealOrder && (order.products || []).length > 0 && (() => {
           const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
           const subtotal = (order.products || []).reduce((s, p) => s + (Number(p.price) || 0) * (Number(p.quantity) || 0), 0);

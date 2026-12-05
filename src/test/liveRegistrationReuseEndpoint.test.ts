@@ -23,7 +23,7 @@ function fixture(count=2) {
   customer_registrations:[],event_leads:[],live_followup_cart_leases:[],
  };
  const messages:Row[]=[]; const reserved=new Set<string>();
- let conflict=false; let handler:((r:Request)=>Promise<Response>)|undefined;
+ let conflict=false; let lifetime=false; let audited=true; let handler:((r:Request)=>Promise<Response>)|undefined;
  class Query {
   filters:((r:Row)=>boolean)[]=[]; single=false; payload:Row|null=null;
   constructor(public table:string){}
@@ -35,7 +35,8 @@ function fixture(count=2) {
    const data=rows.map(r=>this.table==='orders'?{...r,customer:tables.customers[0]}:{...r});return Promise.resolve({data:this.single?data[0]||null:data,error:null}).then(resolve);}
  }
  const rpc=vi.fn(async(name:string,args:Row)=>{
-  if(name==='live_registration_reuse_source')return {data:{available:!conflict,conflict,access_id:access,details,registered_at:tables.live_selfservice_accesses[0].registered_at},error:null};
+  if(name==='live_registration_reuse_source')return {data:{available:!conflict && !lifetime,conflict,access_id:access,details,registered_at:tables.live_selfservice_accesses[0].registered_at},error:null};
+  if(name==='live_registration_lifetime_send_source')return {data:{available:lifetime && audited && !conflict,access_id:access},error:null};
   if(name==='live_registration_reuse_apply'){
    const open=tables.orders.filter(o=>!o.is_paid);
    if(conflict)return {data:{ok:true,order_ids:[]},error:null};
@@ -47,6 +48,10 @@ function fixture(count=2) {
   if(name==='live_registration_cart_enqueue'){
    if(args.p_order_ids.some((id:string)=>reserved.has(id)))return {data:false,error:null};
    args.p_order_ids.forEach((id:string)=>reserved.add(id));messages.push(args);return {data:true,error:null};
+  }
+  if(name==='live_registration_lifetime_cart_enqueue') {
+   if (!audited || conflict || reserved.has(args.p_order_id)) return {data:false,error:null};
+   reserved.add(args.p_order_id);messages.push(args);return {data:true,error:null};
   }
   if(name==='get_event_official_whatsapp')return {data:{display:'(33) 99999-1111'},error:null};
   if(name==='live_member_rate_limit')return {data:true,error:null};
@@ -61,7 +66,7 @@ function fixture(count=2) {
   verifyAccessCode:async(_sb:any,_phone:string,code:string)=>code==='123456',
   Request,Response,Headers,URL,crypto:webcrypto,fetch,console,Math:math});
  async function request(body:Row){if(!handler)throw new Error('No handler');const response=await handler(new Request('http://localhost/test',{method:'POST',body:JSON.stringify(body)}));return {status:response.status,data:await response.json()};}
- return {ids,tables,messages,rpc,fetch,request,setConflict:()=>conflict=true};
+ return {ids,tables,messages,rpc,fetch,request,setConflict:()=>conflict=true,setLifetime:(hasAudit=true)=>{lifetime=true;audited=hasAudit;tables.live_selfservice_accesses[0].event_id='55555555-5555-4555-8555-555555555555';tables.live_selfservice_accesses[0].confirmed_number_id='old-number';}};
 }
 describe('cadastro reutilizado no handler real, sem provedores',()=>{
  it('confirma dois pedidos e enfileira uma mensagem com dois links',async()=>{
@@ -101,5 +106,27 @@ describe('cadastro reutilizado no handler real, sem provedores',()=>{
  it('retorno com código errado não expõe nem reaproveita cadastro',async()=>{
   const f=fixture();const {status,data}=await f.request({action:'reuse_registration',slug:'teste',phone,code:'000000',access_id:access});
   expect(status).toBe(403);expect(data.details).toBeUndefined();expect(f.messages).toHaveLength(0);
+ });
+ it('cadastro de live anterior só envia após reaproveitamento auditado, pela instância atual',async()=>{
+  const f=fixture(1);f.setLifetime();const {data}=await f.request({action:'send_cart',orderId:f.ids[0]});
+  expect(data.sent).toBe(true);expect(f.messages).toHaveLength(1);expect(f.messages[0].p_number_id).toBe('number');
+  expect(f.messages[0].p_payload.order_ids).toEqual([f.ids[0]]);
+  expect(f.rpc.mock.calls.some(([name])=>name==='live_registration_reuse_apply')).toBe(false);
+ });
+ it('cadastro antigo sem histórico de botão não dispara nada',async()=>{
+  const f=fixture(1);f.setLifetime(false);await f.request({action:'send_cart',orderId:f.ids[0]});
+  expect(f.messages).toHaveLength(0);expect(f.fetch).not.toHaveBeenCalled();
+ });
+ it('callbacks repetidos de cadastro antigo reservam apenas um link',async()=>{
+  const f=fixture(1);f.setLifetime();await f.request({action:'send_cart',orderId:f.ids[0]});const {data}=await f.request({action:'send_cart',orderId:f.ids[0]});
+  expect(f.messages).toHaveLength(1);expect(data.sent).toBe(false);expect(f.fetch).toHaveBeenCalledTimes(1);
+ });
+ it('pedido antigo que já recebeu link não é reenviado',async()=>{
+  const f=fixture(1);f.setLifetime();f.tables.orders[0].selfservice_cart_sent_at='2026-12-05T16:00:00Z';await f.request({action:'send_cart',orderId:f.ids[0]});
+  expect(f.messages).toHaveLength(0);expect(f.fetch).not.toHaveBeenCalled();
+ });
+ it('CPF conflitante de cadastro antigo impede o envio',async()=>{
+  const f=fixture(1);f.setLifetime();f.setConflict();await f.request({action:'send_cart',orderId:f.ids[0]});
+  expect(f.messages).toHaveLength(0);expect(f.fetch).not.toHaveBeenCalled();
  });
 });

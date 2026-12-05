@@ -2703,6 +2703,20 @@
       "when": 1796404929116,
       "tag": "0385_group_drafts_add_remove_blocks",
       "breakpoints": true
+    },
+    {
+      "idx": 386,
+      "version": "7",
+      "when": 1796490640522,
+      "tag": "0386_live_lifetime_registration_safe_phase_abd",
+      "breakpoints": true
+    },
+    {
+      "idx": 387,
+      "version": "7",
+      "when": 1796490809546,
+      "tag": "0387_live_lifetime_registration_guard_parity",
+      "breakpoints": true
     }
   ]
 }

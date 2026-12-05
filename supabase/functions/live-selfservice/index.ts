@@ -156,15 +156,19 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
   }
 
   // Atomic reservation covers all links; the existing enqueue and worker stay unchanged.
-  async function queueRegistrationCart(accessId: string, key: string, ids: string[], numberId: string, text: string) {
-    const { error } = await sb.rpc("live_registration_cart_enqueue", {
+  async function queueRegistrationCart(accessId: string, key: string, ids: string[], numberId: string, text: string, lifetimeOrderId?: string) {
+    const { data, error } = await sb.rpc(lifetimeOrderId ? "live_registration_lifetime_cart_enqueue" : "live_registration_cart_enqueue", lifetimeOrderId ? {
+      p_order_id: lifetimeOrderId, p_access_id: accessId, p_number_id: numberId, p_payload: { text, order_ids: ids },
+    } : {
       p_access_id: accessId, p_order_ids: ids, p_message_key: key, p_number_id: numberId,
       p_payload: { text, order_ids: ids },
     });
     if (error) throw error; // No direct fallback after an uncertain enqueue.
+    if (lifetimeOrderId && data !== true) return false;
     fetch(`${SB_URL}/functions/v1/selfservice-message-worker`, {
       method: "POST", headers: { Authorization: `Bearer ${SB_KEY}`, "Content-Type": "application/json" }, body: "{}",
     }).catch(() => {});
+    return true;
   }
 
   async function cashbackHint(total: number) {
@@ -333,7 +337,14 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
       const { data: e3 } = await sb.from("events").select("operation_mode, self_service_slug, whatsapp_number_id").eq("id", (o as any).event_id).maybeSingle();
       if ((e3 as any)?.operation_mode !== MODE || !(e3 as any)?.self_service_slug) return json({ ok: true, sent: false });
       const { data: c } = await sb.from("customers").select("whatsapp, instagram_handle").eq("id", (o as any).customer_id).maybeSingle();
-      const { data: source, error: accessError } = await sb.rpc("live_registration_reuse_source", { p_event_id: o.event_id, p_customer_id: o.customer_id });
+      const sameEventSource = await sb.rpc("live_registration_reuse_source", { p_event_id: o.event_id, p_customer_id: o.customer_id });
+      if (sameEventSource.error) return json({ ok: true, sent: false });
+      // Historical access is allowed only after the staff's audited reuse; never from identify alone.
+      const lifetimeSource = !sameEventSource.data?.available
+        ? await sb.rpc("live_registration_lifetime_send_source", { p_order_id: orderId }) : null;
+      const source = sameEventSource.data?.available ? sameEventSource.data : lifetimeSource?.data;
+      const accessError = lifetimeSource?.error;
+      const lifetimeReuse = !sameEventSource.data?.available && source?.available === true;
       const resolvedAccess = source?.available ? source.access_id : null;
       if (accessError || !resolvedAccess) return json({ ok: true, sent: false });
       const { data: acc } = await sb.from("live_selfservice_accesses").select("id, instagram, order_ids, entered_phone, confirmed_phone, confirmed_number_id, registered_at, metadata, advertising_consent_id, advertising_snapshot, advertising_signals")
@@ -342,21 +353,26 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
       const a = acc as any;
       const cp = normalizeBrPhone(a.confirmed_phone || "");
       if (!cp) return json({ ok: true, sent: false });
-      const numberId = a.confirmed_number_id || (await resolveEventNumber(sb, (o as any).event_id, (e3 as any).whatsapp_number_id)).id;
+      const numberId = lifetimeReuse
+        ? (await resolveEventNumber(sb, o.event_id, e3.whatsapp_number_id)).id
+        : a.confirmed_number_id || (await resolveEventNumber(sb, (o as any).event_id, (e3 as any).whatsapp_number_id)).id;
+      if (!numberId) return json({ ok: true, sent: false, reason: "live_without_number" });
       const greet = greetName((c as any)?.instagram_handle, await regName([orderId], a.entered_phone));
       const nextConsent = await loadSelfserviceAdvertising(sb, a.advertising_consent_id);
       const nextSignals = nextConsent && a.advertising_snapshot?.advertising ? { ...(a.advertising_signals || {}), selfservice_advertising_consent_id: nextConsent.id, selfservice_advertising_snapshot: a.advertising_snapshot }
         : ordinaryAllowed(a.advertising_snapshot) ? { ...(a.advertising_signals || {}), selfservice_advertising_consent_id: null, selfservice_advertising_snapshot: a.advertising_snapshot } : {};
-      const reusedIds = await reuseRegistration(a.id, nextSignals);
+      const reusedIds = lifetimeReuse ? [orderId] : await reuseRegistration(a.id, nextSignals);
       if (!reusedIds.includes(orderId)) return json({ ok: true, sent: false, reason: "confira_com_a_cliente" });
       const openRows = await openOrderRowsFor(o.event_id, reusedIds);
-      const pending = await pendingCartLinks(a.id, openRows.map((row) => row.id));
+      const pending = lifetimeReuse
+        ? openRows.filter((row) => !row.selfservice_cart_sent_at).map((row) => row.id)
+        : await pendingCartLinks(a.id, openRows.map((row) => row.id));
       if (!pending.length) return json({ ok: true, sent: false, already: true });
       const cbOne = await cashbackHint(openRows.filter((row) => pending.includes(row.id)).reduce((sum, row) => sum + orderTotal(row), 0));
       const footerCart = await officialFooter(o.event_id);
-      await queueRegistrationCart(a.id, `cart:${orderId}`, pending, numberId,
-        cartText(greet, (e3 as any).self_service_slug, pending, cbOne, footerCart));
-      return json({ ok: true, sent: true });
+      const queued = await queueRegistrationCart(a.id, `cart:${orderId}`, pending, numberId,
+        cartText(greet, (e3 as any).self_service_slug, pending, cbOne, footerCart), lifetimeReuse ? orderId : undefined);
+      return json({ ok: true, sent: queued });
     }
     const slug = String(body.slug || "").trim().toLowerCase().slice(0, 80);
     if (!slug) return json({ ok: false, error: "Link inválido" }, 400);

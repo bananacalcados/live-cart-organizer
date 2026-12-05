@@ -291,3 +291,8 @@
 - [x] Aviso manual ganhou edição de data passada; pedido real não foi alterado nos testes.
 - [x] Auditoria Frenet/Correios confirmou campos isolados; pedido real sincronizou 1 min após o aviso e manteve 6 eventos.
 - [x] 5 testes passaram, revisão e prévia sem erros; alterações commitadas, sem publicar.
+
+## Cadastro vitalício da live (05/12)
+- [x] A/B/D: fonte privada entre lives, dois telefones sem fundir fichas, gate e reaproveitamento da equipe, exclusão de lembrete incompleto. Servidor aplicado/implantado; ficha não publicada.
+- [x] Testes descartáveis reais + 96 unitários; ficha 1280/390px com respostas fictícias, sem mensagens reais; aplicação conferida.
+- [ ] C/E: confirmação em um toque, endereço mascarado, envio após prazo e configurações — adiados pela exceção autorizada para preservar a live em andamento; aguardam janela segura, sem publicação. Detalhes em docs/live/CADASTRO-VITALICIO-2026-12-05.md.

@@ -62,7 +62,7 @@ export function RegistrationGateDialog({ gate, whatsapp, onOpenChange, onOverrid
             {gate?.current_incomplete && (
               <span className="block font-semibold text-destructive">O cadastro deste carrinho também está incompleto: não adicione mais itens.</span>
             )}
-            {gate?.reusable_registration?.available && <span className="block font-semibold text-primary">Ela já confirmou um cadastro completo nesta live. Você pode usar esse cadastro neste pedido.</span>}
+            {gate?.reusable_registration?.available && <span className="block font-semibold text-primary">Ela já confirmou um cadastro completo, nesta live ou em uma anterior. Você pode usar esse cadastro neste pedido. Confira o endereço de entrega com ela.</span>}
             {gate?.reusable_registration?.conflict && <span className="block font-semibold text-destructive">Há informações diferentes nos cadastros: confira com a cliente antes de continuar.</span>}
           </AlertDialogDescription>
         </AlertDialogHeader>

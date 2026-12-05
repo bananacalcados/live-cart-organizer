@@ -36910,6 +36910,31 @@ export type Database = {
         }
         Returns: Json
       }
+      live_registration_lifetime_cart_enqueue: {
+        Args: {
+          p_access_id: string
+          p_number_id: string
+          p_order_id: string
+          p_payload: Json
+        }
+        Returns: boolean
+      }
+      live_registration_lifetime_ficha: {
+        Args: { p_customer_id: string; p_order_id?: string }
+        Returns: Json
+      }
+      live_registration_lifetime_order_source: {
+        Args: { p_customer_id: string; p_order_id?: string }
+        Returns: Json
+      }
+      live_registration_lifetime_send_source: {
+        Args: { p_order_id: string }
+        Returns: Json
+      }
+      live_registration_lifetime_source: {
+        Args: { p_phone: string }
+        Returns: Json
+      }
       live_registration_pending_links: {
         Args: { p_access_id: string; p_order_ids: string[] }
         Returns: string[]

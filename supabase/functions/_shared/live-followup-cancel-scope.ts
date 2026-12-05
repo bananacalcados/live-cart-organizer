@@ -13,6 +13,10 @@ export function cancelScope(reason: string, job: CancelJob): {
   if (reason === 'cart_already_contacted' && (job.type === 'B' || job.type === 'C')) {
     return { column: 'id', value: job.id };
   }
+  // A lifetime registration stops only the registration sequence; payment/cross-sell jobs survive.
+  if (reason === 'registration_completed' && job.type === 'A') {
+    return { column: 'sequence_key', value: job.sequence_key };
+  }
   return job.order_id
     ? { column: 'order_id', value: job.order_id }
     : { column: 'sequence_key', value: job.sequence_key };
