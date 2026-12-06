@@ -207,6 +207,10 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
     return variants[Math.floor(Math.random() * variants.length)] + footer;
   }
 
+  function automaticLifetimeCartText(greet: string, slug: string, orderIds: string[], cashback: number | null, address: string, footer = "") {
+    return `${cartText(greet, slug, orderIds, cashback)}\n\nEntrega em: ${address}. Mudou de endereço? Me avisa aqui antes de pagar 😉${footer}`;
+  }
+
   async function sendCartMessage(numberId: string, phone: string, greet: string, slug: string, orderIds: string[], cashback: number | null, footer = "") {
     const {data:leased,error:leaseError}=await sb.from('live_followup_cart_leases').select('order_id').in('order_id',orderIds).limit(10);
     if(leaseError)throw leaseError;
@@ -263,8 +267,32 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
     }
 
     // ───── Ações internas (gatilho do banco / livete-start-order) ─────
-    if (action === "confirmed" || action === "send_cart") {
+    if (action === "confirmed" || action === "send_cart" || action === "lifetime_auto_cart") {
       if (!(await isAuthorizedCron(req))) return json({ error: "Unauthorized" }, 401);
+      if (action === "lifetime_auto_cart") {
+        const accessId = String(body.access_id || "");
+        const orderId = String(body.orderId || "");
+        if (!/^[0-9a-f-]{36}$/i.test(accessId) || !/^[0-9a-f-]{36}$/i.test(orderId)) return json({ ok: false, error: "Agendamento inválido" }, 400);
+        const { data: current } = await sb.from("live_selfservice_accesses").select("id, event_id, entered_phone, instagram").eq("id", accessId).maybeSingle();
+        if (!current) return json({ ok: true, sent: false, reason: "not_found" });
+        const { data: applied, error: applyError } = await sb.rpc("live_registration_lifetime_apply", {
+          p_access_id: accessId, p_phone: (current as any).entered_phone, p_order_id: orderId,
+          p_mode: "automático", p_alt_address: null, p_confirm_code: null,
+        });
+        if (applyError) throw applyError;
+        if (!applied?.ok) return json({ ok: true, sent: false, reason: applied?.reason || "not_eligible" });
+        const { data: order } = await sb.from("orders").select("id, event_id, products, discount_type, discount_value, free_shipping, shipping_cost").eq("id", orderId).eq("event_id", (current as any).event_id).maybeSingle();
+        const { data: event } = await sb.from("events").select("self_service_slug, whatsapp_number_id").eq("id", (current as any).event_id).maybeSingle();
+        if (!order || !event?.self_service_slug) return json({ ok: true, sent: false, reason: "order_closed" });
+        const numberId = (await resolveEventNumber(sb, (current as any).event_id, (event as any).whatsapp_number_id)).id;
+        if (!numberId) return json({ ok: false, error: "sem instância" }, 400);
+        const greet = greetName((current as any).instagram, (applied as any).details?.full_name);
+        const cb = await cashbackHint(orderTotal(order));
+        const footer = await officialFooter((current as any).event_id);
+        const text = automaticLifetimeCartText(greet, (event as any).self_service_slug, [orderId], cb, String((applied as any).delivery_address || ""), footer);
+        const queued = await queueRegistrationCart(String((applied as any).source_access_id), `cart:${orderId}`, [orderId], numberId, text, orderId);
+        return json({ ok: true, sent: queued });
+      }
       if (action === "confirmed") {
         const { data: acc } = await sb.from("live_selfservice_accesses")
           .select("id, event_id, entered_phone, instagram, order_ids, confirmed_phone, confirmed_number_id, whatsapp_confirmed_at, metadata").eq("id", String(body.access_id || "")).maybeSingle();
@@ -379,7 +407,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
 
     const { data: ev } = await sb
       .from("events")
-      .select("id, name, operation_mode, whatsapp_number_id, installment_max, installment_min_value, self_service_prize_name, self_service_prize_image_url, self_service_registration_minutes, self_service_product_notice, capi_advanced_matching, google_rating_text, google_profile_url")
+      .select("id, name, operation_mode, whatsapp_number_id, installment_max, installment_min_value, self_service_prize_name, self_service_prize_image_url, self_service_registration_minutes, self_service_product_notice, self_service_lifetime_registration_enabled, capi_advanced_matching, google_rating_text, google_profile_url")
       .eq("self_service_slug", slug)
       .maybeSingle();
     if (!ev || ev.operation_mode !== MODE) return json({ ok: false, error: "not_found" }, 404);
@@ -775,6 +803,20 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
       if (resolved.ambiguous) return json({ ok: true, event: eventInfo, access_id: acc.id, needs_order_choice: true,
         orders: [], candidates: resolved.candidates.map((o: any) => ({ id: o.id, instagram: orderInstagram([o]),
           products: mapOrder(o).products, total: mapOrder(o).total })) });
+      if ((ev as any).self_service_lifetime_registration_enabled === true) {
+        const { data: lifetime, error: lifetimeError } = await sb.rpc("live_registration_lifetime_identify", { p_access_id: acc.id, p_phone: phone });
+        if (lifetimeError) throw lifetimeError;
+        if (lifetime?.available === true) {
+          const { data: confirmedAccess } = await sb.from("live_selfservice_accesses").select("order_ids")
+            .eq("event_id", ev.id).eq("confirmed_phone_key", phoneKey(phone)).not("whatsapp_confirmed_at", "is", null).limit(100);
+          const confirmedIds = new Set((confirmedAccess || []).flatMap((a: any) => a.order_ids || []));
+          return json({ ok: true, event: eventInfo, access_id: acc.id, known: true, details: null, reusable_registration: false,
+            lifetime_registration: true, first_name: lifetime.first_name, delivery_address: lifetime.delivery_address,
+            auto_send_at: lifetime.auto_send_at || null, auto_seconds: lifetime.auto_seconds || 60,
+            instagram_hint: igHint, selected_order_id: selectedId, draft: null,
+            orders: orders.map((o: any) => mapOrder({ ...o, registration_confirmed: confirmedIds.has(o.id) })) });
+        }
+      }
       const { data: reusable } = await sb.rpc("live_registration_reuse_source", { p_event_id: ev.id, p_phone: phone });
       const reuseAvailable = reusable?.available === true;
       const known = reuseAvailable || await knownCustomer();
@@ -850,6 +892,46 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
       if (saveError) throw saveError;
       const text = `Oii, já fiz meu cadastro nesta live #${code}. Pode confirmar e enviar os links dos meus carrinhos?`;
       return json({ ok: true, wa_url: officialPhone ? `https://wa.me/${officialPhone}?text=${encodeURIComponent(text)}` : null });
+    }
+
+    if (action === "lifetime_cancel") {
+      const { data, error } = await sb.rpc("live_registration_lifetime_cancel", { p_access_id: String(body.access_id || ""), p_phone: phone });
+      if (error) throw error;
+      return data === true ? json({ ok: true }) : json({ ok: false, error: "Identifique seu WhatsApp novamente." }, 409);
+    }
+
+    if (action === "lifetime_confirm") {
+      const altSrc = (body.alt_address || null) as Record<string, unknown> | null;
+      const altAddr = altSrc ? {
+        cep: digits(altSrc.cep).slice(0, 8), address: String(altSrc.address || "").trim().slice(0, 160),
+        address_number: String(altSrc.address_number || "").trim().slice(0, 20), complement: String(altSrc.complement || "").trim().slice(0, 120),
+        neighborhood: String(altSrc.neighborhood || "").trim().slice(0, 120), city: String(altSrc.city || "").trim().slice(0, 120),
+        state: String(altSrc.state || "").trim().slice(0, 2).toUpperCase(),
+      } : null;
+      if (altAddr) {
+        if (altAddr.cep.length !== 8 || !altAddr.address || !altAddr.address_number || !altAddr.neighborhood || !altAddr.city || !altAddr.state) return json({ ok: false, error: "Preencha o endereço alternativo completo." }, 400);
+        for (const [field, value] of [["address", altAddr.address], ["address_number", altAddr.address_number], ["neighborhood", altAddr.neighborhood]] as const) {
+          const error = registrationAddressFieldError(field, value);
+          if (error) return json({ ok: false, error }, 400);
+        }
+      }
+      let applied: any = null;
+      for (let i = 0; i < 6 && !applied; i++) {
+        const candidate = genCode();
+        const { data, error } = await sb.rpc("live_registration_lifetime_apply", {
+          p_access_id: String(body.access_id || ""), p_phone: phone, p_order_id: null,
+          p_mode: "confirmação_1_toque", p_alt_address: altAddr, p_confirm_code: candidate,
+        });
+        if (error) {
+          if ((error as any).code === "23505" || /duplicate|unique/i.test((error as any).message || "")) continue;
+          throw error;
+        }
+        if (!data?.ok) return json({ ok: false, error: "Confira com a equipe: cadastro ou pedido não elegível." }, 409);
+        applied = { ...data, confirm_code: candidate };
+      }
+      if (!applied) return json({ ok: false, error: "Não foi possível gerar a confirmação. Tente novamente." }, 503);
+      const text = `Oii, já fiz meu cadastro nesta live #${applied.confirm_code}. Pode confirmar e enviar os links dos meus carrinhos?`;
+      return json({ ok: true, wa_url: officialPhone ? `https://wa.me/${officialPhone}?text=${encodeURIComponent(text)}` : null, has_order: (applied.order_ids || []).length > 0 });
     }
 
     if (action === "register") {

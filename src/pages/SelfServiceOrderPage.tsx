@@ -30,6 +30,7 @@ type Ord = {
   registration_confirmed: boolean; shipping_cost: number; free_shipping: boolean; checkout_installment_config?: unknown;
 };
 type OrderCandidate = Pick<Ord, "id" | "products" | "total"> & { instagram: string | null };
+type LifetimeRegistration = { first_name: string; delivery_address: string; auto_send_at: string | null; auto_seconds: number };
 type Screen = "identify" | "choose_order" | "product" | "no_order" | "code" | "register" | "confirm_wa";
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -81,6 +82,8 @@ export default function SelfServiceOrderPage() {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [known, setKnown] = useState(false);
   const [reuseRegistration, setReuseRegistration] = useState(false);
+  const [lifetime, setLifetime] = useState<LifetimeRegistration | null>(null);
+  const [lifetimeEditing, setLifetimeEditing] = useState(false);
   const [code, setCode] = useState("");
   const [now, setNow] = useState(Date.now());
   const [form, setForm] = useState({ full_name: "", cep: "", address: "", address_number: "", complement: "", neighborhood: "", city: "", state: "", cpf: "", email: "" });
@@ -139,7 +142,7 @@ export default function SelfServiceOrderPage() {
   const reserveLeft = primary?.payment_window_expires_at ? new Date(primary.payment_window_expires_at).getTime() - now : null;
   const reserveExpired = reserveLeft !== null && reserveLeft <= 0;
   const registrationAvailable = canFillSelfServiceRegistration(orders.length > 0, registrationConfirmed, reserveExpired);
-  const showRegistration = registrationAvailable && (screen === "product" || screen === "no_order" || screen === "register");
+  const showRegistration = registrationAvailable && (!lifetime || lifetimeEditing) && (screen === "product" || screen === "no_order" || screen === "register");
   const prizeLeft = primary && ev ? registrationDeadline(primary.created_at, ev.registration_minutes) - now : 0;
   const prizeActive = !!ev?.prize_name && !!primary && !primary.registered_at && prizeLeft > 0;
   // Cronômetro visível enquanto houver prazo, mesmo já cadastrada (mantém a urgência).
@@ -167,6 +170,12 @@ export default function SelfServiceOrderPage() {
     setBusy(false);
     if (!r?.ok) { toast.error(r?.error || "Não foi possível buscar agora."); return; }
     setAccessId(r.access_id); setKnown(!!r.known); setOrders(r.orders || []);
+    const lifetimeNext = r.lifetime_registration === true ? { first_name: String(r.first_name || ""), delivery_address: String(r.delivery_address || ""), auto_send_at: r.auto_send_at || null, auto_seconds: Number(r.auto_seconds || 60) } : null;
+    setLifetime(lifetimeNext); setLifetimeEditing(false);
+    if (lifetimeNext) {
+      setForm({ full_name: "", cep: "", address: "", address_number: "", complement: "", neighborhood: "", city: "", state: "", cpf: "", email: "" });
+      setUseAlt(false); setAlt({ cep: "", address: "", address_number: "", complement: "", neighborhood: "", city: "", state: "" });
+    }
     setReuseRegistration(r.reusable_registration === true);
     setSelectedOrderId(r.selected_order_id || null);
     if (r.needs_order_choice) {
@@ -317,6 +326,34 @@ export default function SelfServiceOrderPage() {
     openWhatsAppDeepLink(r.wa_url);
   };
 
+  const beginLifetimeEdit = async (kind: "address" | "all") => {
+    if (busy || !accessId) return;
+    setBusy(true);
+    const r = await call({ action: "lifetime_cancel", slug, phone: digitsOnly(phone), access_id: accessId });
+    setBusy(false);
+    if (!r?.ok) { toast.error(r?.error || "Não foi possível pausar o envio automático. Tente novamente."); return; }
+    if (kind === "address") { setUseAlt(true); return; }
+    setKnown(false); setLifetimeEditing(true); setUseAlt(false);
+    setForm({ full_name: "", cep: "", address: "", address_number: "", complement: "", neighborhood: "", city: "", state: "", cpf: "", email: "" });
+    setAlt({ cep: "", address: "", address_number: "", complement: "", neighborhood: "", city: "", state: "" });
+  };
+
+  const confirmLifetime = async () => {
+    if (busy || !accessId) return;
+    setAttemptedSubmit(true);
+    const firstAltError = useAlt ? Object.keys(errors).find((key) => key.startsWith("alt_")) as RegistrationErrorKey | undefined : undefined;
+    if (firstAltError) {
+      document.getElementById(`registration-${firstAltError}`)?.focus();
+      toast.error(errors[firstAltError]);
+      return;
+    }
+    setBusy(true);
+    const r = await call({ action: "lifetime_confirm", slug, phone: digitsOnly(phone), access_id: accessId, alt_address: useAlt ? alt : null });
+    setBusy(false);
+    if (!r?.ok || !r.wa_url) { toast.error(r?.error || "Não foi possível confirmar agora."); return; }
+    setConfirmUrl(r.wa_url); setScreen("confirm_wa"); openWhatsAppDeepLink(r.wa_url);
+  };
+
   const footer = (
     <p className="mt-6 text-center text-xs text-muted-foreground">
       <ShieldCheck className="mr-1 inline h-3.5 w-3.5" />
@@ -339,6 +376,41 @@ export default function SelfServiceOrderPage() {
   if (!ev) return <div className="flex min-h-screen items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const lifetimeCard = lifetime && !lifetimeEditing ? (
+    <section className="space-y-4 rounded-2xl border border-primary/40 bg-primary/5 p-4" aria-label="Cadastro vitalício">
+      <div>
+        <h2 className="text-xl font-bold">Você já tem cadastro ✅</h2>
+        {lifetime.first_name && <p className="mt-1 text-sm font-semibold">{lifetime.first_name}, confira a entrega antes de confirmar.</p>}
+      </div>
+      <p className="rounded-xl bg-background p-3 text-sm"><strong>Entrega em:</strong> {lifetime.delivery_address}</p>
+      {ev.product_notice && <p className="text-sm font-medium">{ev.product_notice}</p>}
+      {lifetime.auto_send_at && orders.length > 0 && <p className="text-xs text-muted-foreground">Se você não confirmar em até {lifetime.auto_seconds} segundos, o link do carrinho chega automaticamente no WhatsApp já confirmado.</p>}
+      {useAlt && (
+        <div className="space-y-3 rounded-xl border border-primary/40 bg-background p-3">
+          <p className="text-xs font-semibold text-muted-foreground">Endereço de entrega deste pedido (seu endereço principal continua salvo)</p>
+          <div className="space-y-1"><Label>CEP de entrega</Label><Input {...fieldProps("alt_cep")} inputMode="numeric" autoComplete="section-alt postal-code" value={alt.cep} onChange={(e) => { const v = maskCep(e.target.value); setAlt((a) => ({ ...a, cep: v })); lookupAltCep(v); }} />{fieldError("alt_cep")}</div>
+          <div className="space-y-1"><Label>Rua</Label><Input {...fieldProps("alt_address")} autoComplete="section-alt address-line1" value={alt.address} onChange={(e) => setAlt((a) => ({ ...a, address: e.target.value }))} />{fieldError("alt_address")}</div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1"><Label>Número</Label><Input {...fieldProps("alt_address_number")} autoComplete="section-alt address-line2" value={alt.address_number} onChange={(e) => setAlt((a) => ({ ...a, address_number: e.target.value }))} />{fieldError("alt_address_number")}</div>
+            <div className="space-y-1"><Label>Complemento</Label><Input {...fieldProps("alt_complement")} autoComplete="section-alt address-line3" value={alt.complement} onChange={(e) => setAlt((a) => ({ ...a, complement: e.target.value }))} />{fieldError("alt_complement")}</div>
+          </div>
+          <div className="space-y-1"><Label>Bairro</Label><Input {...fieldProps("alt_neighborhood")} autoComplete="section-alt address-level3" value={alt.neighborhood} onChange={(e) => setAlt((a) => ({ ...a, neighborhood: e.target.value }))} />{fieldError("alt_neighborhood")}</div>
+          <div className="grid grid-cols-3 gap-2">
+            <div className="col-span-2 space-y-1"><Label>Cidade</Label><Input {...fieldProps("alt_city")} autoComplete="section-alt address-level2" value={alt.city} onChange={(e) => setAlt((a) => ({ ...a, city: e.target.value }))} />{fieldError("alt_city")}</div>
+            <div className="space-y-1"><Label>UF</Label><Input {...fieldProps("alt_state")} autoComplete="section-alt address-level1" maxLength={2} value={alt.state} onChange={(e) => setAlt((a) => ({ ...a, state: e.target.value }))} />{fieldError("alt_state")}</div>
+          </div>
+        </div>
+      )}
+      <Button className="h-14 w-full whitespace-normal text-base font-bold" onClick={confirmLifetime} disabled={busy}>
+        {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <><MessageCircle className="mr-2 h-5 w-5" />{orders.length ? "CONFIRMAR PEDIDO NO WHATSAPP" : "CONFIRMAR MEUS DADOS NO WHATSAPP"}</>}
+      </Button>
+      <div className="flex flex-col items-center gap-2">
+        <button type="button" className="text-sm font-semibold text-primary underline" disabled={busy} onClick={() => beginLifetimeEdit("address")}>Enviar para outro endereço</button>
+        <button type="button" className="text-sm font-semibold text-primary underline" disabled={busy} onClick={() => beginLifetimeEdit("all")}>Meus dados mudaram</button>
+      </div>
+    </section>
+  ) : null;
 
   return (
     <div className="min-h-screen bg-background">
@@ -412,7 +484,7 @@ export default function SelfServiceOrderPage() {
               {freeCount > 0 && <p className="font-semibold">Até {freeCount}x sem juros{orders.length === 1 && offers[0]?.free ? ` de ${brl(offers[0].free.installmentAmount)}` : " por pedido"}</p>}
               {interestCount > 0 && <p className="text-muted-foreground">Ou até {interestCount}x com juros — parcelas e total apresentados antes de pagar.</p>}
               {orders.length > 1 && <p className="text-xs text-muted-foreground">As condições são calculadas pelo valor de cada pedido.</p>}
-              {ev.product_notice && <p className="mt-2 text-xs text-muted-foreground">{ev.product_notice}</p>}
+              {ev.product_notice && !lifetime && <p className="mt-2 text-xs text-muted-foreground">{ev.product_notice}</p>}
             </div>
             {reserveLeft !== null && !reserveExpired && (
               <div className="flex items-center gap-2 rounded-2xl bg-muted p-3 text-sm">
@@ -433,12 +505,14 @@ export default function SelfServiceOrderPage() {
                 {waLink && <Button asChild className="w-full"><a href={waLink} target="_blank" rel="noreferrer"><MessageCircle className="mr-2 h-4 w-4" />Falar no WhatsApp</a></Button>}
               </div>
             ) : null}
+            {!registrationConfirmed && !reserveExpired && lifetimeCard}
           </div>
         )}
 
         {screen === "no_order" && (
-          <div className="py-4 text-center">
+          <div className="space-y-4 py-4 text-center">
             <p>{known ? "Ainda não encontrei um pedido seu nesta live, mas você já tem cadastro." : "Ainda não encontrei um pedido seu nesta live. Preencha seus dados abaixo e confirme no WhatsApp."}</p>
+            {lifetimeCard}
           </div>
         )}
 

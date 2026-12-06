@@ -2724,6 +2724,20 @@
       "when": 1796512886205,
       "tag": "0388_support_link_lock_and_uazapi_fallback",
       "breakpoints": true
+    },
+    {
+      "idx": 389,
+      "version": "7",
+      "when": 1796515044603,
+      "tag": "0389_live_lifetime_registration_phase_ce",
+      "breakpoints": true
+    },
+    {
+      "idx": 390,
+      "version": "7",
+      "when": 1796515120316,
+      "tag": "0390_live_lifetime_phase_ce_guard_fix",
+      "breakpoints": true
     }
   ]
 }

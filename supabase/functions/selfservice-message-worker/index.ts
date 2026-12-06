@@ -48,6 +48,22 @@ Deno.serve(withAccessLog("selfservice-message-worker", async (req) => {
 
   /** Envia uma mensagem pelo provider real da instância e grava no histórico do chat. */
   async function sendOne(row: any): Promise<string | null> {
+    // Etapa interna do cadastro vitalício: não envia WhatsApp aqui. A função
+    // repete as guardas e, se elegível, enfileira o cart_link normal.
+    if (row.kind === "lifetime_auto_cart") {
+      const accessId = String(row.payload?.access_id || "");
+      const orderId = String(row.payload?.order_id || row.order_id || "");
+      if (!/^[0-9a-f-]{36}$/i.test(accessId) || !/^[0-9a-f-]{36}$/i.test(orderId)) throw new Error("Agendamento vitalício inválido");
+      const r = await fetch(`${SB_URL}/functions/v1/live-selfservice`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${SB_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "lifetime_auto_cart", access_id: accessId, orderId }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !(d as any)?.ok) throw new Error(`[${r.status}] ${JSON.stringify(d).slice(0, 300)}`);
+      return `internal:${row.id}`;
+    }
     if(row.kind==='cart_link' && row.order_id){
       const lease=await sb.from('live_followup_cart_leases').select('order_id').eq('order_id',row.order_id).maybeSingle();
       if(lease.error)throw lease.error;

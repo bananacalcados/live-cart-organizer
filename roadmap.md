@@ -1,3 +1,11 @@
+# Cadastro vitalício — Fase C/E (05/12)
+- [x] Fonte privada única, interruptor por evento desligado e prazo global configurável (padrão 60 s, mínimo 30 s).
+- [x] Identify/tela de um toque sem dados sensíveis, endereço resumido e alternativas atuais; confirmação e fluxo legado intactos com o recurso desligado.
+- [x] Ação de confirmação, endereço alternativo e envio automático pela fila existente, com todas as guardas, histórico e idempotência.
+- [x] Follow-up A suprimido no caminho C e D preservado; configurações no módulo Eventos.
+- [x] 41 testes Vitest + regressão SQL descartável, página fictícia mobile, cinco funções implantadas e documentação; quatro testes antigos de bipagem continuam falhando pelo placeholder antigo, sem correção neste escopo.
+- [ ] Publicação do frontend: aguarda o Matthews; nenhum evento ativado e nenhuma mensagem real enviada.
+
 # Suporte automático — travas, pedidos e reversa (05/12)
 - [x] Parte 1: trava de 24h só no mesmo tipo/pedido, bloqueios visíveis à equipe e reserva uazapi após erro oficial confirmado, com origem/destino/motivo auditados; erros incertos nunca repetem.
 - [x] Parte 2: vendas por DDD + 8 dígitos antes do corte de cinco, confirmação de nome sem ambiguidade e escala de pedidos com um rastreio; causa era exclusão de entregues antigos mesmo com relato de não recebimento.

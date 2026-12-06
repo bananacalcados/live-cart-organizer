@@ -8910,6 +8910,7 @@ export type Database = {
           payment_window_on_assembly: boolean
           public_catalog_enabled: boolean
           public_catalog_until: string | null
+          self_service_lifetime_registration_enabled: boolean
           self_service_prize_image_url: string | null
           self_service_prize_name: string | null
           self_service_product_notice: string
@@ -8983,6 +8984,7 @@ export type Database = {
           payment_window_on_assembly?: boolean
           public_catalog_enabled?: boolean
           public_catalog_until?: string | null
+          self_service_lifetime_registration_enabled?: boolean
           self_service_prize_image_url?: string | null
           self_service_prize_name?: string | null
           self_service_product_notice?: string
@@ -9055,6 +9057,7 @@ export type Database = {
           payment_window_on_assembly?: boolean
           public_catalog_enabled?: boolean
           public_catalog_until?: string | null
+          self_service_lifetime_registration_enabled?: boolean
           self_service_prize_image_url?: string | null
           self_service_prize_name?: string | null
           self_service_product_notice?: string
@@ -36920,6 +36923,7 @@ export type Database = {
           sizes: Json
         }[]
       }
+      live_registration_address_summary: { Args: { d: Json }; Returns: string }
       live_registration_cart_enqueue: {
         Args: {
           p_access_id: string
@@ -36947,6 +36951,21 @@ export type Database = {
         }
         Returns: Json
       }
+      live_registration_lifetime_apply: {
+        Args: {
+          p_access_id: string
+          p_alt_address: Json
+          p_confirm_code: string
+          p_mode: string
+          p_order_id: string
+          p_phone: string
+        }
+        Returns: Json
+      }
+      live_registration_lifetime_cancel: {
+        Args: { p_access_id: string; p_phone: string }
+        Returns: boolean
+      }
       live_registration_lifetime_cart_enqueue: {
         Args: {
           p_access_id: string
@@ -36958,6 +36977,10 @@ export type Database = {
       }
       live_registration_lifetime_ficha: {
         Args: { p_customer_id: string; p_order_id?: string }
+        Returns: Json
+      }
+      live_registration_lifetime_identify: {
+        Args: { p_access_id: string; p_phone: string }
         Returns: Json
       }
       live_registration_lifetime_order_source: {

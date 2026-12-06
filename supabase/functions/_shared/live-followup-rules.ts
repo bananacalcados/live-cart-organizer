@@ -2,6 +2,7 @@ export type FollowupType = "A" | "B" | "C" | "D" | "E" | "F";
 export interface FollowupStep { minutes: number; variants: string[] }
 export interface FollowupConfig {
   enabled: boolean; enabled_since?: string;
+  lifetime_auto_send_seconds?: number;
   types: Record<FollowupType, { enabled: boolean; steps: FollowupStep[]; button_title?: string }>;
   limits: { interval_min: number; interval_max: number; hourly: number; daily_customer: number; typing_min: number; typing_max: number };
 }
@@ -17,6 +18,7 @@ const D = [
 ];
 export const DEFAULT_FOLLOWUP_CONFIG: FollowupConfig = {
   enabled: false,
+  lifetime_auto_send_seconds: 60,
   limits: { interval_min: 20, interval_max: 60, hourly: 80, daily_customer: 6, typing_min: 2, typing_max: 5 },
   types: {
     A: { enabled: true, steps: [{ minutes: 5, variants: [
