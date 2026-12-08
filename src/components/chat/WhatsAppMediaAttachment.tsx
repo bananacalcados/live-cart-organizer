@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { AudioPlayer } from "./AudioPlayer";
 import { ExternalLink, FileText, Paperclip, X, ZoomIn, ZoomOut, Download } from "lucide-react";
+import { toast } from "sonner";
+import { handleRefundReceiptDocumentClick, refundReceiptIdFromDocumentUrl } from "@/lib/chat/refundReceiptDocument";
 
 interface WhatsAppMediaAttachmentProps {
   mediaUrl?: string | null;
@@ -116,6 +118,12 @@ export function WhatsAppMediaAttachment({
 
   const attachmentName = getAttachmentName(mediaUrl, message);
   const isPdf = isPdfAttachment(mediaUrl, mediaType, message);
+  const isRefundReceipt = !!refundReceiptIdFromDocumentUrl(mediaUrl);
+  const onDocumentClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    handleRefundReceiptDocumentClick(event, mediaUrl, () => {
+      toast.error("Não consegui abrir o comprovante. Tente novamente.");
+    });
+  };
 
   if (mediaType?.includes("image") || mediaType === "image") {
     return (
@@ -145,11 +153,13 @@ export function WhatsAppMediaAttachment({
   if (isPdf) {
     return (
       <div className="mb-2 space-y-2">
-        <iframe
-          src={mediaUrl}
-          title={attachmentName}
-          className={pdfClassName}
-        />
+        {!isRefundReceipt && (
+          <iframe
+            src={mediaUrl}
+            title={attachmentName}
+            className={pdfClassName}
+          />
+        )}
         <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2">
           <div className="flex min-w-0 items-center gap-2">
             <FileText className="h-4 w-4 text-muted-foreground" />
@@ -159,6 +169,7 @@ export function WhatsAppMediaAttachment({
             href={mediaUrl}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={onDocumentClick}
             className="inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline"
           >
             Abrir <ExternalLink className="h-3 w-3" />
@@ -173,6 +184,7 @@ export function WhatsAppMediaAttachment({
       href={mediaUrl}
       target="_blank"
       rel="noopener noreferrer"
+      onClick={onDocumentClick}
       className={documentClassName}
     >
       <div className="flex items-center justify-between gap-2">

@@ -12,6 +12,7 @@ import type { QuotedHistory } from './quotedHistory';
 import { readReferral } from '@/lib/chat/referralCard';
 import { useStatusQuotes } from '@/hooks/chat/useStatusQuotes';
 import { MobileReplyGesture } from './MobileReplyGesture';
+import { handleRefundReceiptDocumentClick } from '@/lib/chat/refundReceiptDocument';
 export function MobileWhatsappMessages({messages:recent,attempts,older,loading,loadOlder,quote,retry,readOriginal}:{messages:MobileMessage[];attempts:MobileSendAttempt[];older:boolean;loading:boolean;loadOlder:()=>Promise<void>;quote:(m:MobileMessage)=>void;retry:(a:MobileSendAttempt)=>void;readOriginal:(providerId:string)=>Promise<QuotedHistory|null>}){
  const statusQuotes=useStatusQuotes(recent);
  const [focused,setFocused]=useState<MobileMessage[]|null>(null),[highlight,setHighlight]=useState<string|null>(null),[locating,setLocating]=useState(false);
@@ -51,7 +52,7 @@ export function MobileWhatsappMessages({messages:recent,attempts,older,loading,l
  {!out&&<MobileReferral referral={(m as {referral?:unknown}).referral}/>}
  {m.is_group&&!out&&m.sender_name&&<p className="text-[13px] font-semibold text-[var(--wa-violet)]">{m.sender_name}</p>}
  {m.template_payload&&<CarouselMessageBubble payload={m.template_payload}/>}
- {m.media_url&&(m.media_type==='image'?<button type="button" className="block w-full" aria-label="Ampliar foto" onClick={()=>setLightbox(m.media_url||null)}><img src={m.media_url} loading="lazy" alt="Foto da conversa" className="max-h-64 w-full rounded-md object-cover"/></button>:m.media_type==='audio'?<WaAudio src={m.media_url} out={out}/>:m.media_type==='video'?<video controls preload="none" src={m.media_url} className="max-h-64 w-full rounded-md"/>:<a href={m.media_url} target="_blank" rel="noopener noreferrer" className="flex min-h-12 items-center gap-2 rounded-md m-wa-quote px-3"><FileText className="h-6 w-6 text-[var(--wa-icon)]"/>Abrir documento</a>)}
+ {m.media_url&&(m.media_type==='image'?<button type="button" className="block w-full" aria-label="Ampliar foto" onClick={()=>setLightbox(m.media_url||null)}><img src={m.media_url} loading="lazy" alt="Foto da conversa" className="max-h-64 w-full rounded-md object-cover"/></button>:m.media_type==='audio'?<WaAudio src={m.media_url} out={out}/>:m.media_type==='video'?<video controls preload="none" src={m.media_url} className="max-h-64 w-full rounded-md"/>:<a href={m.media_url} target="_blank" rel="noopener noreferrer" onClick={event=>{handleRefundReceiptDocumentClick(event,m.media_url,()=>toast.error('Não consegui abrir o comprovante. Tente novamente.'));}} className="flex min-h-12 items-center gap-2 rounded-md m-wa-quote px-3"><FileText className="h-6 w-6 text-[var(--wa-icon)]"/>Abrir documento</a>)}
  {m.message&&!/^\[(image|audio|áudio|document|video)\]$/.test(m.message)&&<span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.message}</span>}
  <span className="m-wa-meta"><time>{new Date(m.created_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</time>{out&&<span data-read={['read','read_by_me','played'].includes(m.status||'')}><MessageStatusIcon status={m.status} className="h-4 w-4"/></span>}</span>
  </article></MobileReplyGesture></div>;
