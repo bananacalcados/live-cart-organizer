@@ -2738,6 +2738,13 @@
       "when": 1796515120316,
       "tag": "0390_live_lifetime_phase_ce_guard_fix",
       "breakpoints": true
+    },
+    {
+      "idx": 391,
+      "version": "7",
+      "when": 1796754904785,
+      "tag": "0391_product_color_codes_cascade_delete",
+      "breakpoints": true
     }
   ]
 }

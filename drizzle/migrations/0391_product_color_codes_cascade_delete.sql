@@ -1,0 +1,2 @@
+ALTER TABLE public.product_color_codes DROP CONSTRAINT product_color_codes_master_id_fkey;
+ALTER TABLE public.product_color_codes ADD CONSTRAINT product_color_codes_master_id_fkey FOREIGN KEY (master_id) REFERENCES public.products_master(id) ON DELETE CASCADE;
