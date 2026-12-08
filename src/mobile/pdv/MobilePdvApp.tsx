@@ -8,7 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { isExpeditionOnly } from "@/lib/pos/sectionAccess";
 import { setPdvDesktopPreference } from "./redirect";
 import { BOTTOM_TABS, MOBILE_PDV_TABS, MobilePdvTab, fullVersionUrl, visibleMobileTabs } from "./sections";
-import { MobileExpedition } from "./MobileExpedition";
+import { MobileExpeditionArea } from "./MobileExpeditionArea";
 import { MobileWhatsapp } from "./whatsapp/MobileWhatsapp";
 import { MobilePushCard } from "./MobilePushCard";
 import { MobileStoreHours } from "./MobileStoreHours";
@@ -171,7 +171,7 @@ export default function MobilePdvApp() {
     <>
       <Routes>
         <Route index element={<Navigate to={`/m/pdv/${tabs[0]}`} replace />} />
-        {tabs.map((id) => <Route key={id} path={id === "whatsapp" ? "whatsapp/*" : id} element={id === "whatsapp" && store ? <MobileWhatsapp storeId={store} sellerId={seller} /> : screen(MOBILE_PDV_TABS.find((t) => t.id === id)?.label || "PDV", id === "expedicao" && store ? <MobileExpedition storeId={store} /> : <ComingSoon tab={id} />)} />)}
+        {tabs.map((id) => <Route key={id} path={id === "whatsapp" ? "whatsapp/*" : id === "expedicao" ? "expedicao/*" : id} element={id === "whatsapp" && store ? <MobileWhatsapp storeId={store} sellerId={seller} /> : screen(MOBILE_PDV_TABS.find((t) => t.id === id)?.label || "PDV", id === "expedicao" && store ? <MobileExpeditionArea storeId={store} /> : <ComingSoon tab={id} />)} />)}
         <Route path="mais" element={screen("Mais", <MoreScreen tabs={tabs} storeName={storeName!} sellerName={sellerName} onChangeStore={() => setPicking("store")} onChangeSeller={() => setPicking("seller")} storeId={store!} sellerId={seller} stores={stores} />)} />
         <Route path="*" element={<Navigate to={`/m/pdv/${tabs[0]}`} replace />} />
       </Routes>

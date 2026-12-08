@@ -8,6 +8,7 @@ import { refundApi, type RefundEligibility, type RefundSource } from "@/lib/refu
 import { RefundDialog } from "./RefundDialog";
 import { ManualRefundDialog } from "./ManualRefundDialog";
 import { RefundWindowNotice } from "./RefundWindowNotice";
+import { useIsAdmin } from "@/hooks/useIsAdmin";
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const fmtDate = (s?: string | null) => (s ? new Date(s).toLocaleDateString("pt-BR") : "—");
@@ -106,8 +107,9 @@ function eligText(e: RefundEligibility) {
 }
 
 /** Fase C: "Novo estorno" — busca a cliente, lista compras (180 dias) e checa elegibilidade em lote. */
-export function RefundRequestDialog({ onDone }: { onDone?: () => void }) {
+export function RefundRequestDialog({ onDone, mobile = false }: { onDone?: () => void; mobile?: boolean }) {
   const [open, setOpen] = useState(false);
+  const { isAdmin } = useIsAdmin(mobile && open);
   const [q, setQ] = useState("");
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<PosCustomerSearchRow[]>([]);
@@ -166,11 +168,11 @@ export function RefundRequestDialog({ onDone }: { onDone?: () => void }) {
   return (
     <>
       <button onClick={() => { reset(); setQ(""); setResults([]); setOpen(true); }}
-        className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-black uppercase text-primary-foreground hover:bg-primary/90">
+        className={`inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-black uppercase text-primary-foreground hover:bg-primary/90 ${mobile ? "min-h-12 w-full justify-center" : ""}`}>
         <Plus className="h-4 w-4" /> Novo estorno
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+        <DialogContent className={mobile ? "mobile-refund-dialog max-w-md max-h-[85dvh] overflow-y-auto" : "max-w-3xl max-h-[85vh] overflow-y-auto"}>
           <DialogHeader><DialogTitle>Novo estorno</DialogTitle></DialogHeader>
           {err && <p className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive">{err}</p>}
 
@@ -220,10 +222,10 @@ export function RefundRequestDialog({ onDone }: { onDone?: () => void }) {
                             <p className="text-xs text-muted-foreground">Pagamento: {p.payLabel}{e?.gateway ? ` · transação: ${e.gateway}` : ""} · Sistema: {p.systemStatus}</p>
                           </div>
                           {p.source !== "site" && e?.eligible && (
-                            <RefundDialog source={p.source as RefundSource} sourceId={p.id} label={`${p.channel} ${p.code}`} customerName={customer.name}
+                            <RefundDialog mobile={mobile} knownAdmin={mobile ? isAdmin : undefined} source={p.source as RefundSource} sourceId={p.id} label={`${p.channel} ${p.code}`} customerName={customer.name}
                               onDone={() => { onDone?.(); void checkEligibility([p]); }} />
                           )}
-                          {p.source!=="site" && e?.gateway && p.systemStatus==='Pago' && e.remaining!==0 && !e.retry && <ManualRefundDialog source={p.source} sourceId={p.id} gateway={e.gateway} maxAmount={e.remaining??p.total} onDone={()=>{onDone?.();void checkEligibility([p]);}}/>}
+                          {p.source!=="site" && e?.gateway && p.systemStatus==='Pago' && e.remaining!==0 && !e.retry && <ManualRefundDialog mobile={mobile} knownAdmin={mobile ? isAdmin : undefined} source={p.source} sourceId={p.id} gateway={e.gateway} maxAmount={e.remaining??p.total} onDone={()=>{onDone?.();void checkEligibility([p]);}}/>}
                         </div>
                         <RefundWindowNotice closesAt={e?.gateway_window_closes_at} open={e?.gateway_window_open} note={e?.gateway_window_note}/>
                         <p className={`mt-1 text-xs font-bold ${e?.eligible ? "text-primary" : "text-muted-foreground"}`}>

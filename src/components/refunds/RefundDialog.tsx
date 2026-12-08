@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Loader2, Undo2, ShieldAlert } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -20,6 +20,8 @@ interface Props {
   label: string;
   customerName?: string | null;
   onDone?: () => void;
+  mobile?: boolean;
+  knownAdmin?: boolean;
 }
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -31,9 +33,10 @@ type Step = "loading" | "error" | "form" | "confirm" | "done";
  * A permissão é validada no servidor; aqui o botão só é renderizado por quem
  * já passou no useCanRefund.
  */
-export function RefundDialog({ source, sourceId, label, customerName, onDone }: Props) {
+export function RefundDialog({ source, sourceId, label, customerName, onDone, mobile = false, knownAdmin }: Props) {
   const { toast } = useToast();
-  const { isAdmin } = useIsAdmin();
+  const access = useIsAdmin(knownAdmin === undefined);
+  const isAdmin = knownAdmin ?? access.isAdmin;
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>("loading");
   const [preview, setPreview] = useState<RefundPreview | null>(null);
@@ -47,6 +50,7 @@ export function RefundDialog({ source, sourceId, label, customerName, onDone }: 
   const [typedAmount, setTypedAmount] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const mobileSubmitLock = useRef(false);
   const [resultMessage, setResultMessage] = useState<string | null>(null);
   const [doneRefund, setDoneRefund] = useState<{ id: string; status?: string } | null>(null);
   const [fiscal, setFiscal] = useState<RefundFiscalCheck | null>(null);
@@ -114,6 +118,7 @@ export function RefundDialog({ source, sourceId, label, customerName, onDone }: 
   };
 
   const submit = async () => {
+    if (mobile && mobileSubmitLock.current) return;
     if (isAdmin) {
       const typed = parseBrlAmount(typedAmount);
       if (!confirmationAmountMatches(typed, parsedAmount)) {
@@ -125,6 +130,7 @@ export function RefundDialog({ source, sourceId, label, customerName, onDone }: 
         return;
       }
     }
+    if (mobile) mobileSubmitLock.current = true;
     setSubmitting(true);
     setError(null);
     try {
@@ -157,6 +163,7 @@ export function RefundDialog({ source, sourceId, label, customerName, onDone }: 
     } catch (e: any) {
       setError(e?.message || "Falha ao executar o estorno.");
     } finally {
+      mobileSubmitLock.current = false;
       setSubmitting(false);
     }
   };
@@ -174,8 +181,8 @@ export function RefundDialog({ source, sourceId, label, customerName, onDone }: 
         <Undo2 className="h-3 w-3" /> Estorno
       </button>
 
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="bg-pos-black border-amber-500/40 max-w-lg" onClick={stop}>
+      <Dialog open={open} onOpenChange={(value) => { if (!mobile || !mobileSubmitLock.current) setOpen(value); }}>
+        <DialogContent className={`bg-pos-black border-amber-500/40 max-w-lg ${mobile ? "mobile-refund-dialog max-w-md max-h-[85dvh] overflow-y-auto" : ""}`} onClick={stop}>
           <DialogHeader>
             <DialogTitle className="text-pos-white text-xl flex items-center gap-2">
               <Undo2 className="h-5 w-5 text-amber-400" /> Estorno{preview?.gateway ? ` · ${preview.gateway}` : ""}
@@ -191,7 +198,7 @@ export function RefundDialog({ source, sourceId, label, customerName, onDone }: 
           {step === "error" && (
             <div className="space-y-4">
               <RefundWindowNotice closesAt={preview?.gateway_window_closes_at} open={preview?.gateway_window_open} note={preview?.gateway_window_note}/>
-              {preview?.gateway_window_open===false && isAdmin && <ManualRefundDialog source={source} sourceId={sourceId} gateway={preview.gateway||'AustPay'} maxAmount={preview.remaining??preview.source?.total??0} onDone={onDone}/>}
+              {preview?.gateway_window_open===false && isAdmin && <ManualRefundDialog mobile={mobile} knownAdmin={mobile ? isAdmin : undefined} source={source} sourceId={sourceId} gateway={preview.gateway||'AustPay'} maxAmount={preview.remaining??preview.source?.total??0} onDone={onDone}/>}
               <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-pos-white flex items-start gap-2">
                 <ShieldAlert className="h-4 w-4 mt-0.5 text-destructive shrink-0" />
                 <span>{error}</span>
@@ -298,6 +305,7 @@ export function RefundDialog({ source, sourceId, label, customerName, onDone }: 
                 <p className="font-bold text-amber-300">Confirme o estorno de {brl(parsedAmount)}</p>
                 <p className="text-xs text-pos-white/70">
                   {customerName || preview.source?.customerName || "Cliente"} · {label} · {paymentLabel}
+                  {mobile && preview.gateway ? ` · ${preview.gateway}` : ""}
                   {canSuggestCancel && cancelOrder ? " · o pedido será movido para cancelado" : ""}
                 </p>
                 <p className="text-xs text-pos-white/60">Motivo: {REFUND_REASONS.find((r) => r.value === reason)?.label}{reason === "outro" ? ` — ${reasonText}` : ""}</p>

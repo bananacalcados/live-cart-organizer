@@ -1,3 +1,9 @@
+# Estornos na Expedição mobile (Matthews 08/12)
+- [x] Lista/filtros/paginação e solicitação com os mesmos controles e serviços desktop; nenhuma alteração no servidor.
+- [x] Aprovação/recusa com senha, confirmação completa e proteção contra toque duplo; permissões intactas.
+- [x] 72 testes passaram e navegador 360/390/412px apenas simulado, sem banco real; diferenças documentadas.
+- [ ] Publicação e conferência no aparelho pelo Matthews; nenhuma operação financeira real feita em teste.
+
 # Cadastro vitalício — Fase C/E (05/12)
 - [x] Fonte privada única, interruptor por evento desligado e prazo global configurável (padrão 60 s, mínimo 30 s).
 - [x] Identify/tela de um toque sem dados sensíveis, endereço resumido e alternativas atuais; confirmação e fluxo legado intactos com o recurso desligado.

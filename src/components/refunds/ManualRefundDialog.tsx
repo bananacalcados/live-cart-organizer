@@ -12,8 +12,9 @@ import {Loader2} from 'lucide-react';
 import { RefundFiscalNotice } from './RefundFiscalNotice';
 import type { RefundFiscalCheck } from '@/lib/refunds';
 
-export function ManualRefundDialog({source,sourceId,gateway,maxAmount,onDone}: {source:RefundSource;sourceId:string;gateway:string;maxAmount:number;onDone?:()=>void}) {
- const {isAdmin}=useIsAdmin();
+export function ManualRefundDialog({source,sourceId,gateway,maxAmount,onDone,mobile=false,knownAdmin}: {source:RefundSource;sourceId:string;gateway:string;maxAmount:number;onDone?:()=>void;mobile?:boolean;knownAdmin?:boolean}) {
+ const access=useIsAdmin(knownAdmin===undefined);
+ const isAdmin=knownAdmin ?? access.isAdmin;
  const [fiscal,setFiscal]=useState<RefundFiscalCheck|null>(null),[force,setForce]=useState(false),[justification,setJustification]=useState('');
  const [open,setOpen]=useState(false),[amount,setAmount]=useState(maxAmount.toFixed(2).replace('.',',')),[date,setDate]=useState(''),[reference,setReference]=useState(''),[reason,setReason]=useState('cancelamento_antes_envio'),[note,setNote]=useState(''),[password,setPassword]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[done,setDone]=useState<string|null>(null);
  if(!isAdmin) return null;
@@ -26,7 +27,7 @@ export function ManualRefundDialog({source,sourceId,gateway,maxAmount,onDone}: {
   catch(e){setError(e instanceof Error?e.message:'Não foi possível registrar.');}finally{setBusy(false);}
  };
  return <><Button variant="outline" size="sm" onClick={()=>{setOpen(true);setError('');setDone(null);setPassword('');}}>Registrar estorno feito no painel</Button>
- <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-w-lg"><DialogHeader><DialogTitle>Registrar estorno feito no painel · {gateway}</DialogTitle></DialogHeader>
+ <Dialog open={open} onOpenChange={setOpen}><DialogContent className={mobile ? "mobile-refund-dialog max-w-md max-h-[85dvh] overflow-y-auto" : "max-w-lg"}><DialogHeader><DialogTitle>Registrar estorno feito no painel · {gateway}</DialogTitle></DialogHeader>
  {done?<div className="space-y-3"><p>Devolução registrada manualmente. Nenhum dinheiro foi movimentado pelo sistema.</p><div className="flex flex-wrap gap-2"><RefundReceiptButton refundId={done}/><SendRefundReceiptButton refundId={done}/></div></div>:<div className="space-y-3">
  <p className="text-sm text-muted-foreground">Registre somente depois de concluir a devolução no painel da operadora.</p>
  <label className="block text-sm">Valor devolvido<Input aria-label="Valor devolvido" inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
