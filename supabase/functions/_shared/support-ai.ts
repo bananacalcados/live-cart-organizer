@@ -6,7 +6,7 @@ import { isClaudeModel } from "./support-ai-retry.ts";
 import { jsonSchema, Output, stepCountIs, streamText, tool } from "npm:ai@7";
 import { z } from "npm:zod@3";
 import { createLovableAiGatewayRunIdFetch } from "./run-id.ts";
-import { alreadyResolved, CONSOLIDATION_TEXT, cpfRequestAllowed, isPolicyQuestion, isRefundStatusQuestion, policyAnswerText, linkText, preferredLink, publicCommentReply, silentHandoffText, type SupportFacts, waitingMinutes, withinWindowByShipping } from "./support-policy.ts";
+import { alreadyResolved, CONSOLIDATION_TEXT, cpfRequestAllowed, isPolicyQuestion, isRefundStatusQuestion, policyAnswerText, linkText, preferredLink, publicCommentReply, silentHandoffText, type SupportFacts, waitingMinutes } from "./support-policy.ts";
 import { completedRefundText, isRefundPolicyQuestion, refundPolicyAnswer, type SupportRefundConsult } from "./support-refund.ts";
 import { currentCustomerText, insistsOnReturn, recentCustomerTexts, isSizeComplaint, resolveReturnFlow, returnFlowContinuation, type ReturnFlowContext, type ReturnFlowState } from "./support-return-flow.ts";
 import { instagramDmHandoff } from "./instagram-support.ts";
@@ -266,6 +266,8 @@ export type AgentDeps = {
   now?: number;
   shippedAt?: (ref: string) => Promise<string | null>;
   customerReceivedDate?: (ref: string, shippedAt: string | null) => Promise<{ date: string | null; claimed: boolean }>;
+  /** O contexto já validou a entrega para este pedido; não reaplicar relato genérico a outro pacote. */
+  deliveryEvidenceHandled?: boolean;
   /** Reversa(s) da cliente pelo telefone: código e validade para responder recusa dos Correios. */
   reverseInfo?: () => Promise<{ codigo: string; valido_ate: string | null } | null>;
   /** Pedido e solicitação mais recentes; consulta preguiçosa só quando a cliente pede código/link. */
@@ -520,13 +522,9 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
     let eligibility = await checkEligibility(ref, tipo);
     rec("checar_elegibilidade", { pedido: ref, tipo }, eligibility);
     if (eligibility.elegivel === "eligible" || eligibility.motivo !== "sem_data_de_entrega" || !deps.shippedAt) return { eligibility, askReceivedDate: false };
+    if (deps.deliveryEvidenceHandled) return { eligibility, askReceivedDate: false };
     const shipped = await deps.shippedAt(ref);
-    if (withinWindowByShipping(shipped, now)) {
-      out.prazoPorEnvio = true;
-      rec("prazo_pela_data_de_envio", { pedido: ref }, { enviado_em: shipped, garantido: true });
-      return { eligibility: { ...eligibility, elegivel: "eligible" }, askReceivedDate: false };
-    }
-    if (shipped && now > Date.parse(shipped) + 7 * 864e5 && deps.customerReceivedDate) {
+    if (shipped && deps.customerReceivedDate) {
       const reported = await deps.customerReceivedDate(ref, shipped);
       if (reported.date) {
         eligibility = await checkEligibility(ref, tipo, reported.date);

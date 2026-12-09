@@ -28622,6 +28622,7 @@ export type Database = {
           created_at: string
           customer_name: string | null
           decision: string
+          delivery_evidence: NonNullable<Json>
           discard_reason: string | null
           discarded_at: string | null
           discarded_by: string | null
@@ -28679,6 +28680,7 @@ export type Database = {
           created_at?: string
           customer_name?: string | null
           decision: string
+          delivery_evidence?: NonNullable<Json>
           discard_reason?: string | null
           discarded_at?: string | null
           discarded_by?: string | null
@@ -28735,6 +28737,7 @@ export type Database = {
           created_at?: string
           customer_name?: string | null
           decision?: string
+          delivery_evidence?: NonNullable<Json>
           discard_reason?: string | null
           discarded_at?: string | null
           discarded_by?: string | null
@@ -33960,12 +33963,17 @@ export type Database = {
         Returns: string[]
       }
       _pos_orphan_twin: { Args: { p_id: string }; Returns: string }
+      _support_auto_customer_key: { Args: { p_phone: string }; Returns: string }
       _support_hold_to_team: {
         Args: { p_id: string; p_reason: string }
         Returns: Json
       }
       _support_move_to_support_line: {
         Args: { p_by: string; p_number: string; p_phone: string }
+        Returns: boolean
+      }
+      _support_response_equivalent: {
+        Args: { a: Json; b: Json }
         Returns: boolean
       }
       _validate_group_draft: { Args: { p_id: string }; Returns: string }
@@ -38937,6 +38945,7 @@ export type Database = {
           created_at: string
           customer_name: string | null
           decision: string
+          delivery_evidence: NonNullable<Json>
           discard_reason: string | null
           discarded_at: string | null
           discarded_by: string | null
@@ -38994,6 +39003,19 @@ export type Database = {
         Returns: Json
       }
       support_cpf_valid: { Args: { p_value: string }; Returns: boolean }
+      support_delivery_eligibility: {
+        Args: {
+          p_at: string
+          p_message_at: string
+          p_persist?: boolean
+          p_reason: string
+          p_sale: string
+          p_source: string
+          p_suggestion?: string
+          p_type: string
+        }
+        Returns: Json
+      }
       support_emergency_pause: {
         Args: { p_reason: string }
         Returns: undefined
@@ -39111,6 +39133,7 @@ export type Database = {
           created_at: string
           customer_name: string | null
           decision: string
+          delivery_evidence: NonNullable<Json>
           discard_reason: string | null
           discarded_at: string | null
           discarded_by: string | null

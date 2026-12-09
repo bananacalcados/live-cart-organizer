@@ -20,3 +20,19 @@ Deno.test('não usa mensagem da loja, antes do envio nem negativa de recebimento
 Deno.test('data impossível não é inventada', () => {
   assertEquals(customerReceiptFromConversation(conv('Recebi em 31/02/26'), shipped).date, null);
 });
+Deno.test('chegou/recebi/acabei de receber usam a data da mensagem em São Paulo', () => {
+  for (const text of ['chegou', 'recebi', 'acabei de receber']) {
+    assertEquals(customerReceiptFromConversation(conv(text, '2026-12-09T01:00:00Z'), shipped, Date.parse('2026-12-09T02:00:00Z')).date, '2026-12-08');
+  }
+});
+Deno.test('não infere entrega sem envio nem a partir de código ou Pix', () => {
+  assertEquals(customerReceiptFromConversation(conv('chegou'), null).date, null);
+  for (const text of ['não chegou', 'não foi entregue', 'recebi o código', 'recebi o Pix', 'recebi a confirmação', 'quando chegou?', 'assim que chegou eu aviso', 'já chegou na loja a devolução', 'enviei o tênis e já chegou aí']) {
+    assertEquals(customerReceiptFromConversation(conv(text), shipped).date, null);
+  }
+});
+Deno.test('mensagem futura e data antes do envio são recusadas; nova declaração não renova prazo', () => {
+  assertEquals(customerReceiptFromConversation(conv('recebi', '2026-12-10T10:00:00Z'), shipped, Date.parse('2026-12-09T00:00:00Z')).date, null);
+  assertEquals(customerReceiptFromConversation(conv('recebi em 01/11/2026'), shipped).date, null);
+  assertEquals(customerReceiptFromConversation([...conv('recebi', '2026-11-10T10:00:00Z'), ...conv('recebi', '2026-11-12T10:00:00Z')], shipped).date, '2026-11-10');
+});

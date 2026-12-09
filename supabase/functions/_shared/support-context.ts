@@ -1,5 +1,5 @@
 // Contexto do agente de suporte (conversa, pedidos e dependências das ferramentas), usado pelo
-// agente em modo sombra e pelo treino. Só leitura; o id real dos pedidos nunca vai para a IA.
+// agente em modo sombra e pelo treino. Escrita de evidência somente no agente real; ids não vão para a IA.
 import type { AgentDeps, ConvMessage, OrderCtx, TrackingInfo } from "./support-ai.ts";
 import { firstName } from "./support-ai.ts";
 import { consolidationAllowed, cpfIdentityConfirmed, humanOtherInstances, unifyMessages, validCpf, type SupportFacts } from "./support-policy.ts";
@@ -8,6 +8,7 @@ import { consultSupportRefund } from "./support-refund.ts";
 import { normalizeInstagramHandle } from "./instagram-support.ts";
 import { SUPPORT_NAME_QUESTION_MARK, distinctSupportCustomerNames, supportPhoneDddKey, supportSalesMatchingName } from "./support-phone.ts";
 import type { SupportReverseCodeContext } from "./support-reverse-code.ts";
+import { supportDeliveryEvidence } from "./support-delivery-evidence.ts";
 
 export const ONLINE_CHANNELS = ["site", "live", "link_online", "whatsapp"];
 export const TRACK_BASE = "https://checkout.bananacalcados.com.br/rastreio/";
@@ -32,7 +33,7 @@ export async function loadConversation(sb: Sb, phone: string, numberId: string |
   return unifyMessages(data ?? []);
 }
 
-export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_number_id: string | null; channel: string },
+export async function buildSupportContext(sb: Sb, s: { id?: string; mode_at_creation?: string; phone: string; whatsapp_number_id: string | null; channel: string },
   opts: { shareLastEvent: boolean; until?: string; saleId?: string; sourceKey?: string; allowReceiptSend?: boolean }): Promise<SupportContext> {
   let conv: ConvMessage[];
   let instagramHandle: string | null = null;
@@ -147,6 +148,7 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
 
   const deps: SupportContext["deps"] = {
     orders,
+    deliveryEvidenceHandled: true,
     reverseCode: async (): Promise<SupportReverseCodeContext | null> => {
       if (!scopedSaleIds.length) return null;
       const [{ data: revs }, { data: exs }, { data: tds }] = await Promise.all([
@@ -175,10 +177,26 @@ export async function buildSupportContext(sb: Sb, s: { phone: string; whatsapp_n
     checkEligibility: async (ref, tipo, reportedDate, reason) => {
       const id = saleIds.get(ref);
       if (!id) return { elegivel: "needs_human", motivo: "pedido_inexistente", prazo_ate: null };
-      const { data, error } = await sb.rpc("check_exchange_eligibility", { p_order_ref: id, p_request_type: tipo, p_customer_reported_date: reportedDate ?? null, p_reason: reason ?? null });
+      let { data, error } = await sb.rpc("check_exchange_eligibility", { p_order_ref: id, p_request_type: tipo, p_customer_reported_date: reportedDate ?? null, p_reason: reason ?? null });
+      if (!error && (data?.reason === 'sem_data_de_entrega' || data?.delivered_source === 'customer_informed')) {
+        // Vários pedidos de pacotes diferentes: não atribuir uma declaração genérica a todos.
+        const samePackage = scopedSaleIds.length === 1 || (shipKeys.get(id) != null && scopedSaleIds.every((sid) => shipKeys.get(sid) === shipKeys.get(id)));
+        const evidence = supportDeliveryEvidence(sims.get(id), conv, saleShip.get(id) ?? null,
+          Date.parse(opts.until ?? new Date().toISOString()), samePackage);
+        if (evidence && (data?.reason === 'sem_data_de_entrega' || evidence.source === 'carrier')) {
+          const checked = await sb.rpc('support_delivery_eligibility', {
+            p_sale: id, p_type: tipo, p_reason: reason ?? null, p_at: evidence.at,
+            p_source: evidence.source, p_message_at: evidence.messageAt, p_persist: opts.allowReceiptSend === true && s.mode_at_creation === 'auto',
+            p_suggestion: s.id ?? null,
+          });
+          data = checked.data; error = checked.error;
+        }
+      }
       if (error) return { elegivel: "needs_human", motivo: "erro_consulta", prazo_ate: null };
       return { elegivel: data?.eligible ?? "needs_human", motivo: data?.reason ?? "", prazo_ate: data?.deadline_at ? String(data.deadline_at).slice(0, 10) : null,
-        taxa: data?.fee != null ? Number(data.fee) : null };
+        taxa: data?.fee != null ? Number(data.fee) : null,
+        regra_entrega: data?.delivered_source === 'customer_informed' ? 'entrega_informada_pela_cliente' : data?.delivered_source ? 'entrega_confirmada_no_rastreio' : 'sem_evidencia_de_entrega',
+        entrega_em: data?.delivered_at ?? null, entrega_fonte: data?.delivered_source ?? null };
     },
     defectPhoto: async () => {
       if (s.channel === "instagram") return null;

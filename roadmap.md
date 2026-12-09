@@ -1,3 +1,8 @@
+# Suporte — entrega comprovada e respostas novas (08/12)
+- [x] Entrega por evento real ou declaração da cliente, sem mudar o rastreio; origem registrada nas ações e evidência privada ao suporte.
+- [x] Bloquear só respostas equivalentes, teto de quatro respostas por cliente/dia e pedido de atendente preservado.
+- [x] 162 testes Deno e PostgreSQL descartável passaram; migração 0392 e somente suporte implantados. Em 08/12, 12 de 39 registros (8 clientes) com caminho útil estimado; sem mensagens de teste/publicação/live.
+
 # Estornos na Expedição mobile (Matthews 08/12)
 - [x] Lista/filtros/paginação e solicitação com os mesmos controles e serviços desktop; nenhuma alteração no servidor.
 - [x] Aprovação/recusa com senha, confirmação completa e proteção contra toque duplo; permissões intactas.

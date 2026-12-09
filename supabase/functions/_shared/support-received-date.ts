@@ -23,9 +23,15 @@ export function customerReceiptFromConversation(conv: ConvMessage[], shippedAt: 
   if (!Number.isFinite(shippedMs)) return { date: null, claimed: false };
   let found: CustomerReceipt = { date: null, claimed: false };
   for (const m of conv) {
-    if (m.from !== 'cliente' || Date.parse(m.at) < shippedMs) continue;
-    const text = (m.text || '').toLowerCase();
-    if (!/\b(receb\w*|chegou|entreg\w*)\b/i.test(text) || /\b(n[aã]o\s+(receb\w*|chegou)|ainda\s+n[aã]o)\b/i.test(text)) continue;
+    const at = Date.parse(m.at);
+    if (m.from !== 'cliente' || !Number.isFinite(at) || at < shippedMs || at > now) continue;
+    const text = (m.text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    // Afirmação, não pergunta/futuro, recebimento de Pix/código ou negativa.
+    if (!/\b(recebi|recebemos|chegou|acab(?:ei|ou) de receber|foi entregue)\b/.test(text)
+      || /\b(nao|nunca|ainda nao)\b.{0,25}\b(recebi|recebemos|chegou|receber|entregue)\b/.test(text)
+      || /\b(quando|sera que|se|assim que|caso)\b.{0,30}\b(recebi|chegou|receber|entregue)\b/.test(text)
+      || /\b(recebi|chegou)\b.{0,20}\b(pix|codigo|link|mensagem|email|e-mail|confirmacao|reembolso|estorno)\b/.test(text)
+      || /\b(chegou|entregue)\b.{0,35}\b(loja|voces|vcs|voce|vc|ai)\b|\b(devolucao|enviei|mandei)\b.{0,60}\bchegou\b/.test(text)) continue;
     found = { date: null, claimed: true, messageAt: m.at };
     const matches = [...text.matchAll(/\b([0-3]?\d)\s*[\/\\.\-]\s*([01]?\d)\s*[\/\\.\-]\s*(\d{2}|\d{4})\b/g)];
     for (const match of matches) {
@@ -36,6 +42,11 @@ export function customerReceiptFromConversation(conv: ConvMessage[], shippedAt: 
     }
     if (!found.date && /\bontem\b/i.test(text)) found = { date: shiftDay(spDay(m.at), -1), claimed: true, messageAt: m.at };
     if (!found.date && /\bhoje\b/i.test(text)) found = { date: spDay(m.at), claimed: true, messageAt: m.at };
+    // Sem data explícita: vale o dia da mensagem, nunca o dia de execução do agente.
+    if (!found.date && !matches.length) found = { date: spDay(m.at), claimed: true, messageAt: m.at };
+    if (found.date && (found.date < spDay(shippedAt) || found.date > spDay(now))) found = { date: null, claimed: true, messageAt: m.at };
+    // A primeira declaração válida é imutável: repetir "recebi" não renova o prazo.
+    if (found.date) return found;
   }
   return found;
 }

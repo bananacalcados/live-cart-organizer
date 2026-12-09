@@ -2745,6 +2745,13 @@
       "when": 1796754904785,
       "tag": "0391_product_color_codes_cascade_delete",
       "breakpoints": true
+    },
+    {
+      "idx": 392,
+      "version": "7",
+      "when": 1796778420476,
+      "tag": "0392_support_delivery_evidence_and_four_daily_replies",
+      "breakpoints": true
     }
   ]
 }

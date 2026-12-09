@@ -21,12 +21,12 @@ Deno.test("1b resposta vazia depois de confirmação de rastreio não é falha",
   assert(hasPendingCustomerRequest([m("loja", "Segue o rastreio", "1"), m("cliente", "Não achei o rastreio, pode reenviar?", "2")]));
 });
 
-Deno.test("2 prazo garantido pela data de envio", async () => {
+Deno.test("2 envio sozinho não comprova recebimento nem libera troca", async () => {
   const now = Date.parse("2026-11-11T12:00:00Z");
   assert(withinWindowByShipping("2026-11-06", now)); assertFalse(withinWindowByShipping("2026-11-01", now)); assertFalse(withinWindowByShipping(null, now));
   const d = deps({ now, checkEligibility: async () => ({ elegivel: "needs_human", motivo: "sem_data_de_entrega", prazo_ate: null }), shippedAt: async () => "2026-11-06" });
   const o = await runAgent(cfg, "x", "", "Joyce", tri("troca"), [m("cliente", "meu tênis ficou pequeno, como faço a troca?", "2026-11-11T11:59:00Z")], d, () => {});
-  assertEquals(o.link?.tipo, "troca"); assertEquals(finalDecision(o, [order]).reason, "prazo_garantido_pela_data_de_envio");
+  assertEquals(o.link, null); assertEquals(o.handoff?.motivo, "sem_data_de_entrega");
   const late = await runAgent(cfg, "x", "", "Joyce", tri("troca"), [m("cliente", "ficou pequeno", "2026-11-11T11:59:00Z")], { ...d, shippedAt: async () => "2026-10-20" }, () => {});
   assertEquals(late.handoff?.motivo, "sem_data_de_entrega");
 });
