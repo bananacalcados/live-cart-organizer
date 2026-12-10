@@ -6,9 +6,12 @@ import { consolidationAllowed, cpfIdentityConfirmed, humanOtherInstances, unifyM
 import { customerReceiptFromConversation } from "./support-received-date.ts";
 import { consultSupportRefund } from "./support-refund.ts";
 import { normalizeInstagramHandle } from "./instagram-support.ts";
-import { SUPPORT_NAME_QUESTION_MARK, distinctSupportCustomerNames, supportPhoneDddKey, supportSalesMatchingName } from "./support-phone.ts";
+import { SUPPORT_NAME_QUESTION_MARK, distinctSupportCustomerNames, supportPhoneDddKey, supportSalesMatchingAnswers } from "./support-phone.ts";
 import type { SupportReverseCodeContext } from "./support-reverse-code.ts";
+import type { SupportActiveExchange } from "./support-active-exchange.ts";
 import { supportDeliveryEvidence } from "./support-delivery-evidence.ts";
+import { fetchCorreiosEvents } from "./correios-tracking.ts";
+import { fetchFrenetEvents, guessServiceCode, isDeliveredEvent, mergeRealEvents } from "./frenet-tracking.ts";
 
 export const ONLINE_CHANNELS = ["site", "live", "link_online", "whatsapp"];
 export const TRACK_BASE = "https://checkout.bananacalcados.com.br/rastreio/";
@@ -74,7 +77,7 @@ export async function buildSupportContext(sb: Sb, s: { id?: string; mode_at_crea
     nome = conversationName;
   }
   if (opts.saleId || s8.length === 8) {
-    let saleQuery = sb.from("pos_sales").select("id,created_at,sales_channel,status,customer_name,customer_phone,status_cancelamento,shipped_at,expedition_finished_at,expedition_group_id,tracking_code,payment_method");
+    let saleQuery = sb.from("pos_sales").select("id,created_at,sales_channel,status,customer_name,customer_phone,status_cancelamento,shipped_at,expedition_finished_at,expedition_group_id,tracking_code,payment_method,external_order_id,tiny_order_number");
     saleQuery = opts.saleId ? saleQuery.eq("id", opts.saleId) : saleQuery.eq("phone_suffix8", s8);
     // Pedido original também pelo telefone da reversa/troca (mesmos 8 dígitos): venda "cancelada por troca/devolução" segue valendo para o suporte.
     const linked = new Set<string>();
@@ -90,7 +93,7 @@ export async function buildSupportContext(sb: Sb, s: { id?: string; mode_at_crea
       .in("status", ["completed", "paid"]).order("created_at", { ascending: false }).limit(60);
     const extraIds = [...linked].filter((id) => !(sales ?? []).some((x: any) => x.id === id));
     const { data: extra } = extraIds.length
-      ? await sb.from("pos_sales").select("id,created_at,sales_channel,status,customer_name,customer_phone,status_cancelamento,motivo_cancelamento,shipped_at,expedition_finished_at,expedition_group_id,tracking_code,payment_method").in("id", extraIds).in("status", ["completed", "paid"])
+      ? await sb.from("pos_sales").select("id,created_at,sales_channel,status,customer_name,customer_phone,status_cancelamento,motivo_cancelamento,shipped_at,expedition_finished_at,expedition_group_id,tracking_code,payment_method,external_order_id,tiny_order_number").in("id", extraIds).in("status", ["completed", "paid"])
       : { data: [] };
     const valid = [...(sales ?? []), ...(extra ?? [])]
       .filter((x: any) => String(x.status_cancelamento ?? "") !== "cancelado" || linked.has(x.id))
@@ -103,27 +106,38 @@ export async function buildSupportContext(sb: Sb, s: { id?: string; mode_at_crea
         const challenge = [...conv].reverse().find((m) => m.from === "loja" && m.text.includes(SUPPORT_NAME_QUESTION_MARK));
         if (!challenge) nameConfirmationRequired = true;
         else {
-          const answer = [...conv].reverse().find((m) => m.from === "cliente" && m.at > challenge.at)?.text;
-          const named = supportSalesMatchingName(valid, answer);
+          const answers = conv.filter((m) => m.from === "cliente" && m.at > challenge.at).map((m) => m.text);
+          const named = supportSalesMatchingAnswers(valid, answers);
           if (named.length) valid.splice(0, valid.length, ...named);
           else nameConfirmationFailed = true;
         }
         if (nameConfirmationRequired || nameConfirmationFailed) valid.splice(0, valid.length);
+      } else if (valid.length > 1) {
+        // Se já perguntamos nome completo ou nº do pedido para desambiguar vários pedidos, tenta cruzar a resposta.
+        const challenge = [...conv].reverse().find((m) => m.from === "loja" && m.text.includes(SUPPORT_NAME_QUESTION_MARK));
+        if (challenge) {
+          const answers = conv.filter((m) => m.from === "cliente" && m.at > challenge.at).map((m) => m.text);
+          const narrowed = supportSalesMatchingAnswers(valid, answers);
+          if (narrowed.length === 1) valid.splice(0, valid.length, ...narrowed);
+        }
       }
     }
     if (valid.length > 5) valid.splice(5);
     const ids = valid.map((x: any) => x.id);
     scopedSaleIds = ids;
     latestSaleAt = valid[0]?.created_at ?? null;
-    for (const x of valid) { saleShip.set(x.id, x.shipped_at ?? null); shipKeys.set(x.id, x.expedition_group_id ? `g:${x.expedition_group_id}` : x.tracking_code ? `t:${x.tracking_code}` : null); } // só data de envio real (sem ela → análise humana)
+    for (const x of valid) {
+      saleShip.set(x.id, x.shipped_at ?? x.expedition_finished_at ?? x.created_at ?? null);
+      shipKeys.set(x.id, x.expedition_group_id ? `g:${x.expedition_group_id}` : x.tracking_code ? `t:${x.tracking_code}` : null);
+    }
     const [{ data: items }, { data: simRows }] = await Promise.all([
       ids.length ? sb.from("pos_sale_items").select("sale_id,product_name,size,variant_name,quantity,sku").in("sale_id", ids) : Promise.resolve({ data: [] }),
-      ids.length ? sb.from("shipment_simulations").select("id,sale_id,tracking_code,stage,stage_history,posted_at,delivered_at,incident_type,merged_into_id,real_events,created_at").in("sale_id", ids) : Promise.resolve({ data: [] }),
+      ids.length ? sb.from("shipment_simulations").select("id,sale_id,tracking_code,stage,stage_history,posted_at,delivered_at,incident_type,merged_into_id,real_events,real_tracking_code,real_carrier,real_service_code,last_real_sync,created_at").in("sale_id", ids) : Promise.resolve({ data: [] }),
     ]);
     // Envio único: segue para o envio principal quando o pedido foi unificado.
     const parentIds = [...new Set((simRows ?? []).map((z: any) => z.merged_into_id).filter(Boolean))];
     const { data: parents } = parentIds.length
-      ? await sb.from("shipment_simulations").select("id,sale_id,tracking_code,stage,stage_history,posted_at,delivered_at,incident_type,merged_into_id,real_events,created_at").in("id", parentIds)
+      ? await sb.from("shipment_simulations").select("id,sale_id,tracking_code,stage,stage_history,posted_at,delivered_at,incident_type,merged_into_id,real_events,real_tracking_code,real_carrier,real_service_code,last_real_sync,created_at").in("id", parentIds)
       : { data: [] };
     for (const z of simRows ?? []) {
       // Unificado mas ainda não despachado (sem envio próprio): mostra a etapa do próprio pedido.
@@ -174,16 +188,89 @@ export async function buildSupportContext(sb: Sb, s: { id?: string; mode_at_crea
       };
     },
     reverseInfo: async () => reverseRows[0] ? { codigo: String(reverseRows[0].codigo_objeto), valido_ate: reverseRows[0].valid_until ? String(reverseRows[0].valid_until).slice(0, 10) : null } : null,
-    checkEligibility: async (ref, tipo, reportedDate, reason) => {
+    activeExchange: async (ref?: string | null): Promise<SupportActiveExchange | null> => {
+      const targetIds = ref && saleIds.get(ref) ? [saleIds.get(ref)!] : scopedSaleIds;
+      if (!targetIds.length) return null;
+      const [{ data: revs }, { data: exs }, { data: tds }] = await Promise.all([
+        sb.from("correios_reverse_shipments").select("sale_id,status,codigo_objeto,valid_until,tracking_posted_at,created_at").in("sale_id", targetIds).order("created_at", { ascending: false }).limit(10),
+        sb.from("exchange_requests").select("sale_id,request_type,status,reverse_shipping_code,created_at").in("sale_id", targetIds).order("created_at", { ascending: false }).limit(10),
+        sb.from("trocas_devolucoes").select("pedido_original_id,tipo,status,codigo_postagem_reversa,created_at").in("pedido_original_id", targetIds).order("created_at", { ascending: false }).limit(10),
+      ]);
+      const exTypeBySale = new Map<string, "troca" | "devolucao">();
+      for (const r of [...(tds ?? []), ...(exs ?? [])]) {
+        const sid = r.pedido_original_id ?? r.sale_id;
+        const raw = String(r.tipo ?? r.request_type ?? "").toLowerCase();
+        if (sid && !exTypeBySale.has(sid) && (raw === "troca" || raw === "devolucao")) exTypeBySale.set(sid, raw);
+      }
+      const rows: SupportActiveExchange[] = [
+        ...(revs ?? []).map((r: any) => ({
+          saleId: r.sale_id, tipo: exTypeBySale.get(r.sale_id) ?? null, status: String(r.status || ""),
+          code: r.codigo_objeto ?? null, validUntil: r.valid_until ? String(r.valid_until).slice(0, 10) : null,
+          postedAt: r.tracking_posted_at ?? null, createdAt: String(r.created_at || ""),
+          open: !["cancelada", "cancelado", "erro"].includes(String(r.status || "").toLowerCase()),
+        })),
+        ...(exs ?? []).map((r: any) => ({
+          saleId: r.sale_id, tipo: (r.request_type === "devolucao" ? "devolucao" : r.request_type === "troca" ? "troca" : null) as "troca" | "devolucao" | null,
+          status: String(r.status || ""), code: r.reverse_shipping_code ?? null, validUntil: null, postedAt: null,
+          createdAt: String(r.created_at || ""), open: !["cancelado", "cancelada", "recusado"].includes(String(r.status || "").toLowerCase()),
+        })),
+        ...(tds ?? []).map((r: any) => ({
+          saleId: r.pedido_original_id, tipo: (r.tipo === "devolucao" ? "devolucao" : r.tipo === "troca" ? "troca" : null) as "troca" | "devolucao" | null,
+          status: String(r.status || ""), code: r.codigo_postagem_reversa ?? null, validUntil: null, postedAt: null,
+          createdAt: String(r.created_at || ""), open: !["cancelada"].includes(String(r.status || "").toLowerCase()),
+        })),
+      ].filter((r) => r.open || !!r.code).sort((a, b) => (Number(!!b.code) - Number(!!a.code)) || b.createdAt.localeCompare(a.createdAt));
+      return rows[0] ?? null;
+    },
+    checkEligibility: async (ref, tipo, reportedDate, reason, extraOpts) => {
       const id = saleIds.get(ref);
       if (!id) return { elegivel: "needs_human", motivo: "pedido_inexistente", prazo_ate: null };
       let { data, error } = await sb.rpc("check_exchange_eligibility", { p_order_ref: id, p_request_type: tipo, p_customer_reported_date: reportedDate ?? null, p_reason: reason ?? null });
-      if (!error && (data?.reason === 'sem_data_de_entrega' || data?.delivered_source === 'customer_informed')) {
-        // Vários pedidos de pacotes diferentes: não atribuir uma declaração genérica a todos.
+      const needsDeliveryEvidence = (r: string | undefined) => r === 'sem_data_de_entrega' || String(r || '').startsWith('retirada_nao_confirmada:');
+      if (!error && (needsDeliveryEvidence(data?.reason) || data?.delivered_source === 'customer_informed')) {
+        const sim = sims.get(id);
+        // Item 4b / 5: tenta atualizar o rastreio real sob demanda antes de depender só da declaração da cliente.
+        if (sim && sim.real_tracking_code && !sim.delivered_at && (!sim.last_real_sync || Date.now() - Date.parse(sim.last_real_sync) > 30 * 60_000)) {
+          try {
+            const trackingCode = String(sim.real_tracking_code).trim().toUpperCase();
+            let nativeShipment: { servico_codigo: string } | null = null;
+            if (sim.sale_id && /^[A-Z]{2}\d{9}[A-Z]{2}$/.test(trackingCode)) {
+              const { data: ns } = await sb.from("correios_shipments").select("servico_codigo")
+                .eq("codigo_objeto", trackingCode).contains("sale_ids", [sim.sale_id])
+                .not("status", "in", "(cancelada,erro)").order("created_at", { ascending: false }).limit(1).maybeSingle();
+              nativeShipment = ns ?? null;
+            }
+            const fetched = nativeShipment
+              ? await fetchCorreiosEvents(sb, trackingCode)
+              : await fetchFrenetEvents(trackingCode, sim.real_service_code || guessServiceCode(sim.real_carrier), { carrier: sim.real_carrier });
+            if (fetched?.events?.length) {
+              const merged = mergeRealEvents(Array.isArray(sim.real_events) ? sim.real_events : [], fetched.events);
+              const deliveredEv = [...merged].reverse().find((e) => isDeliveredEvent(e.description, sim.real_carrier, e));
+              sim.real_events = merged;
+              sim.last_real_sync = new Date().toISOString();
+              if (opts.allowReceiptSend === true) {
+                const patch: Record<string, unknown> = { real_events: merged, last_real_sync: sim.last_real_sync };
+                if (deliveredEv) {
+                  sim.delivered_at = deliveredEv.at;
+                  Object.assign(patch, { delivered_at: deliveredEv.at, stage: "entregue", status: "delivered", delivered_source: "carrier", delivery_estimate: null });
+                }
+                await sb.from("shipment_simulations").update(patch).eq("id", sim.id);
+              }
+              if (deliveredEv) {
+                const recheck = await sb.rpc("check_exchange_eligibility", { p_order_ref: id, p_request_type: tipo, p_customer_reported_date: reportedDate ?? null, p_reason: reason ?? null });
+                if (!recheck.error) { data = recheck.data; error = recheck.error; }
+              }
+            }
+          } catch { /* falha de consulta externa não interrompe o fluxo de evidência da cliente */ }
+        }
+      }
+      if (!error && (needsDeliveryEvidence(data?.reason) || data?.delivered_source === 'customer_informed')) {
         const samePackage = scopedSaleIds.length === 1 || (shipKeys.get(id) != null && scopedSaleIds.every((sid) => shipKeys.get(sid) === shipKeys.get(id)));
+        const allowDecl = samePackage || extraOpts?.selected === true;
+        const allowPossession = extraOpts?.selected === true || scopedSaleIds.length === 1;
         const evidence = supportDeliveryEvidence(sims.get(id), conv, saleShip.get(id) ?? null,
-          Date.parse(opts.until ?? new Date().toISOString()), samePackage);
-        if (evidence && (data?.reason === 'sem_data_de_entrega' || evidence.source === 'carrier')) {
+          Date.parse(opts.until ?? new Date().toISOString()), allowDecl, allowPossession);
+        if (evidence && (needsDeliveryEvidence(data?.reason) || evidence.source === 'carrier')) {
           const checked = await sb.rpc('support_delivery_eligibility', {
             p_sale: id, p_type: tipo, p_reason: reason ?? null, p_at: evidence.at,
             p_source: evidence.source, p_message_at: evidence.messageAt, p_persist: opts.allowReceiptSend === true && s.mode_at_creation === 'auto',
@@ -243,7 +330,7 @@ export async function buildSupportContext(sb: Sb, s: { id?: string; mode_at_crea
       const { data: candidate, error } = await sb.rpc("support_cpf_candidate", { p_phone: s.phone, p_cpf: raw, p_source_key: `${cpfMessage?.at}:${cpfMessage?.instance_id ?? ""}` });
       if (error) return { error: "consulta_cpf_indisponivel" };
       if (!validCpf(raw)) return { error: "cpf_invalido" };
-      if (candidate?.error || !candidate?.found) return { error: candidate?.error ?? "cpf_sem_pedido_unico" };
+      if (candidate?.error || !candidate?.found) return { error: candidate?.error ?? "cpf_sem_pedido_unico", multiple: !!candidate?.multiple };
       // Product confirmation must follow the actual identification question, not a model guess or an old product mention.
       const challenge = [...conv].reverse().find(m => m.from === "loja" && m.text.includes("Encontrei um pedido no nome de") && m.text.includes(candidate.product));
       const confirmation = challenge && conv.find(m => m.from === "cliente" && m.at > challenge.at && /\b(sim|isso|esse|essa|correto|correta)\b/i.test(m.text));

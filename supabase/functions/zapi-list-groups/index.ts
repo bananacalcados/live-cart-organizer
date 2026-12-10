@@ -1,4 +1,5 @@
 import { withAccessLog } from "../_shared/withAccessLog.ts";
+import { extractGroupNameText } from "../_shared/group-name-utils.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveZApiCredentials } from "../_shared/zapi-credentials.ts";
@@ -121,7 +122,7 @@ serve(withAccessLog("zapi-list-groups", async (req) => {
       const rows = groupsOnly.map((g: any) => ({
         group_id: g.phone || g.id,
         group_jid_base: groupDigits(String(g.phone || g.id || '')),
-        name: g.name || 'Sem nome',
+        name: extractGroupNameText(g.name, g.subject, g.Name) || 'Sem nome',
         description: g.description || null,
         photo_url: g.imgUrl || g.profileThumbnail || null,
         participant_count: g._participantCount || g.participants?.length || g.size || 0,

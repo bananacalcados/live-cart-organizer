@@ -17,7 +17,12 @@ function shiftDay(iso: string, days: number) {
 }
 
 /** Extração determinística: só mensagens da cliente que afirmam recebimento, depois do envio. */
-export function customerReceiptFromConversation(conv: ConvMessage[], shippedAt: string | null, now = Date.now()): CustomerReceipt {
+export function customerReceiptFromConversation(
+  conv: ConvMessage[],
+  shippedAt: string | null,
+  now = Date.now(),
+  opts: { allowItemPossession?: boolean } = {},
+): CustomerReceipt {
   if (!shippedAt) return { date: null, claimed: false };
   const shippedMs = Date.parse(shippedAt);
   if (!Number.isFinite(shippedMs)) return { date: null, claimed: false };
@@ -47,6 +52,31 @@ export function customerReceiptFromConversation(conv: ConvMessage[], shippedAt: 
     if (found.date && (found.date < spDay(shippedAt) || found.date > spDay(now))) found = { date: null, claimed: true, messageAt: m.at };
     // A primeira declaração válida é imutável: repetir "recebi" não renova o prazo.
     if (found.date) return found;
+  }
+  if (!found.date && opts.allowItemPossession) {
+    // Pedido pago/expedido sem data de entrega no rastreio: se a cliente indica estar com o produto
+    // ou escolheu/pediu troca de um item específico (sem dizer que não chegou), usa a data da mensagem.
+    const NON_RECEIPT = /\b(nao|ainda nao|nunca)\b.{0,25}\b(recebi|recebemos|chegou|entregue)\b|\b(antes de enviar|antes do envio|ainda nao foi enviado)\b/;
+    const POSSESSION = /\b(ficou (pequen|grand|apertad|larg|just|folgad)|nao (me )?serviu|nao deu no pe|numeracao errada|tamanho errado|veio (errad|trocad|com defeito)|nao gostei|quero (trocar|devolver)|gostaria de (trocar|devolver)|preciso (trocar|devolver)|posso (trocar|devolver)|trocar (o|a|esse|essa|um|uma)|devolver (o|a|esse|essa|um|uma))\b/;
+    let askedProductAt: number | null = null;
+    for (const m of conv) {
+      const at = Date.parse(m.at);
+      if (!Number.isFinite(at) || at > now) continue;
+      if (m.from !== 'cliente' && m.text.includes('qual destes produtos você quer')) {
+        askedProductAt = at;
+        continue;
+      }
+      if (m.from !== 'cliente' || at < shippedMs) continue;
+      const text = (m.text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      if (NON_RECEIPT.test(text)) continue;
+      const repliedProductChoice = askedProductAt !== null && at > askedProductAt && /[a-z0-9]{2,}/i.test(text);
+      if (POSSESSION.test(text) || repliedProductChoice) {
+        const date = spDay(m.at);
+        if (date >= spDay(shippedAt) && date <= spDay(now)) {
+          return { date, claimed: true, messageAt: m.at };
+        }
+      }
+    }
   }
   return found;
 }

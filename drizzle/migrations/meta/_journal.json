@@ -2752,6 +2752,13 @@
       "when": 1796778420476,
       "tag": "0392_support_delivery_evidence_and_four_daily_replies",
       "breakpoints": true
+    },
+    {
+      "idx": 393,
+      "version": "7",
+      "when": 1796864944113,
+      "tag": "0393_support_fixes_and_vip_group_name_guard",
+      "breakpoints": true
     }
   ]
 }

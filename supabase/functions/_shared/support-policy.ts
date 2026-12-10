@@ -141,7 +141,19 @@ export function isPolicyQuestion(text: string): boolean {
   // Pedido concreto: quer trocar agora / não serviu → fluxo normal.
   if (/\b(quero|queria|gostaria de|vou|preciso)\s+(trocar|devolver|fazer a troca)|nao (me )?serviu|ficou (pequen|grand|apertad|larg)|veio (errad|trocad|com defeito)|defeito/.test(t)
     && !/\b(se|caso)\s+(eu\s+)?(precis|quiser|nao servir|nao der)/.test(t)) return false;
+  // Já recebeu ou citou erro concreto de numeração/tamanho → pedido concreto de troca, não dúvida hipotética.
+  if ((/\b(chegou|chegaram|recebi|recebemos)\b/.test(t) && !/\b(nao|ainda nao|se|quando)\b.{0,20}\b(chegou|chegaram|recebi|recebemos)\b/.test(t))
+    || /\b(numeracao errada|tamanho errado|pedi errad[oa]|pedi um com a numeracao|numero errado)\b/.test(t)) return false;
   return /\b(se|caso)\s+(eu\s+)?(precis|quiser|nao servir|nao der|nao ficar)|(voces|vcs|vc|voce)\s+(troca|trocam|aceita|aceitam|faz|fazem)|\btem\s+troca|\baceita(m)?\s+troca|\bposso\s+(trocar|devolver)|\bda\s+(pra|para)\s+trocar|como funciona (a )?(troca|devoluc)|(qual|quanto)\s+(e\s+)?(o\s+)?prazo\s+(de|da|pra|para)\s+(troca|devoluc)|\be se nao servir/.test(t);
+}
+
+/** Responde pergunta de prazo/chegada feita junto com o pedido de troca (ex.: "será que chega para o Natal?"), sem prometer data que o sistema não tem. */
+export function extraExchangeQuestionAnswer(text: string): string | null {
+  const t = normal(text || "");
+  if (!t) return null;
+  const asksTiming = /\b(chega (ate|antes|para|pro|pra|no|na)|sera que chega|da tempo de chegar|quanto tempo (demora|leva)|qual (e )?o prazo|demora muito|quantos dias)\b/.test(t);
+  if (!asksTiming) return null;
+  return "Sobre o prazo: assim que o produto devolvido chega na loja e passa pela conferência, enviamos o novo par em até 2 dias úteis, e depois conta o prazo de entrega dos Correios/transportadora para o seu CEP — por isso não conseguimos garantir uma data exata de chegada.";
 }
 
 /** Resposta da política (palavras do Matthews). Loja física: só troca, na loja. */

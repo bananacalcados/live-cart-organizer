@@ -1,4 +1,5 @@
 import { withAccessLog } from "../_shared/withAccessLog.ts";
+import { extractGroupNameText } from "../_shared/group-name-utils.ts";
 import { withGroupSendRouting } from "../_shared/group-send-routing.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -88,7 +89,7 @@ serve(withAccessLog("wasender-groups", withGroupSendRouting("wasender", "groups"
                 return {
                   group_id: String(groupId),
                   group_jid_base: groupDigits(String(groupId)),
-                  name: g.subject || g.name || "Sem nome",
+                  name: extractGroupNameText(g.subject, g.name, g.Name) || "Sem nome",
                   description: g.desc || g.description || null,
                   photo_url: g.imgUrl || g.pictureUrl || g.profilePicUrl || null,
                   participant_count: participants,

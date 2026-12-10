@@ -1,5 +1,6 @@
 import { verifyMetaSignature, checkUrlToken, gateWebhook } from "../_shared/webhook-auth.ts";
 import { withAccessLog } from "../_shared/withAccessLog.ts";
+import { extractGroupNameText } from "../_shared/group-name-utils.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { WASENDER_BASE, rehostMedia } from "../_shared/wasender-credentials.ts";
@@ -420,7 +421,7 @@ serve(withAccessLog("wasender-webhook", async (req) => {
             last_synced_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
           };
-          const name = asString(g.subject) || asString(g.name);
+          const name = extractGroupNameText(g.subject, g.name, g.Name);
           if (name) update.name = name;
           const desc = asString(g.desc) || asString(g.description);
           if (desc) update.description = desc;

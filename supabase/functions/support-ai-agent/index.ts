@@ -15,7 +15,7 @@ import { notifyAiOutagePause, notifyBudget, notifyCorreiosRefusal } from "../_sh
 import { hasPendingCustomerRequest, humanRepliedRecently } from "../_shared/support-policy.ts";
 import { runSupportAiWithRetry, SUPPORT_CLAUDE_AGENT_MODEL, SUPPORT_CLAUDE_TRIAGE_MODEL, type SupportAiAttempt } from "../_shared/support-ai-retry.ts";
 import { currentCustomerText, returnFlowContinuation, type ReturnFlowContext } from "../_shared/support-return-flow.ts";
-import { SUPPORT_NAME_QUESTION_MARK } from "../_shared/support-phone.ts";
+import { SUPPORT_IDENTIFICATION_QUESTION } from "../_shared/support-phone.ts";
 import { languageModel } from "../_shared/support-ai.ts";
 import {
   humanHandoffText, inFreeModeCohort, freeModeReplaces, invoiceCheckText, invoiceDecision, invoiceSendText, isClosingThanks, isHumanRequest, isInvoiceRequest,
@@ -44,6 +44,7 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
   const body = await req.json().catch(() => ({}));
   const { suggestion_id } = body;
   const dryRun = body.dry_run === true;
+  const minAvailableAt = typeof body.min_available_at === "string" && Number.isFinite(Date.parse(body.min_available_at)) ? body.min_available_at : null;
   // Só em simulação: finge falha 503 do Lovable AI para provar a cadeia até o Claude (nada é gravado nem enviado).
   const simulateLovableDown = dryRun && body.simulate_lovable_down === true;
   const sim = <T,>(model: string, go: () => Promise<T>) => simulateLovableDown && !/^(anthropic\/)?claude/i.test(model)
@@ -116,14 +117,14 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
     await sb.from("support_auto_suggestions").update({ ai_status: "ok", customer_name: nome, ...patch }).eq("id", s.id).eq("status", "processando");
     if (st.auto_reply_mode === "auto" && patch.status === "nova") {
       await sb.rpc("support_auto_route", { p_id: s.id });
-      const { data: queued, error } = await sb.rpc("support_suggestion_auto_enqueue", { p_id: s.id });
+      const { data: queued, error } = await sb.rpc("support_suggestion_auto_enqueue", { p_id: s.id, ...(minAvailableAt ? { p_min_available_at: minAvailableAt } : {}) });
       return json({ ok: true, decision: patch.decision, reason: patch.reason, queued, queue_error: error?.message });
     }
     return json({ ok: true, decision: patch.decision, reason: patch.reason });
   };
   if (ctx.nameConfirmationRequired) {
     return settle({ status: "nova", decision: "conversa", reason: "identidade_confirmar_nome",
-      suggested_text: disclose(`Encontrei compras em nomes diferentes ligadas a este WhatsApp. Pra localizar o pedido certo, ${SUPPORT_NAME_QUESTION_MARK}?`), would_route_support: false });
+      suggested_text: disclose(`Encontrei compras em nomes diferentes ligadas a este WhatsApp. ${SUPPORT_IDENTIFICATION_QUESTION}`), would_route_support: false });
   }
   if (ctx.nameConfirmationFailed) {
     return settle({ status: "nova", decision: "fila", reason: "identidade_nome_nao_confirmado", suggested_text: null,
@@ -280,7 +281,7 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
     // Linha SUPORTE e envio real só passam pelas travas do banco no modo automático.
     if (st.auto_reply_mode === 'auto') {
       await sb.rpc('support_auto_route', { p_id: s.id });
-      const { data: queued, error: queueError } = await sb.rpc('support_suggestion_auto_enqueue', { p_id: s.id });
+      const { data: queued, error: queueError } = await sb.rpc('support_suggestion_auto_enqueue', { p_id: s.id, ...(minAvailableAt ? { p_min_available_at: minAvailableAt } : {}) });
       if (queueError) return json({ ok: true, decision: freeApplied ? "conversa_livre" : dec.decision, queue_error: queueError.message });
       return json({ ok: true, decision: freeApplied ? "conversa_livre" : dec.decision, queued });
     }

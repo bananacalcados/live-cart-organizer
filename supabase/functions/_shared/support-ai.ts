@@ -6,13 +6,15 @@ import { isClaudeModel } from "./support-ai-retry.ts";
 import { jsonSchema, Output, stepCountIs, streamText, tool } from "npm:ai@7";
 import { z } from "npm:zod@3";
 import { createLovableAiGatewayRunIdFetch } from "./run-id.ts";
-import { alreadyResolved, CONSOLIDATION_TEXT, cpfRequestAllowed, isPolicyQuestion, isRefundStatusQuestion, policyAnswerText, linkText, preferredLink, publicCommentReply, silentHandoffText, type SupportFacts, waitingMinutes } from "./support-policy.ts";
+import { alreadyResolved, CONSOLIDATION_TEXT, cpfRequestAllowed, extraExchangeQuestionAnswer, isPolicyQuestion, isRefundStatusQuestion, policyAnswerText, linkText, preferredLink, publicCommentReply, silentHandoffText, type SupportFacts, waitingMinutes } from "./support-policy.ts";
 import { completedRefundText, isRefundPolicyQuestion, refundPolicyAnswer, type SupportRefundConsult } from "./support-refund.ts";
 import { currentCustomerText, insistsOnReturn, recentCustomerTexts, isSizeComplaint, resolveReturnFlow, returnFlowContinuation, type ReturnFlowContext, type ReturnFlowState } from "./support-return-flow.ts";
 import { instagramDmHandoff } from "./instagram-support.ts";
 import { correiosRefusedCode, hasDefectPhoto, isSensitiveText, mentionsDefect } from "./support-sensitivity.ts";
 import { MULTI_ORDER_MAX, WHICH_PRODUCT_MARK, groupByShipment, groupedLinkText, multiTrackingText, parseProductSelection, recentTrackableOrders, reportsNonReceipt, reportsOneOfManyMissing, whichProductQuestion } from "./support-multi-orders.ts";
 import { REVERSE_CODE_WARNING, asksForReverseCode, expiredReverseCodeText, reverseCodeDecision, strongReverseCodeInsistence, validReverseCodeText, type SupportReverseCodeContext } from "./support-reverse-code.ts";
+import { activeExchangeReply, asksActiveExchangeStatus, reportsAlreadyPosted, type SupportActiveExchange } from "./support-active-exchange.ts";
+import { SUPPORT_IDENTIFICATION_QUESTION, SUPPORT_NAME_QUESTION_MARK } from "./support-phone.ts";
 
 export const TRIAGE_CATEGORIES = ["venda", "troca", "devolucao", "troca_ou_devolucao_ambiguo", "rastreio", "outro_suporte", "nada"] as const;
 export type TriageCategory = typeof TRIAGE_CATEGORIES[number];
@@ -250,7 +252,7 @@ export type AgentDeps = {
   tracking?: (ref: string) => Promise<TrackingInfo | null>;
   /** Chave do pacote físico (pedidos despachados juntos compartilham). */
   shipmentKey?: (ref: string) => string | null;
-  checkEligibility: (ref: string, tipo: "troca" | "devolucao", reportedDate?: string | null, reason?: string | null) => Promise<{ elegivel: string; motivo: string; prazo_ate: string | null; taxa?: number | null }>;
+  checkEligibility: (ref: string, tipo: "troca" | "devolucao", reportedDate?: string | null, reason?: string | null, extraOpts?: { selected?: boolean }) => Promise<{ elegivel: string; motivo: string; prazo_ate: string | null; taxa?: number | null }>;
   /** Foto real (imagem recebida) mais recente da cliente nos últimos 7 dias; texto "mandei a foto" não conta. */
   defectPhoto?: () => Promise<string | null>;
   /** Cria/reaproveita o link de pagamento do frete da troca fora do prazo (8º ao 14º dia). */
@@ -272,7 +274,9 @@ export type AgentDeps = {
   reverseInfo?: () => Promise<{ codigo: string; valido_ate: string | null } | null>;
   /** Pedido e solicitação mais recentes; consulta preguiçosa só quando a cliente pede código/link. */
   reverseCode?: () => Promise<SupportReverseCodeContext | null>;
-  cpfLookup?: () => Promise<{ found?: boolean; error?: string; first_name?: string; product?: string; month?: string; confirmed?: boolean; different_phone?: boolean }>;
+  /** Troca/devolução aberta ou com código de postagem para responder status/postagem sem aplicar fora_do_prazo. */
+  activeExchange?: (ref?: string | null) => Promise<SupportActiveExchange | null>;
+  cpfLookup?: () => Promise<{ found?: boolean; error?: string; multiple?: boolean; first_name?: string; product?: string; month?: string; confirmed?: boolean; different_phone?: boolean }>;
   consultRefund?: (ref: string) => Promise<SupportRefundConsult>;
   returnFlow?: ReturnFlowContext | null;
 };
@@ -302,6 +306,8 @@ export type AgentOutcome = {
   returnFlowReason?: string | null;
   returnFlowPendingLink?: "troca" | "devolucao" | null;
   reverseCodeAnswer?: "valido" | "vencido";
+  activeExchangeReason?: string | null;
+  identificationQuestion?: boolean;
   multiOrders?: "rastreio_varios_pedidos" | "perguntou_qual_produto";
   /** Um link por pacote físico (refs P1…); 2+ pedidos no mesmo pacote = link agrupado. */
   linkGroups?: { refs: string[]; tipo: "troca" | "devolucao" }[] | null;
@@ -320,6 +326,13 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
   const now = deps.now ?? Date.now();
   // Escalar em silêncio: vai para a linha SUPORTE com resumo; texto à cliente só se ela espera há >30 min e houver algo útil.
   const handoff = (motivo: string, resumo: string): AgentOutcome => ({ ...out, text: silentHandoffText(motivo, waitingMinutes(conv, now), nome), handoff: { motivo, resumo } });
+  const appendExtra = (baseText: string) => {
+    const extra = extraExchangeQuestionAnswer(curText);
+    if (!extra || baseText.includes("2 dias úteis")) return baseText;
+    const combined = `${baseText}\n\n${extra}`;
+    return combined.length <= 980 ? combined : baseText;
+  };
+  const alreadyAskedIdentity = conv.some((m) => m.from !== "cliente" && m.text.includes(SUPPORT_NAME_QUESTION_MARK));
   if (alreadyResolved(conv)) return { ...out, resolved: true };
   if (deps.publicComment) return { ...out, publicComment: true, text: publicCommentReply(nome, deps.supportPhone ?? null), handoff: { motivo: "comentario_publico", resumo: triage.justificativa } };
   if (deps.consolidation) return { ...out, text: CONSOLIDATION_TEXT, consolidation: deps.consolidation };
@@ -378,7 +391,21 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
       return out;
     }
   }
-  const checkEligibility = (ref: string, tipo: "troca" | "devolucao", date?: string | null) => defect ? deps.checkEligibility(ref, tipo, date ?? null, "defeito") : deps.checkEligibility(ref, tipo, date);
+  // Item 3: troca/devolução já aberta ou com código de postagem → informa status / confirma postagem sem aplicar fora_do_prazo.
+  if (deps.activeExchange && (reportsAlreadyPosted(curText) || asksActiveExchangeStatus(curText))) {
+    const active = await deps.activeExchange(triage.facts?.selected_ref ?? null);
+    if (active) {
+      const reply = activeExchangeReply(nome, active, curText, now);
+      rec("troca_em_andamento", { status: active.status, tem_codigo: !!active.code }, { reason: reply.reason });
+      out.activeExchangeReason = reply.reason;
+      out.text = reply.text;
+      return out;
+    }
+  }
+  const checkEligibility = (ref: string, tipo: "troca" | "devolucao", date?: string | null, extraOpts?: { selected?: boolean }) =>
+    defect
+      ? (extraOpts ? deps.checkEligibility(ref, tipo, date ?? null, "defeito", extraOpts) : deps.checkEligibility(ref, tipo, date ?? null, "defeito"))
+      : (extraOpts ? deps.checkEligibility(ref, tipo, date, undefined, extraOpts) : deps.checkEligibility(ref, tipo, date));
   // Só perguntou SE pode trocar/devolver e nenhum pedido foi entregue: responde a política, sem escalar.
   if (["troca", "devolucao", "troca_ou_devolucao_ambiguo", "outro_suporte", "nada"].includes(triage.categoria) && !returnFlowContinuation(deps.returnFlow)
       && isPolicyQuestion(currentCustomerText(conv))) {
@@ -422,6 +449,11 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
     const candidate = await deps.cpfLookup();
     rec("buscar_pedido_por_cpf", {}, candidate);
     // CPF mandado depois do nosso pedido: sempre responde (nunca handoff mudo).
+    if (!candidate.found && candidate.error === "cpf_sem_pedido_unico" && candidate.multiple && !alreadyAskedIdentity) {
+      out.identificationQuestion = true;
+      out.text = `${nome ? `${nome}, ` : ""}encontrei mais de uma compra ligada a esses dados. ${SUPPORT_IDENTIFICATION_QUESTION}`;
+      return out;
+    }
     if (!candidate.found && candidate.error && cpfAsked) return { ...handoff(candidate.error, "CPF não confirmou identidade/pedido"), text: `${nome ? `${nome}, ` : ""}não localizei a compra por esse CPF 😕 Já passei pra nossa equipe, que vai te responder por aqui, tá bom?` };
     if (!candidate.found) return candidate.error ? handoff(candidate.error, "CPF não confirmou identidade/pedido") : { ...out, text: `${nome ? `${nome}, ` : ""}não achei sua compra por este número 😕 Pode me passar o CPF de quem fez a compra?` };
     if (!candidate.confirmed) return { ...out, text: `Encontrei um pedido no nome de ${candidate.first_name}. É o do ${candidate.product} comprado em ${candidate.month}?` };
@@ -462,9 +494,9 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
       const listed: OrderCtx[] = [];
       for (const o of deps.orders.slice(0, 8)) {
         if (o.canal !== "online") continue;
-        const e = await checkEligibility(o.ref, tipo ?? "troca");
+        const e = await checkEligibility(o.ref, tipo ?? "troca", null, { selected: true });
         rec("checar_elegibilidade", { pedido: o.ref, tipo: tipo ?? "troca" }, e);
-        if (e.elegivel === "eligible" || e.motivo === "sem_data_de_entrega") listed.push(o);
+        if (e.elegivel === "eligible" || e.motivo === "sem_data_de_entrega" || String(e.motivo || "").startsWith("retirada_nao_confirmada:")) listed.push(o);
       }
       // Já perguntamos "qual destes produtos": lê as respostas dela desde a pergunta e nunca repete a pergunta.
       const askedAt = [...conv].reverse().find((m) => m.from !== "cliente" && m.text.includes(WHICH_PRODUCT_MARK))?.at;
@@ -480,7 +512,7 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
           rec("preparar_link_por_envio", { pedidos: picked.map((o) => o.ref), tipo }, { envios: groups.map((g) => g.map((o) => o.ref)) });
           out.linkGroups = groups.map((g) => ({ refs: g.map((o) => o.ref), tipo }));
           out.link = { ref: picked[0].ref, tipo };
-          out.text = groupedLinkText(nome, tipo, groups);
+          out.text = appendExtra(groupedLinkText(nome, tipo, groups));
           return out;
         }
         listed.splice(0, listed.length, picked[0]);
@@ -490,10 +522,24 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
         triage = { ...triage, facts: { ...(triage.facts ?? {} as SupportFacts), selected_ref: listed[0].ref } as SupportFacts };
       } else if (listed.length >= 2 && listed.length <= MULTI_ORDER_MAX) {
         out.multiOrders = "perguntou_qual_produto";
-        out.text = whichProductQuestion(nome, tipo, listed);
+        out.text = appendExtra(whichProductQuestion(nome, tipo, listed));
         return out;
-      } else return handoff("varios_pedidos_sem_identificacao", triage.justificativa);
-    } else return handoff("varios_pedidos_sem_identificacao", triage.justificativa);
+      } else {
+        if (!alreadyAskedIdentity) {
+          out.identificationQuestion = true;
+          out.text = `${nome ? `${nome}, ` : ""}encontrei mais de um pedido neste número. ${SUPPORT_IDENTIFICATION_QUESTION}`;
+          return out;
+        }
+        return handoff("varios_pedidos_sem_identificacao", triage.justificativa);
+      }
+    } else {
+      if (!alreadyAskedIdentity) {
+        out.identificationQuestion = true;
+        out.text = `${nome ? `${nome}, ` : ""}encontrei mais de um pedido neste número. ${SUPPORT_IDENTIFICATION_QUESTION}`;
+        return out;
+      }
+      return handoff("varios_pedidos_sem_identificacao", triage.justificativa);
+    }
   }
   if (!selected) selected = deps.orders.find(o => o.ref === triage.facts?.selected_ref);
   // Cliente aceitou a troca com frete por conta dela (8º ao 14º dia): manda o link do frete; a Central só abre depois de pago.
@@ -518,8 +564,9 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
   });
   if (returnStep?.kind === "handoff") return handoff(returnStep.motive, triage.justificativa);
   const wanted = refundQuestion ? null : returnStep?.kind === "link" ? returnStep.linkType : preferredLink(triage.categoria, triage.facts ?? {}, deps.offersAlreadyMade);
+  const explicitlySelected = Boolean(triage.facts?.selected_ref);
   const eligibilityWithEvidence = async (ref: string, tipo: "troca" | "devolucao") => {
-    let eligibility = await checkEligibility(ref, tipo);
+    let eligibility = explicitlySelected ? await checkEligibility(ref, tipo, undefined, { selected: true }) : await checkEligibility(ref, tipo);
     rec("checar_elegibilidade", { pedido: ref, tipo }, eligibility);
     if (eligibility.elegivel === "eligible" || eligibility.motivo !== "sem_data_de_entrega" || !deps.shippedAt) return { eligibility, askReceivedDate: false };
     if (deps.deliveryEvidenceHandled) return { eligibility, askReceivedDate: false };
@@ -583,6 +630,17 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
         return out;
       }
       if (e.motivo === "fora_do_prazo_14d" || e.motivo === "fora_do_prazo") {
+        // Item 3: fora_do_prazo só vale para pedido NOVO de troca; se já existe troca/devolução aberta ou código, informa status.
+        if (deps.activeExchange) {
+          const active = await deps.activeExchange(selected.ref);
+          if (active && (active.open || active.code)) {
+            const reply = activeExchangeReply(nome, active, curText, now);
+            rec("troca_em_andamento", { pedido: selected.ref, status: active.status, tem_codigo: !!active.code }, { reason: reply.reason });
+            out.activeExchangeReason = reply.reason;
+            out.text = reply.text;
+            return out;
+          }
+        }
         const h = handoff(e.motivo, triage.justificativa);
         return { ...h, text: closedDeadlineText(nome) };
       }
@@ -591,7 +649,7 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
     out.link = { ref: selected.ref, tipo: wanted };
     out.exchangeOffered = false;
     rec("preparar_link", { pedido: selected.ref, tipo: wanted }, { ok: true });
-    out.text = returnStep?.kind === "link" ? returnStep.text : linkText(wanted, nome, !!triage.facts?.originality, false);
+    out.text = appendExtra(returnStep?.kind === "link" ? returnStep.text : linkText(wanted, nome, !!triage.facts?.originality, false));
     if (out.defect && !out.defect.photo) out.text += " Se puder, me manda também uma foto do defeito 📸";
     return out;
   }
@@ -690,6 +748,7 @@ CONTEXTO DO SISTEMA (não invente nada além disso):
 - Ofertas de troca já feitas nesta conversa: ${deps.offersAlreadyMade} de no máximo ${deps.maxOffers}
 - Rastreio (cadê meu pedido, não chegou, quando chega): use consultar_rastreio e escreva {{rastreio}} onde vai o link; resposta curta. Sem envio ainda: diga a etapa, sem inventar prazo. Vários pedidos online e ela não disse qual: pergunte qual. Sem rastreio, atraso grande ou extravio: escale para humano.
 - perguntas de estorno: usar a ferramenta consultar_estorno; nunca prometer prazo além do texto padrão
+- Se a cliente pedir troca/devolução e fizer outra pergunta na mesma mensagem (ex.: se chega até o Natal ou outra data), responda às duas usando os prazos do sistema (envio do novo par em até 2 dias úteis após chegar e conferir na loja + prazo dos Correios/transportadora), sem nunca prometer data exata.
 - Use as ferramentas para pedidos, prazos e numerações. Os pedidos se chamam P1, P2…; itens I1, I2…
 - Responda apenas com a próxima mensagem para a cliente, em português. Chame pelo primeiro nome, frase calorosa e curta, terminando com uma pergunta quando fizer sentido. Se escalar para humano, não escreva nada para a cliente (o sistema decide).`;
 
@@ -728,10 +787,12 @@ CONTEXTO DO SISTEMA (não invente nada além disso):
 }
 
 /** Decisão final é do sistema, a partir das ações validadas. */
-export function finalDecision(o: Pick<AgentOutcome, "link" | "handoff"> & { tracking?: AgentOutcome["tracking"]; consolidation?: AgentOutcome["consolidation"]; resolved?: boolean; policyAnswer?: boolean; refundPolicyAnswer?: boolean; prazoPorEnvio?: boolean; prazoPorRecebimentoInformado?: boolean; reverseCodeAnswer?: AgentOutcome["reverseCodeAnswer"]; multiOrders?: AgentOutcome["multiOrders"]; linkGroups?: AgentOutcome["linkGroups"] }, orders: OrderCtx[]): { decision: string; reason: string } {
+export function finalDecision(o: Pick<AgentOutcome, "link" | "handoff"> & { tracking?: AgentOutcome["tracking"]; consolidation?: AgentOutcome["consolidation"]; resolved?: boolean; policyAnswer?: boolean; refundPolicyAnswer?: boolean; prazoPorEnvio?: boolean; prazoPorRecebimentoInformado?: boolean; reverseCodeAnswer?: AgentOutcome["reverseCodeAnswer"]; activeExchangeReason?: AgentOutcome["activeExchangeReason"]; identificationQuestion?: AgentOutcome["identificationQuestion"]; multiOrders?: AgentOutcome["multiOrders"]; linkGroups?: AgentOutcome["linkGroups"] }, orders: OrderCtx[]): { decision: string; reason: string } {
   if (o.resolved) return { decision: "nada", reason: "caso_ja_resolvido" };
   if (o.refundPolicyAnswer) return { decision: "conversa", reason: "prazo_reembolso_respondido" };
   if (o.policyAnswer) return { decision: "conversa", reason: "politica_troca_respondida" };
+  if (o.activeExchangeReason) return { decision: "conversa", reason: o.activeExchangeReason };
+  if (o.identificationQuestion) return { decision: "conversa", reason: "identidade_confirmar_nome" };
   if (o.consolidation) return { decision: "consolidar_em_outra_instancia", reason: "atendimento_humano_mesmo_assunto:" + o.consolidation.id };
   if (o.reverseCodeAnswer) return { decision: "conversa", reason: o.reverseCodeAnswer === "valido" ? "codigo_postagem_valido_reenviado" : "codigo_postagem_vencido_sem_reemissao" };
   if (o.handoff?.motivo.startsWith("possivel_erro_expedicao:") && o.tracking) return { decision: "conversa", reason: o.handoff.motivo };

@@ -1,4 +1,5 @@
 import { withAccessLog } from "../_shared/withAccessLog.ts";
+import { extractGroupNameText } from "../_shared/group-name-utils.ts";
 import { requireStaffOrInternal } from "../_shared/staff-or-internal.ts";
 import { withGroupSendRouting } from "../_shared/group-send-routing.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
@@ -82,7 +83,7 @@ serve(withAccessLog("uazapi-groups", withGroupSendRouting("uazapi", "groups", as
                 return {
                   group_id: String(groupId),
                   group_jid_base: groupDigits(String(groupId)),
-                  name: g.Name || g.name || g.subject || "Sem nome",
+                  name: extractGroupNameText(g.Name, g.name, g.subject) || "Sem nome",
                   description: g.Description || g.description || g.desc || null,
                   photo_url: g.ProfilePicUrl || g.profilePicUrl || g.imgUrl || g.pictureUrl || null,
                   participant_count: participants,

@@ -1,5 +1,6 @@
 import { verifyMetaSignature, checkUrlToken, gateWebhook } from "../_shared/webhook-auth.ts";
 import { withAccessLog } from "../_shared/withAccessLog.ts";
+import { extractGroupNameText } from "../_shared/group-name-utils.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { routeMessage, isOperatorCooldownActive } from "../_shared/message-router.ts";
@@ -454,7 +455,7 @@ serve(withAccessLog("uazapi-webhook", async (req) => {
       const groupId = (
         (asString(chat.wa_chatid) || asString(ev.JID) || "")
       ).replace("@g.us", "").replace(/\D/g, "");
-      const name = asString(chat.wa_name) || asString(chat.name) || asString(ev.Name);
+      const name = extractGroupNameText(chat.wa_name, chat.name, ev.Name, ev.name, ev.Subject, ev.subject);
       if (groupId) {
         // Casa pelo ID normalizado (group_jid_base): o group_id gravado pode
         // ter sufixo (@g.us / -group) e o match direto nunca encontrava a linha.

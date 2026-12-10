@@ -39105,7 +39105,9 @@ export type Database = {
         Args: { p_phone?: string; p_sale_id: string; p_type: string }
         Returns: Json
       }
-      support_suggestion_auto_enqueue: { Args: { p_id: string }; Returns: Json }
+      support_suggestion_auto_enqueue:
+        | { Args: { p_id: string }; Returns: Json }
+        | { Args: { p_id: string; p_min_available_at?: string }; Returns: Json }
       support_suggestion_discard: {
         Args: { p_id: string; p_reason: string; p_wrong?: boolean }
         Returns: undefined

@@ -9,7 +9,7 @@ const fold = (s: unknown) =>
 
 // Eventos finais de entrega dos Correios (BDE/BDI/BDR); status 01 = entregue ao destinatário.
 const CORREIOS_FINAL = /^(BDE|BDI|BDR)$/i;
-const CORREIOS_DELIVERED_STATUS = new Set(['01']);
+const CORREIOS_DELIVERED_STATUS = new Set(['01', '68']);
 
 const NOT_DELIVERED = /\bnao (foi )?entregue|nao foi possivel entregar|carteiro nao atendido|destinatario ausente|ausente|endereco (insuficiente|inexistente|incorreto|incompleto)|ultima tentativa|tentativa de entrega|recusad|mudou-se|destinatario desconhecido|insucesso de entrega|endereco incompleto|cliente ausente|nao procurado|nao retirado/;
 const AWAITING_PICKUP = /aguardando retirada|disponivel para retirada|aguardando ser retirado|caixa postal/;
@@ -32,7 +32,9 @@ export function classifyDeliveryEvent(ev: DeliveryEventLike, carrier?: string | 
   if (NOT_DELIVERED.test(d)) return 'failed_attempt';
 
   if (CORREIOS_FINAL.test(type) && hasStatus) {
-    return CORREIOS_DELIVERED_STATUS.has(status) ? 'delivered' : 'failed_attempt';
+    if (CORREIOS_DELIVERED_STATUS.has(status)) return 'delivered';
+    if (/\bobjeto entregue\b/.test(d)) return 'delivered';
+    return 'failed_attempt';
   }
   if (DELIVERED_TEXT.test(d)) return 'delivered';
   if (carrier && CARRIER_DELIVERY_PATTERNS.some((p) => p.carrier.test(carrier) && p.description.test(String(ev.description ?? '')))) {
