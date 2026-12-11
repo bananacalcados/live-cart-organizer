@@ -753,9 +753,13 @@ serve(withAccessLog("dispatch-worker", async (req) => {
       totalSent += sentRows.length;
       totalFailed += failedRows.length;
 
-      // Push a monotonic count refresh after every batch so the UI advances
-      // smoothly during the run instead of only when the worker finishes.
-      await supabase.rpc('refresh_dispatch_counts', { p_dispatch_id: dispatchId });
+      // Progresso por lote: soma só as linhas deste lote (sem recontar o disparo
+      // inteiro). Recontagem completa continua no fim do worker e na finalização.
+      await supabase.rpc('dispatch_counts_bump', {
+        p_dispatch_id: dispatchId,
+        p_ids: claimed.map((c: any) => c.id),
+        p_worker_id: workerId,
+      });
     }
 
     // Refresh aggregate counts ATOMICALLY and MONOTONICALLY. Previously each worker

@@ -35040,6 +35040,10 @@ export type Database = {
           registered: boolean
         }[]
       }
+      dispatch_counts_bump: {
+        Args: { p_dispatch_id: string; p_ids: string[]; p_worker_id: string }
+        Returns: undefined
+      }
       dispatch_link_access: {
         Args: { p_access_id: string; p_code?: string }
         Returns: Json
