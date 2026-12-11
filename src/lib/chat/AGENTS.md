@@ -1,0 +1,1 @@
+- WhatsApp conversation lists (PDV, /chat, live queue) follow app_settings.wa_list_sync_mode via src/lib/chat/waListSync.ts: 'legacy' default keeps old timers; 'event' fetches incrementally on each broadcast plus reconnect/visible/online/wake resync and the configurable full belt (wa_list_full_resync_minutes), never polling, so publishing changes nothing until switched.
