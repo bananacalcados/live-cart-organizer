@@ -2773,6 +2773,20 @@
       "when": 1797006304542,
       "tag": "0395_conv_since_use_updated_at_index",
       "breakpoints": true
+    },
+    {
+      "idx": 396,
+      "version": "7",
+      "when": 1797006535294,
+      "tag": "0396_conv_stage1_backup_and_proof",
+      "breakpoints": true
+    },
+    {
+      "idx": 397,
+      "version": "7",
+      "when": 1797006557629,
+      "tag": "0397_conv_stage1_apply",
+      "breakpoints": true
     }
   ]
 }

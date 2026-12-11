@@ -120,3 +120,16 @@ Link do carrinho, confirmação de cadastro (`#CODIGO`, trigger `trg_live_selfse
 - Tempo médio: incremental de 2 min caiu de ~47 ms para ~1 ms. Carga completa caiu de 60–150 ms para 20–30 ms. A janela de 24 h ficou parecida.
 - Depois de trocar, as varreduras completas da tabela pararam e o índice passou a ser usado.
 - Desfazer: aplicar via migração o conteúdo de `docs/desempenho/backup/get_conversations_since_ANTES_2026-12-11.sql`. Ou: `SELECT def FROM _backup_function_defs WHERE name='get_conversations_since@2026-12-11'` e rodar o texto retornado numa migração. As permissões continuam iguais porque é um CREATE OR REPLACE.
+
+## Execução — Etapa 1 (aplicada em 11/12/2026 16:29 UTC, sem live no ar)
+- Backup: `_backup_function_defs` (`wa_conv_on_update@2026-12-11`, `wa_conv_reconcile@2026-12-11`) e `docs/desempenho/backup/*_ANTES_2026-12-11.sql`.
+- Simulação do reconcile, sem gravar: das 30.029 conversas calculadas, só 153 estariam diferentes. Hoje ele regrava todas as 30.029. Nenhuma conversa nova seria inserida.
+- Teste do on_update com telefone fictício numa transação desfeita (nada ficou gravado):
+  - status de mensagem antiga: atual gravava, nova não grava;
+  - status da última: as duas gravam (last_status=played);
+  - lida que muda não lida: as duas gravam (2→1);
+  - texto da última: as duas gravam;
+  - texto de antiga: atual gravava, nova não grava.
+  - O estado final é idêntico nas duas versões.
+- Conferência depois: os 3 triggers continuam ligados; 20/20 conversas com a última mensagem e o status certos. Em 7 das 20, as não lidas divergem da contagem direta, mas essas conversas foram gravadas antes do deploy (desvio antigo, que a rotina noturna corrige porque unread_count continua na comparação).
+- Desfazer: aplicar via migração `docs/desempenho/backup/etapa1_DESFAZER.sql`.
