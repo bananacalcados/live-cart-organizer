@@ -113,3 +113,10 @@ Os 223 mil updates: ~180 mil do reconcile, ~31 mil de status e o resto de mensag
 
 ### O que não pode quebrar (verificar em toda etapa)
 Link do carrinho, confirmação de cadastro (`#CODIGO`, trigger `trg_live_selfservice_match_incoming`), cross-sell (`crossell_interest` no broadcast) e follow-ups usam os triggers de INSERT em `whatsapp_messages`, que não são alterados por nenhuma etapa. O broadcast `wa_msg_inserts` continua existindo.
+
+## Execução — Etapa 3 (aplicada em 11/12/2026, sem live no ar)
+- Cópia da versão anterior: `_backup_function_defs` (name `get_conversations_since@2026-12-11`) e `docs/desempenho/backup/get_conversations_since_ANTES_2026-12-11.sql`.
+- Equivalência: 24 combinações (since null/2 min/1 h/24 h × dispatch null/true/false × número null/ae453235), EXCEPT ALL nos dois sentidos, com 0 diferenças em todas (detalhe em `_perf_equiv_check`).
+- Tempo médio: incremental de 2 min caiu de ~47 ms para ~1 ms. Carga completa caiu de 60–150 ms para 20–30 ms. A janela de 24 h ficou parecida.
+- Depois de trocar, as varreduras completas da tabela pararam e o índice passou a ser usado.
+- Desfazer: aplicar via migração o conteúdo de `docs/desempenho/backup/get_conversations_since_ANTES_2026-12-11.sql`. Ou: `SELECT def FROM _backup_function_defs WHERE name='get_conversations_since@2026-12-11'` e rodar o texto retornado numa migração. As permissões continuam iguais porque é um CREATE OR REPLACE.

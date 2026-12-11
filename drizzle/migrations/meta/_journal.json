@@ -2759,6 +2759,20 @@
       "when": 1796864944113,
       "tag": "0393_support_fixes_and_vip_group_name_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 394,
+      "version": "7",
+      "when": 1797006252390,
+      "tag": "0394_conv_since_v2_equivalence_check",
+      "breakpoints": true
+    },
+    {
+      "idx": 395,
+      "version": "7",
+      "when": 1797006304542,
+      "tag": "0395_conv_since_use_updated_at_index",
+      "breakpoints": true
     }
   ]
 }

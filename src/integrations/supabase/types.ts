@@ -150,6 +150,46 @@ export type Database = {
           },
         ]
       }
+      _perf_equiv_check: {
+        Row: {
+          checked_at: string | null
+          id: number
+          label: string | null
+          ms_new: number | null
+          ms_old: number | null
+          new_minus_old: number | null
+          note: string | null
+          old_minus_new: number | null
+          rows_new: number | null
+          rows_old: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          checked_at?: string | null
+          id?: number
+          label?: string | null
+          ms_new?: number | null
+          ms_old?: number | null
+          new_minus_old?: number | null
+          note?: string | null
+          old_minus_new?: number | null
+          rows_new?: number | null
+          rows_old?: number | null
+        }
+        Update: {
+          checked_at?: string | null
+          id?: number
+          label?: string | null
+          ms_new?: number | null
+          ms_old?: number | null
+          new_minus_old?: number | null
+          note?: string | null
+          old_minus_new?: number | null
+          rows_new?: number | null
+          rows_old?: number | null
+        }
+        Relationships: []
+      }
       _perf_snap: {
         Row: {
           calls: number | null
