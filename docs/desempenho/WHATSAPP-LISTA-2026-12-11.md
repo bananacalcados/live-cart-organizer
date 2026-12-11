@@ -133,3 +133,12 @@ Link do carrinho, confirmação de cadastro (`#CODIGO`, trigger `trg_live_selfse
   - O estado final é idêntico nas duas versões.
 - Conferência depois: os 3 triggers continuam ligados; 20/20 conversas com a última mensagem e o status certos. Em 7 das 20, as não lidas divergem da contagem direta, mas essas conversas foram gravadas antes do deploy (desvio antigo, que a rotina noturna corrige porque unread_count continua na comparação).
 - Desfazer: aplicar via migração `docs/desempenho/backup/etapa1_DESFAZER.sql`.
+
+## Etapa 5 — aplicada em 11/12/2026 ~17:10 UTC
+- Sem live no ar (nenhum evento ativo hoje, 0 comentários de live em 30 min).
+- Repositório: nenhum `postgres_changes` em whatsapp_messages (src, mobile, functions, extension, public, scripts; sem nome de tabela vindo de variável).
+- Telas usam broadcast `wa_msg_inserts`/`wa_msg_update` via `realtime.send` nos gatilhos `trg_notify_wa_message_insert`/`trg_notify_wa_message_update` — independe da publicação.
+- Migração 0398: `ALTER PUBLICATION supabase_realtime DROP TABLE public.whatsapp_messages;` → publicação com 43 tabelas.
+- Conferência: 4 mensagens reais novas geraram 6 broadcasts em ~2 min.
+- Não visível daqui: clientes fora do repositório (VPS, n8n, extensões antigas instaladas, outros apps) que assinassem a tabela diretamente.
+- Desfazer: `ALTER PUBLICATION supabase_realtime ADD TABLE public.whatsapp_messages;`
