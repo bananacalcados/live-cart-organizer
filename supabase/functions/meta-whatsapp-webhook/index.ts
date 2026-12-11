@@ -6,6 +6,7 @@ import { routeMessage, isOperatorCooldownActive } from "../_shared/message-route
 import { logRouting } from "../_shared/routing-log.ts";
 import { classifySendError } from "../_shared/meta-send-error.ts";
 import { saveMetaAttribution, buildFbc } from "../_shared/meta-attribution-memory.ts";
+import { routeStatusesForBatch } from "./status-batch.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -902,7 +903,7 @@ serve(withAccessLog("meta-whatsapp-webhook", async (req) => {
         if (value.statuses) {
           const statusRank: Record<string, number> = { failed: 0, sent: 1, delivered: 2, read: 3 };
 
-          for (const status of value.statuses) {
+          for (const status of await routeStatusesForBatch(supabase, value.statuses)) {
             const messageId = status.id;
             let newStatus = 'sent';
             switch (status.status) {

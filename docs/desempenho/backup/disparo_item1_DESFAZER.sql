@@ -1,0 +1,11 @@
+-- Desfazer Item 1 (retornos de disparo em lote), 2026-12-11.
+-- 1) Desligar na hora (sem deploy): apagar a chave, se tiver sido criada. Em até 60 s o webhook volta ao caminho direto.
+DELETE FROM public.app_settings WHERE key = 'dispatch_status_mode';
+-- 2) Aplicar o que sobrou na fila (repetir até picked=0) — só se a chave chegou a ser ligada:
+-- SELECT public.wa_status_queue_apply(5000);
+-- 3) Código: git restore --source=bca7c6457 supabase/functions/meta-whatsapp-webhook supabase/functions/dispatch-orchestrator supabase/functions/_shared/queue-alarm.ts
+--    (apagar supabase/functions/meta-whatsapp-webhook/status-batch*.ts) e publicar as 3 funções.
+-- 4) Banco: voltar queue_health para docs/desempenho/backup/queue_health_ANTES_2026-12-11.sql
+--    (também em _backup_function_defs 'queue_health@2026-12-11-disparo-item1'). Depois, opcional:
+-- DROP FUNCTION IF EXISTS public.wa_status_queue_apply(integer, text[], integer);
+-- DROP TABLE IF EXISTS public.wa_status_queue;

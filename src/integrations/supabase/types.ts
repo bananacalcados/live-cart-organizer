@@ -31649,6 +31649,37 @@ export type Database = {
         }
         Relationships: []
       }
+      wa_status_queue: {
+        Row: {
+          error_code: string | null
+          error_message: string | null
+          id: number
+          provider_ts: string | null
+          received_at: string
+          status: string
+          wamid: string
+        }
+        ComputedFields: never
+        Insert: {
+          error_code?: string | null
+          error_message?: string | null
+          id?: number
+          provider_ts?: string | null
+          received_at?: string
+          status: string
+          wamid: string
+        }
+        Update: {
+          error_code?: string | null
+          error_message?: string | null
+          id?: number
+          provider_ts?: string | null
+          received_at?: string
+          status?: string
+          wamid?: string
+        }
+        Relationships: []
+      }
       webhook_events_raw: {
         Row: {
           created_at: string
@@ -39795,6 +39826,14 @@ export type Database = {
       wa_group_chat_state: {
         Args: { p_number: string; p_phone: string }
         Returns: string
+      }
+      wa_status_queue_apply: {
+        Args: {
+          p_limit?: number
+          p_max_age_minutes?: number
+          p_wamids?: string[]
+        }
+        Returns: Json
       }
       wa_status_rank: { Args: { s: string }; Returns: number }
       wn_provider: { Args: { p_wn: string }; Returns: string }

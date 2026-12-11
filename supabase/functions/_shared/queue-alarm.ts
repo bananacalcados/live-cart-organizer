@@ -47,7 +47,7 @@ function hhmm(iso: string) { return new Date(Date.parse(iso) - 3 * 3600000).toIS
 const LABEL: Record<string, string> = {
   live_followup_jobs: 'Follow-ups da live', selfservice_message_queue: 'Fila do carrinho/autoatendimento',
   support_outbox: 'Respostas do suporte', automation_message_queue: 'Automações',
-  live_followup_scheduler: 'Agendador dos follow-ups', live_followup_sender: 'Enviador dos follow-ups',
+  wa_status_queue: 'Retornos do disparo (entregue/lida)', live_followup_scheduler: 'Agendador dos follow-ups', live_followup_sender: 'Enviador dos follow-ups',
 };
 
 /** Resposta do vigia externo: só contagens e tempos. */

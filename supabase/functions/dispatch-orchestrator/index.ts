@@ -35,8 +35,19 @@ function isInternalRequest(req: Request, serviceKey: string) {
 const MAX_WORKERS_PER_DISPATCH = 4; // reduzido (10/10): 8 workers derrubavam o banco compartilhado
 const JOBS_PER_WORKER = 600; // 1 worker now covers ~600 pending jobs in 50s (BATCH=45)
 
+// deno-lint-ignore no-explicit-any
+async function applyStatusQueue(supabase: any): Promise<unknown> {
+  try {
+    const { data, error } = await supabase.rpc('wa_status_queue_apply', { p_limit: 5000 });
+    if (error) { console.error('wa_status_queue_apply error:', error.message); return null; }
+    if (data && Number(data.picked) > 0) console.log('wa_status_queue_apply', JSON.stringify(data));
+    return data;
+  } catch (e) { console.error('wa_status_queue_apply fatal:', e); return null; }
+}
+
 serve(withAccessLog("dispatch-orchestrator", async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders });
+  const startedAt = Date.now();
 
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
@@ -101,11 +112,25 @@ serve(withAccessLog("dispatch-orchestrator", async (req) => {
     // 3. Finalize any dispatch that has no remaining work
     const { data: finalized } = await supabase.rpc('finalize_completed_dispatches');
 
+    // 4. Retornos de disparo em lote (Item 1, 2026-12-11). Fila vazia = 1 leitura barata. Se havia trabalho,
+    //    um segundo passe ~30 s depois, em segundo plano, sem novo cron. Erro aqui nunca afeta os disparos.
+    const statusQueue = await applyStatusQueue(supabase);
+    if (statusQueue && Number((statusQueue as any).picked) > 0) {
+      const second = (async () => {
+        await new Promise((r) => setTimeout(r, Math.max(0, 30_000 - (Date.now() - startedAt))));
+        await applyStatusQueue(supabase);
+      })();
+      // deno-lint-ignore no-explicit-any
+      const rt = (globalThis as any).EdgeRuntime;
+      if (rt?.waitUntil) rt.waitUntil(second);
+    }
+
     return new Response(JSON.stringify({
       success: true,
       promoted: (due || []).length,
       spawned,
       finalized: finalized || 0,
+      status_queue: statusQueue,
     }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
   } catch (err) {
