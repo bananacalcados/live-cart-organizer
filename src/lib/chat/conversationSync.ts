@@ -111,8 +111,10 @@ export function useConversationRowsSync(opts: {
   numberId: string | null;
   dispatchOnly: boolean | null;
   keepRowsWhenDisabled?: boolean;
+  /** Intervalo da carga completa de segurança (aba visível). 0 desliga. Padrão 10 min. */
+  fullResyncMs?: number;
 }) {
-  const { enabled, numberId, dispatchOnly, keepRowsWhenDisabled = false } = opts;
+  const { enabled, numberId, dispatchOnly, keepRowsWhenDisabled = false, fullResyncMs = FULL_RESYNC_MS } = opts;
   const [rows, setRows] = useState<Row[]>(EMPTY);
   const genRef = useRef(0);
   const wmRef = useRef<string | null>(null);
@@ -192,10 +194,10 @@ export function useConversationRowsSync(opts: {
   }, [enabled, numberId, dispatchOnly, loadFull]);
 
   useEffect(() => {
-    if (!enabled) return;
-    const id = setInterval(() => { if (!document.hidden) void loadFull(); }, FULL_RESYNC_MS);
+    if (!enabled || !fullResyncMs || fullResyncMs <= 0) return;
+    const id = setInterval(() => { if (!document.hidden) void loadFull(); }, fullResyncMs);
     return () => clearInterval(id);
-  }, [enabled, loadFull]);
+  }, [enabled, loadFull, fullResyncMs]);
 
   useEffect(() => () => clearRetry(), []);
 

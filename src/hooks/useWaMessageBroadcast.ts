@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { RealtimeChannel } from "@supabase/supabase-js";
+import { reportWaChannelStatus, resetWaChannelStatus } from "@/lib/chat/waChannelStatus";
 
 /**
  * Payload broadcasted by the AFTER INSERT / AFTER UPDATE triggers on
@@ -48,13 +49,18 @@ function ensureChannel() {
     .on("broadcast", { event: "wa_msg_update" }, (msg: any) => {
       dispatch({ ...((msg?.payload ?? {}) as WaMessageInsertPayload), event: "wa_msg_update" });
     })
-    .subscribe();
+    .subscribe((status: string) => {
+      // Só reporta o estado; a ressincronização das listas fica em waListSync.
+      reportWaChannelStatus(status);
+    });
 }
 
 function teardownIfIdle() {
   if (listeners.size === 0 && sharedChannel) {
-    supabase.removeChannel(sharedChannel);
+    const ch = sharedChannel;
     sharedChannel = null;
+    supabase.removeChannel(ch);
+    resetWaChannelStatus();
   }
 }
 

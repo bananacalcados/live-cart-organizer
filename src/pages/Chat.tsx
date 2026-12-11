@@ -16,6 +16,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { resolveChatContacts, invalidateChatContactsCache } from "@/lib/chatContactsCache";
 import { useWaMessageBroadcast } from "@/hooks/useWaMessageBroadcast";
 import { useConversationRowsSync, conversationRowKey, isSameOpenPhone } from "@/lib/chat/conversationSync";
+import { useWaListSyncConfig, useWaListEventSync, fullResyncMsOf } from "@/lib/chat/waListSync";
+import { WaReconnectingNotice } from "@/components/chat/WaReconnectingNotice";
 import { CONVERSATION_LIST_REFRESH_WINDOW_MS, shouldRefreshConversationList } from "@/lib/chat/conversationListRefresh";
 import { useDbOrderStore } from "@/stores/dbOrderStore";
 import { useCustomerStore } from "@/stores/customerStore";
@@ -177,8 +179,12 @@ export default function ChatPage() {
 
   // Linhas cruas: carga completa ao abrir/trocar parâmetros/10 min; recargas
   // seguintes são INCREMENTAIS (só o que mudou). Watermarks separados.
-  const regularSync = useConversationRowsSync({ enabled: true, numberId: effectiveNumberId, dispatchOnly: false });
-  const dispatchSync = useConversationRowsSync({ enabled: needsDispatch, numberId: effectiveNumberId, dispatchOnly: true });
+  // Interruptor app_settings.wa_list_sync_mode ("legacy" padrão | "event").
+  const listSyncCfg = useWaListSyncConfig();
+  const listEventMode = listSyncCfg?.mode === 'event';
+  const listFullResyncMs = listEventMode ? fullResyncMsOf(listSyncCfg) : undefined;
+  const regularSync = useConversationRowsSync({ enabled: true, numberId: effectiveNumberId, dispatchOnly: false, fullResyncMs: listFullResyncMs });
+  const dispatchSync = useConversationRowsSync({ enabled: needsDispatch, numberId: effectiveNumberId, dispatchOnly: true, fullResyncMs: listFullResyncMs });
   /** União regular + disparos (regular vence em chave repetida). A lista exibida é DERIVADA na memória. */
   const rawRows = useMemo(() => {
     const reg = regularSync.rows;
@@ -389,10 +395,18 @@ export default function ChatPage() {
     const active = activeConversationRef.current;
     if (active.phone) loadMessages(active.phone, false, active.numberId);
   }, { filter: (p) => isSameOpenPhone(p?.phone, activeConversationRef.current.phone) });
+  // Modo antigo: recarga com janela de 4 s.
   useWaMessageBroadcast(() => {
     loadConversations();
   }, {
     debounceMs: CONVERSATION_LIST_REFRESH_WINDOW_MS,
+    filter: (p) => !listEventMode && shouldRefreshConversationList(p),
+  });
+  // Modo por evento: incremental na hora (coalescida) + ressincronização ao
+  // reconectar/voltar aba/internet/acordar. Sem relógio de recarga.
+  useWaListEventSync({
+    active: listEventMode,
+    refresh: () => Promise.all([regularIncremental(), dispatchIncremental()]),
     filter: shouldRefreshConversationList,
   });
 
@@ -924,6 +938,7 @@ export default function ChatPage() {
           </Button>
           <MessageCircle className="h-5 w-5 text-[#00a884]" />
           <span className="text-[#e9edef] font-semibold text-lg">WhatsApp</span>
+          <WaReconnectingNotice active={listEventMode} />
         </div>
         <div className="flex items-center gap-2">
           {/* Multi-instance filter */}

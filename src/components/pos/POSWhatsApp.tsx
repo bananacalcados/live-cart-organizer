@@ -26,6 +26,8 @@ import { usePdvStoreEvents } from "@/hooks/usePdvStoreEvents";
 import { useWaMessageBroadcast } from "@/hooks/useWaMessageBroadcast";
 import { fetchConversationRows } from "@/lib/chat/fetchConversations";
 import { mergeConversationRows } from "@/lib/chat/conversationSync";
+import { useWaListSyncConfig, useWaListEventSync, fullResyncMsOf } from "@/lib/chat/waListSync";
+import { WaReconnectingNotice } from "@/components/chat/WaReconnectingNotice";
 import { CONVERSATION_LIST_REFRESH_WINDOW_MS, shouldRefreshConversationList } from "@/lib/chat/conversationListRefresh";
 
 const LIST_FULL_RESYNC_MS = 10 * 60_000;
@@ -169,6 +171,11 @@ export function POSWhatsApp({ storeId, initialFilter, initialPhone, initialWhats
   const convSigRef = useRef('');
   const groupHeadsRef = useRef<Map<string, any>>(new Map());
   const [waMsgTick, setWaMsgTick] = useState(0);
+  // Interruptor app_settings.wa_list_sync_mode ("legacy" padrão | "event").
+  const listSyncCfg = useWaListSyncConfig();
+  const listEventMode = listSyncCfg?.mode === 'event';
+  const listFullResyncMsRef = useRef(LIST_FULL_RESYNC_MS);
+  listFullResyncMsRef.current = listEventMode ? fullResyncMsOf(listSyncCfg) : LIST_FULL_RESYNC_MS;
   const [teamChatActive, setTeamChatActive] = useState(false);
   const initialPhoneDigits = (initialPhone || "").replace(/\D/g, "");
   const [selectedPhone, setSelectedPhone] = useState<string | null>(initialPhoneDigits || null);
@@ -1244,7 +1251,8 @@ export function POSWhatsApp({ storeId, initialFilter, initialPhone, initialWhats
       const paramsKey = `${storeNumberIds.join(',')}|${statusFilter}|${showGroupMirrors}`;
       const sync = listSyncRef.current;
       const canIncremental = storeNumberIds.length > 0 && sync.paramsKey === paramsKey
-        && sync.since !== null && Date.now() - sync.lastFullAt < LIST_FULL_RESYNC_MS;
+        && sync.since !== null
+        && (listFullResyncMsRef.current <= 0 || Date.now() - sync.lastFullAt < listFullResyncMsRef.current);
       if (canIncremental) {
         const startedAt = Date.now();
         const since = new Date(sync.since! - 2 * 60_000).toISOString();
@@ -1514,11 +1522,30 @@ export function POSWhatsApp({ storeId, initialFilter, initialPhone, initialWhats
   //    do sistema inteiro recarregava a lista de todas as lojas).
   //  - aba oculta: não recarrega; marca como "sujo" e recarrega ao voltar.
   //  - no máximo 1 recarga a cada 4 s (throttle acima).
+  const storeListEventFilter = (p: any) => {
+      if (!shouldRefreshConversationList(p)) return false;
+      const ids = storeNumberIdsRef.current;
+      if (ids.length === 0) return true;
+      if (!p.whatsapp_number_id) return true;
+      if ((p as any).is_group || String(p.phone || '').replace(/\D/g, '').length >= 15) return true;
+      return ids.includes(p.whatsapp_number_id);
+  };
+  // Modo por evento: a mensagem nova pede a incremental NA HORA (a própria
+  // carga já não roda duas em paralelo e junta pedidos que chegam no meio).
+  // Ressincroniza ao reconectar o canal, voltar a aba, voltar a internet ou
+  // acordar o computador. Sem relógio de recarga.
+  useWaListEventSync({
+    active: listEventMode,
+    refresh: () => setWaMsgTick((t) => t + 1),
+    filter: storeListEventFilter,
+  });
+
   useWaMessageBroadcast(() => {
     requestListReload();
   }, {
     debounceMs: CONVERSATION_LIST_REFRESH_WINDOW_MS,
     filter: (p) => {
+      if (listEventMode) return false;
       if (!shouldRefreshConversationList(p)) return false;
       const ids = storeNumberIdsRef.current;
       if (ids.length === 0) return true; // loja sem instâncias configuradas vê tudo
@@ -1535,6 +1562,8 @@ export function POSWhatsApp({ storeId, initialFilter, initialPhone, initialWhats
   // algo chegou nesse meio-tempo. Não pisca a tela: o refetch é silencioso e a
   // guarda de assinatura acima evita re-render quando nada mudou.
   useEffect(() => {
+    // Modo por evento: sem polling (a volta da aba é tratada por useWaListEventSync).
+    if (listEventMode) return;
     const tick = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
         listDirtyWhileHiddenRef.current = true;
@@ -1554,7 +1583,7 @@ export function POSWhatsApp({ storeId, initialFilter, initialPhone, initialWhats
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [listEventMode]);
 
 
   // Re-enrich conversations when finish/archive/payment status changes (lightweight, no DB reload)
@@ -2340,6 +2369,7 @@ export function POSWhatsApp({ storeId, initialFilter, initialPhone, initialWhats
             <>
               <MessageCircle className="h-5 w-5 text-white" />
               <span className="font-bold text-white">WhatsApp</span>
+              <WaReconnectingNotice active={listEventMode} />
             </>
           )}
           {selectedSellerName && (

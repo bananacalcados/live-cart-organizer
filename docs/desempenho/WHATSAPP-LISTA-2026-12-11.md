@@ -142,3 +142,12 @@ Link do carrinho, confirmação de cadastro (`#CODIGO`, trigger `trg_live_selfse
 - Conferência: 4 mensagens reais novas geraram 6 broadcasts em ~2 min.
 - Não visível daqui: clientes fora do repositório (VPS, n8n, extensões antigas instaladas, outros apps) que assinassem a tabela diretamente.
 - Desfazer: `ALTER PUBLICATION supabase_realtime ADD TABLE public.whatsapp_messages;`
+
+## Etapas 2 e 4 — tela (construídas 11/12, aguardando publicação)
+
+- Interruptor: `app_settings.wa_list_sync_mode` = `legacy` (padrão; sem a linha também é legacy) | `event`. Cinto: `wa_list_full_resync_minutes` (padrão 10; 0 desliga), só no modo event.
+- Modo event (PDV desktop, /chat, Fila da Live): mensagem nova → incremental na hora (sem janela de 4 s), coalescida por tela; sem setInterval de 60 s/20 s. Ressincroniza ao reconectar o canal, voltar a aba, voltar a internet e acordar o computador. Aviso "Reconectando…" quando o canal cai por mais de 2 s.
+- Fila da Live em event usa a incremental e refaz a checagem de Direct do Instagram só das conversas cuja linha mudou.
+- Chamadas por mensagem: PDV = 1 por instância da loja (+1 por instância no filtro Disparo); /chat = 2; Live = 1 (+ cliques /zap no máx. 1 a cada 4 s). Unificar regular×disparo exige mudança no servidor (os campos nm_* diferem).
+- Mobile inalterado (já por evento). DashboardChatPanel e GlobalWhatsAppChat removidos (nenhuma rota montava).
+- Desfazer: `wa_list_sync_mode` = `legacy` (efeito ao recarregar a página).

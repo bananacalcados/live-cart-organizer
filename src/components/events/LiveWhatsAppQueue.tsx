@@ -4,6 +4,9 @@ import { resolveChatContacts } from "@/lib/chatContactsCache";
 import { useWaMessageBroadcast } from "@/hooks/useWaMessageBroadcast";
 import { CONVERSATION_LIST_REFRESH_WINDOW_MS, shouldRefreshConversationList } from "@/lib/chat/conversationListRefresh";
 import { useWhatsAppNumberStore } from "@/stores/whatsappNumberStore";
+import { useConversationRowsSync, conversationRowKey } from "@/lib/chat/conversationSync";
+import { useWaListSyncConfig, useWaListEventSync, fullResyncMsOf, createCoalescedRunner } from "@/lib/chat/waListSync";
+import { WaReconnectingNotice } from "@/components/chat/WaReconnectingNotice";
 import { cn } from "@/lib/utils";
 import { format, isToday } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -289,6 +292,90 @@ export function LiveWhatsAppQueue({
     setLoading(false);
   }, []);
 
+  // ── Modo por evento (app_settings.wa_list_sync_mode = "event") ──────────
+  // Linhas vêm da incremental (só as conversas que mudaram) e a checagem de
+  // Direct real do Instagram é refeita só para as conversas cuja linha mudou.
+  const listSyncCfg = useWaListSyncConfig();
+  const listEventMode = listSyncCfg?.mode === "event";
+  const liveRowsSync = useConversationRowsSync({
+    enabled: listEventMode,
+    numberId: null,
+    dispatchOnly: false,
+    fullResyncMs: fullResyncMsOf(listSyncCfg),
+  });
+  const liveRows = liveRowsSync.rows;
+  const igDmCacheRef = useRef(new Map<string, { u: string; real: boolean; latest: any | null }>());
+  useEffect(() => {
+    if (!listEventMode || liveRows.length === 0) return;
+    const seq = ++loadSeqRef.current;
+    void (async () => {
+      const convs = (liveRows as any[])
+        .filter((r) => !r.is_dispatch_only)
+        .map((r) => ({
+          phone: r.phone,
+          lastMessage: r.last_message || "",
+          lastMessageAt: new Date(r.last_message_at),
+          unreadCount: Number(r.unread_count || 0),
+          direction: r.direction,
+          whatsappNumberId: r.whatsapp_number_id || null,
+          name: r.sender_name || undefined,
+          isGroup: Boolean(r.is_group) || String(r.phone).includes("@g.us"),
+          channel: r.channel || null,
+          _u: String(r.updated_at || ""),
+          _k: conversationRowKey(r),
+        }))
+        .filter((c) => !c.isGroup);
+      const cache = igDmCacheRef.current;
+      const keyOf = (phone: string, nid: string | null) => `${phone}::${nid || ""}`;
+      const stale = convs.filter((c) => c.channel === "instagram" && cache.get(keyOf(c.phone, c.whatsappNumberId))?.u !== c._u);
+      for (let i = 0; i < stale.length; i += 100) {
+        const chunk = stale.slice(i, i + 100);
+        const staleKeys = new Map(chunk.map((c) => [keyOf(c.phone, c.whatsappNumberId), c._u]));
+        const phones = [...new Set(chunk.map((c) => c.phone))];
+        const { data: realMessages, error } = await (supabase as any)
+          .from("whatsapp_messages")
+          .select("phone, whatsapp_number_id, message, created_at, direction, sender_name, status")
+          .in("phone", phones)
+          .eq("channel", "instagram")
+          .not("message", "like", "💬 Comentário%")
+          .gte("created_at", new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString())
+          .order("created_at", { ascending: false })
+          .limit(5000);
+        if (error) continue; // não grava cache: tenta de novo no próximo evento
+        const fresh = new Map<string, { real: boolean; latest: any | null }>();
+        staleKeys.forEach((_u, k) => fresh.set(k, { real: false, latest: null }));
+        for (const row of (realMessages || []) as any[]) {
+          const k = keyOf(row.phone, row.whatsapp_number_id);
+          const e = fresh.get(k);
+          if (!e) continue;
+          if (row.direction === "incoming") e.real = true;
+          if (!e.latest) e.latest = row;
+        }
+        fresh.forEach((e, k) => cache.set(k, { u: staleKeys.get(k)!, ...e }));
+      }
+      if (seq !== loadSeqRef.current) return;
+      const onlyDms: LiveConversation[] = convs
+        .filter((c) => c.channel !== "instagram" || cache.get(keyOf(c.phone, c.whatsappNumberId))?.real)
+        .map(({ _u, _k, ...c }) => {
+          if (c.channel !== "instagram") return c;
+          const latest = cache.get(keyOf(c.phone, c.whatsappNumberId))?.latest;
+          if (!latest) return c;
+          return {
+            ...c,
+            lastMessage: latest.message || "",
+            lastMessageAt: new Date(latest.created_at),
+            direction: latest.direction,
+            name: latest.sender_name || c.name,
+          };
+        })
+        .sort((a, b) => b.lastMessageAt.getTime() - a.lastMessageAt.getTime());
+      const maps = await resolveChatContacts(onlyDms.slice(0, 200).map((c) => c.phone));
+      if (seq !== loadSeqRef.current) return;
+      setConversations(onlyDms.map((c) => ({ ...c, name: maps.names[c.phone] || c.name })));
+      setLoading(false);
+    })();
+  }, [listEventMode, liveRows]);
+
   // Cliques do link /zap desta live já casados com um telefone (código, tempo ou contexto)
   const [zapMatches, setZapMatches] = useState<Map<string, { method: string; hasFb: boolean }>>(new Map());
   const loadZapMatches = useCallback(async () => {
@@ -309,21 +396,35 @@ export function LiveWhatsAppQueue({
   }, [eventId]);
 
   useEffect(() => {
-    load();
+    if (!listEventMode) load();
     loadZapMatches();
-  }, [load, loadZapMatches]);
+  }, [load, loadZapMatches, listEventMode]);
 
   useWaMessageBroadcast(() => {
     load();
     loadZapMatches();
   }, {
     debounceMs: CONVERSATION_LIST_REFRESH_WINDOW_MS,
+    filter: (p) => !listEventMode && shouldRefreshConversationList(p),
+  });
+
+  // Modo por evento: incremental na hora; cliques /zap no máximo 1 a cada 4 s
+  // (não afetam o aparecimento da mensagem).
+  const loadZapMatchesRef = useRef(loadZapMatches);
+  loadZapMatchesRef.current = loadZapMatches;
+  const zapRunner = useMemo(() => createCoalescedRunner(() => loadZapMatchesRef.current(), CONVERSATION_LIST_REFRESH_WINDOW_MS), []);
+  useEffect(() => () => zapRunner.dispose(), [zapRunner]);
+  const { loadIncremental: liveIncremental, loadFull: liveFull } = liveRowsSync;
+  useWaListEventSync({
+    active: listEventMode,
+    refresh: () => { zapRunner(); return liveIncremental(); },
     filter: shouldRefreshConversationList,
   });
 
   // Fallback quando o broadcast em tempo real não chega (ex.: websocket
   // bloqueado no preview): polling leve a cada 20s + refresh ao voltar à aba.
   useEffect(() => {
+    if (listEventMode) return; // modo por evento: sem polling
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") load();
     }, 20000);
@@ -340,7 +441,7 @@ export function LiveWhatsAppQueue({
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
     };
-  }, [load, loadZapMatches]);
+  }, [load, loadZapMatches, listEventMode]);
 
   const orderBySuffix = useMemo(() => {
     const map = new Map<string, DbOrder>();
@@ -449,7 +550,8 @@ export function LiveWhatsAppQueue({
         <span className="flex items-center gap-2 text-sm font-bold text-emerald-500">
           <MessageCircle className="h-4 w-4" /> Fila da Live
         </span>
-        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => load()}>
+        <WaReconnectingNotice active={listEventMode} className="ml-auto mr-1" />
+        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => (listEventMode ? liveFull() : load())}>
           <RefreshCw className="h-3.5 w-3.5" />
         </Button>
       </div>
