@@ -34378,6 +34378,37 @@ export type Database = {
         Args: { p_end: string; p_start: string }
         Returns: Json
       }
+      campanha_lote_parado: {
+        Args: { p_now?: string; p_retorno_reposicao: boolean }
+        Returns: {
+          cor: string
+          custo: number
+          data_estimada: boolean
+          desconto_efetivo_pct: number
+          desconto_faixa_pct: number
+          dias_parado: number
+          elegivel: boolean
+          faixa: string
+          genero: string
+          inicio_periodo_parado: string
+          loja: string
+          lote_criado_em: string
+          motivo_exclusao: string
+          parent_sku: string
+          pares_lote: number
+          pares_lote_vendidos: number
+          pares_restantes_lote: number
+          preco_atual: number
+          preco_com_desconto: number
+          product_id: string
+          produto: string
+          saldo_atual: number
+          sku: string
+          store_id: string
+          tamanho: string
+          tem_foto: boolean
+        }[]
+      }
       can_access_company: {
         Args: { _company_id: string; _user_id: string }
         Returns: boolean

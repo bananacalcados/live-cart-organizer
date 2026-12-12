@@ -2822,6 +2822,27 @@
       "when": 1797028773854,
       "tag": "0402_dispatch_item1_proof",
       "breakpoints": true
+    },
+    {
+      "idx": 403,
+      "version": "7",
+      "when": 1797059901027,
+      "tag": "0403_campanha_lote_parado_readonly",
+      "breakpoints": true
+    },
+    {
+      "idx": 404,
+      "version": "7",
+      "when": 1797060105582,
+      "tag": "0404_campanha_lote_parado_indexed_stock_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 405,
+      "version": "7",
+      "when": 1797060114878,
+      "tag": "0405_campanha_lote_parado_proof",
+      "breakpoints": true
     }
   ]
 }

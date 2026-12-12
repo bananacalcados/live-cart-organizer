@@ -1,3 +1,10 @@
+# Campanhas por tamanho — lote parado (12/12)
+- [x] Conferir live/disparo e ler fontes de estoque, vendas, fotos e lojas sem tocar no caminho de venda.
+- [x] Criar somente a função de leitura do lote parado, com acesso restrito e sem cron/materialização.
+- [x] Provar as regras com dados fictícios em transação desfeita.
+- [x] Gerar o relatório de conferência e listar dúvidas de regra; nenhum preço, oferta ou disparo.
+- [ ] Matthews decide devolução/troca/cancelamento, saídas não-venda e inclusão de acessórios/sem tamanho antes de qualquer oferta.
+
 # Suporte — entrega comprovada e respostas novas (08/12)
 - [x] Entrega por evento real ou declaração da cliente, sem mudar o rastreio; origem registrada nas ações e evidência privada ao suporte.
 - [x] Bloquear só respostas equivalentes, teto de quatro respostas por cliente/dia e pedido de atendente preservado.
