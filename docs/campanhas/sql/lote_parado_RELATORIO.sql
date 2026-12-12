@@ -8,6 +8,14 @@ BEGIN
   WITH
   a AS MATERIALIZED (SELECT * FROM public.campanha_lote_parado(false)),
   b AS MATERIALIZED (SELECT * FROM public.campanha_lote_parado(true)),
+  excesso AS MATERIALIZED (SELECT * FROM public.campanha_excesso_cobertura()),
+  x AS MATERIALIZED (
+    SELECT a.*, e.vendas_30d, e.vendas_60d, e.vendas_90d, e.primeira_evidencia_em,
+      e.periodo_giro_dias, e.periodo_giro_parcial, e.venda_media_diaria, e.venda_media_semanal,
+      e.cobertura_dias, e.giro_status, e.entradas_90d, e.saldo_ha_90_dias, e.saldo_90d_reconstruido,
+      e.cobertura_mediana_outros, e.excesso_60d, e.excesso_90d, e.excesso_120d
+    FROM a JOIN excesso e USING (product_id, store_id)
+  ),
   top40 AS (
     SELECT * FROM a WHERE pares_restantes_lote > 0
     ORDER BY pares_restantes_lote DESC, saldo_atual DESC, produto, cor, tamanho, loja
@@ -26,6 +34,32 @@ BEGIN
     SELECT * FROM b
     WHERE (produto ILIKE '%9060%' OR parent_sku ILIKE '%9060%')
       AND lower(COALESCE(cor, '')) LIKE '%bege%' AND btrim(tamanho) = '35'
+  ),
+  top40_new_excess AS (
+    SELECT * FROM x
+    WHERE excesso_90d > 0 AND pares_restantes_lote <= 0
+    ORDER BY excesso_90d DESC, saldo_atual DESC, produto, cor, tamanho, loja
+    LIMIT 40
+  ),
+  case_9060_excess AS (
+    SELECT * FROM x
+    WHERE (produto ILIKE '%9060%' OR parent_sku ILIKE '%9060%')
+      AND btrim(tamanho) = '35'
+  ),
+  excess_totals AS (
+    SELECT v.alvo, x.genero,
+      count(*) FILTER (WHERE v.excesso > 0) AS variations,
+      COALESCE(sum(v.excesso) FILTER (WHERE v.excesso > 0), 0) AS pairs,
+      round(COALESCE(sum(v.excesso * x.preco_atual) FILTER (WHERE v.excesso > 0), 0), 2) AS full_value,
+      count(*) FILTER (WHERE v.excesso > 0 AND x.pares_restantes_lote > 0) AS overlap_variations,
+      COALESCE(sum(v.excesso) FILTER (WHERE v.excesso > 0 AND x.pares_restantes_lote > 0), 0) AS overlap_pairs,
+      count(*) FILTER (WHERE v.excesso > 0 AND x.pares_restantes_lote <= 0) AS new_variations,
+      COALESCE(sum(v.excesso) FILTER (WHERE v.excesso > 0 AND x.pares_restantes_lote <= 0), 0) AS new_pairs
+    FROM x
+    CROSS JOIN LATERAL (VALUES
+      (60, x.excesso_60d), (90, x.excesso_90d), (120, x.excesso_120d)
+    ) AS v(alvo, excesso)
+    GROUP BY v.alvo, x.genero
   ),
   return_diff AS (
     SELECT
@@ -163,6 +197,40 @@ BEGIN
       'restantes', q.pares_restantes_lote, 'faixa', q.faixa,
       'preco', q.preco_atual, 'estimada', q.data_estimada, 'foto', q.tem_foto
     )) FROM no_cost q),
+    'excess_summary', (SELECT jsonb_build_object(
+      'active_positive_rows', count(*),
+      'with_sales_90d', count(*) FILTER (WHERE vendas_90d > 0),
+      'without_sales_90d', count(*) FILTER (WHERE vendas_90d = 0),
+      'partial_period', count(*) FILTER (WHERE periodo_giro_parcial),
+      'low_sales_1_or_2', count(*) FILTER (WHERE vendas_90d BETWEEN 1 AND 2),
+      'stock90_unavailable', count(*) FILTER (WHERE NOT saldo_90d_reconstruido)
+    ) FROM x),
+    'excess_totals', (SELECT jsonb_agg(jsonb_build_object(
+      'alvo', q.alvo, 'genero', q.genero, 'variations', q.variations, 'pairs', q.pairs,
+      'full_value', q.full_value, 'overlap_variations', q.overlap_variations,
+      'overlap_pairs', q.overlap_pairs, 'new_variations', q.new_variations, 'new_pairs', q.new_pairs
+    ) ORDER BY q.alvo, q.genero) FROM excess_totals q),
+    'excess_top40_new', (SELECT jsonb_agg(jsonb_build_object(
+      'parent_sku', q.parent_sku, 'produto', q.produto, 'cor', q.cor, 'tamanho', q.tamanho,
+      'loja', q.loja, 'saldo', q.saldo_atual, 'vendas30', q.vendas_30d,
+      'vendas60', q.vendas_60d, 'vendas90', q.vendas_90d, 'periodo', q.periodo_giro_dias,
+      'parcial', q.periodo_giro_parcial, 'media_semanal', q.venda_media_semanal,
+      'cobertura', q.cobertura_dias, 'mediana_outros', q.cobertura_mediana_outros,
+      'entradas90', q.entradas_90d, 'saldo90', q.saldo_ha_90_dias,
+      'saldo90_ok', q.saldo_90d_reconstruido, 'excesso90', q.excesso_90d,
+      'preco', q.preco_atual, 'custo', q.custo, 'genero', q.genero
+    )) FROM top40_new_excess q),
+    'excess_case_9060', (SELECT jsonb_agg(jsonb_build_object(
+      'parent_sku', q.parent_sku, 'produto', q.produto, 'cor', q.cor, 'tamanho', q.tamanho,
+      'loja', q.loja, 'saldo', q.saldo_atual, 'vendas30', q.vendas_30d,
+      'vendas60', q.vendas_60d, 'vendas90', q.vendas_90d, 'periodo', q.periodo_giro_dias,
+      'parcial', q.periodo_giro_parcial, 'media_semanal', q.venda_media_semanal,
+      'cobertura', q.cobertura_dias, 'mediana_outros', q.cobertura_mediana_outros,
+      'entradas90', q.entradas_90d, 'saldo90', q.saldo_ha_90_dias,
+      'saldo90_ok', q.saldo_90d_reconstruido, 'excesso60', q.excesso_60d,
+      'excesso90', q.excesso_90d, 'excesso120', q.excesso_120d,
+      'lote_restante', q.pares_restantes_lote, 'preco', q.preco_atual, 'custo', q.custo
+    )) FROM case_9060_excess q),
     'elapsed_ms', round(extract(epoch FROM (clock_timestamp() - v_started)) * 1000, 1)
   ) INTO v_report;
 

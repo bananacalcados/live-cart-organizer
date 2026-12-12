@@ -253,6 +253,19 @@ A migração `0405_campanha_lote_parado_proof` executou os testes em subtransaç
 8. Transferência: origem zera e, ao receber reposição, recomeça; destino começa na transferência.
 9. Sem movimento: usa criação e marca data estimada.
 10. Devolução: cenários A e B produzem os resultados esperados, sem decisão escondida.
+11. Entrada normal sem motivo preenchido: reinicia o relógio nos dois cenários. A revisão independente encontrou esse caso; a correção foi aplicada nas migrações 0406/0407 e a prova continuou sem deixar dados fictícios.
+
+### Provas do excesso por cobertura
+
+As migrações 0411 e 0413 executaram cinco grupos em subtransação desfeita; nenhum produto, loja ou movimento fictício permaneceu gravado:
+
+1. Vendas 30/60/90, entradas, saldo histórico, mediana entre tamanhos e excesso nos alvos 60/90/120.
+2. Produto com 20 dias de existência: média pelo período parcial, devidamente marcada.
+3. Sem venda em 90 dias: `sem_giro`, sem excesso; fica somente na regra do lote parado.
+4. Excesso que já tem lote parado: contado como sobreposição, nunca como caso novo.
+5. Saldo histórico negativo: valor visível para auditoria, mas marcado como não confiável.
+
+O teste também pegou e corrigiu dois detalhes antes da leitura real: arredondamento que podia tirar 1 par do excesso e saldo sem giro sendo interpretado incorretamente como excesso.
 
 ## Dúvidas de regra para o Matthews
 
@@ -265,5 +278,111 @@ A migração `0405_campanha_lote_parado_proof` executou os testes em subtransaç
 
 - Vendas registradas desde fev/2026; entradas/balanços desde jun/2026. Produto criado com saldo pode não ter entrada: esses casos ficam marcados como estimados.
 - O histórico tem vendas com saldo negativo e correções; o cálculo usa `previous_stock/new_stock` como evidência, sem “corrigir” o passado.
-- Não criei fotografia diária nem cron. A geração dos dois cenários, com top 40 e listas, levou **7,17 s** fora de live. Se isso virar consulta frequente em tela, proponho uma fotografia diária em etapa separada; para o relatório manual desta etapa não foi necessária.
+- Não criei fotografia diária nem cron. A geração inicial dos dois cenários levou **7,17 s**; a leitura combinada com o excesso levou **9,05 s**, sempre fora de live e sem disparo em andamento. Se isso virar consulta frequente em tela, proponho uma fotografia diária em etapa separada; para o relatório manual desta etapa não foi necessária.
 - Nenhum navegador, cliente real, mensagem, checkout, PDV ou fluxo de live foi usado.
+
+## Excesso por cobertura
+
+Leitura complementar de 12/12/2026, cenário A (devolução não reinicia o relógio), somente para medir. **Nenhuma regra de desconto foi criada para o excesso.**
+
+### Como foi calculado
+
+- Vendas 30/60/90: saídas com `movement_type='venda'`, somando todos os canais que baixam estoque.
+- Média diária: vendas de 90 dias ÷ 90. Se a variação tem menos de 90 dias de evidência, divide pelos dias de existência e marca `periodo_giro_parcial`.
+- Cobertura: saldo atual ÷ média diária. Sem venda em 90 dias: `sem_giro`, cobertura vazia e excesso zero — esse caso continua somente na regra do lote parado.
+- Mediana: cobertura dos outros tamanhos do mesmo produto+cor **na mesma loja**, considerando só tamanhos com giro. Se não houver outro tamanho com giro, fica vazia.
+- Excesso para cada alvo: `arredondar_para_baixo(saldo − média_diária × alvo)`, mínimo zero. O cálculo usa os totais exatos para não perder 1 par por arredondamento.
+- Sobreposição: excesso com `pares_restantes_lote > 0`. Caso novo: excesso sem par restante no lote parado.
+- Entradas 90: todas as entradas de estoque, inclusive devolução/transferência. Devolução não foi subtraída das vendas; essa é uma das dúvidas abaixo.
+- Saldo há 90 dias: `previous_stock` do primeiro movimento da janela, ou saldo atual quando não houve movimento e o produto já existia. Valor negativo fica visível, mas marcado como não confiável.
+
+Base: **2.291 variações** ativas com saldo; **651** tiveram venda em 90 dias e **1.640** ficaram sem giro. **834** usam período parcial; **428 das 651 com giro venderam só 1 ou 2 pares**, então a média dessas precisa de cautela. **30** saldos de 90 dias ficaram não confiáveis por valor negativo.
+
+### Totais por gênero e alvo
+
+“Já no lote” e “casos novos” mostram variações/pares. O valor é sempre o excesso total a preço cheio, sem desconto.
+
+| Alvo | Gênero | Variações com excesso | Pares | Valor cheio | Já no lote | Casos novos |
+|---:|---|---:|---:|---:|---:|---:|
+| 60 | Feminino | 142 | 452 | R$ 104.445,48 | 52 / 172 | 90 / 280 |
+| 60 | Infantil | 1 | 1 | R$ 39,99 | 0 / 0 | 1 / 1 |
+| 60 | Masculino | 2 | 2 | R$ 499,98 | 0 / 0 | 2 / 2 |
+| 60 | Menino | 2 | 2 | R$ 144,98 | 1 / 1 | 1 / 1 |
+| 60 | Sem gênero | 39 | 86 | R$ 17.519,14 | 20 / 30 | 19 / 56 |
+| 60 | Unissex | 16 | 34 | R$ 6.859,66 | 7 / 12 | 9 / 22 |
+| **60** | **Total** | **202** | **577** | **R$ 129.509,23** | **80 / 215** | **122 / 362** |
+| 90 | Feminino | 119 | 379 | R$ 82.546,21 | 42 / 151 | 77 / 228 |
+| 90 | Infantil | 1 | 1 | R$ 39,99 | 0 / 0 | 1 / 1 |
+| 90 | Masculino | 2 | 2 | R$ 499,98 | 0 / 0 | 2 / 2 |
+| 90 | Menino | 1 | 1 | R$ 44,99 | 0 / 0 | 1 / 1 |
+| 90 | Sem gênero | 31 | 60 | R$ 10.939,40 | 15 / 21 | 16 / 39 |
+| 90 | Unissex | 13 | 26 | R$ 4.459,74 | 7 / 11 | 6 / 15 |
+| **90** | **Total** | **167** | **469** | **R$ 98.530,31** | **64 / 183** | **103 / 286** |
+| 120 | Feminino | 69 | 255 | R$ 55.677,45 | 26 / 114 | 43 / 141 |
+| 120 | Sem gênero | 19 | 26 | R$ 4.539,74 | 9 / 9 | 10 / 17 |
+| 120 | Unissex | 8 | 13 | R$ 2.299,87 | 3 / 4 | 5 / 9 |
+| **120** | **Total** | **96** | **294** | **R$ 62.517,06** | **38 / 127** | **58 / 167** |
+
+### Caso 9060 bege tamanho 35
+
+| Produto | Loja | Saldo | V30/V60/V90 | Média semanal | Cobertura | Mediana outros | Entradas 90 | Saldo há 90 | Excesso 60/90/120 | Preço | Custo |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| New Balance 9060 Beatriz — Bege 35 | Perola | 11 | 24 / 33 / 42 | 3,27 | 23,57 dias | 24,83 dias | 55 | 0 | **0 / 0 / 0** | R$ 459,99 | R$ 90,00 |
+
+Nos registros atuais, esse tamanho **não está vendendo 1 par por semana**: são 42 pares em 90 dias, ou 3,27 por semana. A cobertura é de 24 dias e ele não tem excesso em nenhum dos três alvos. O 9060 bege **34**, esse sim, aparece entre os maiores excessos: 18 pares em estoque, 5 vendas em 90 dias, cobertura de 324 dias e 13 pares de excesso no alvo 90.
+
+### 40 maiores casos novos — alvo de 90 dias
+
+`*` = média calculada com menos de 90 dias de existência. `†` = saldo histórico negativo, marcado como não confiável. “—” = sem outro tamanho com giro para a mediana.
+
+| # | Produto | Cor / tamanho | Loja | Saldo | V30/V60/V90 | Cobertura | Mediana | Entradas 90 | Saldo há 90 | Excesso 90 | Preço | Custo |
+|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | New Balance Luxo 530 2 Jo | Marrom escuro / 35 | Perola | 28 | 2/9/11 | 178,18* | 28,00 | 52 | 2 | **13** | 359,99 | 58,00 |
+| 2 | New Balance 9060 Beatriz | Bege / 34 | Perola | 18 | 1/3/5 | 324,00 | 23,57 | 23 | 0 | **13** | 459,99 | 90,00 |
+| 3 | Banana Terapêutico Camilly | Kiwi / 40 | Perola | 15 | 0/1/2 | 675,00 | — | 15 | 0 | **13** | 259,99 | 68,03 |
+| 4 | Onitsuka Tiger Asics Couro | Branco / 36 | Perola | 14 | 1/1/1 | 504,00* | 138,00 | 15 | 0 | **11** | 459,99 | 108,00 |
+| 5 | Banana Terapêutico Camilly | Areia / 40 | Perola | 12 | 0/1/1 | 1.080,00 | — | 14 | −1† | **11** | 259,99 | 68,03 |
+| 6 | Beira Rio Isabela 8436.241 | Preto / 35 | Perola | 9 | 1/1/1 | 810,00 | 225,00 | 11 | −1† | **8** | 199,99 | 48,79 |
+| 7 | Beira Rio Isabela 8436.241 | Preto / 36 | Perola | 9 | 0/0/1 | 810,00 | 225,00 | 9 | 0 | **8** | 199,99 | 48,79 |
+| 8 | Onitsuka Tiger Asics Couro | Branco / 37 | Perola | 14 | 3/3/3 | 168,00* | 216,00 | 17 | 0 | **6** | 459,99 | 108,00 |
+| 9 | New Balance Luxo 530 2 Jo | Marrom escuro / 34 | Perola | 12 | 0/3/4 | 210,00* | 28,00 | 20 | 1 | **6** | 359,99 | 58,00 |
+| 10 | Onitsuka Tiger Asics Couro | Branco / 38 | Perola | 9 | 0/1/1 | 324,00* | 138,00 | 11 | 0 | **6** | 459,99 | 108,00 |
+| 11 | Nike Presto 100317 | Cinza / 38 | Perola | 9 | 1/3/4 | 202,50 | 64,29 | 17 | −1† | **5** | 259,99 | 65,00 |
+| 12 | Danper Zeus D6506 | Café / 41 | Perola | 6 | 0/0/1 | 540,00 | 135,00 | 6 | 0 | **5** | 59,99 | 23,60 |
+| 13 | Adizero Boston 11 Kira | Marrom / 36 | Perola | 17 | 4/8/8 | 119,00* | 9,33 | 23 | 3 | **4** | 359,99 | 63,00 |
+| 14 | Nike Air Zoom 100333 | Preto / 36 | Perola | 14 | 2/5/9 | 133,78* | 41,31 | 23 | 0 | **4** | 299,99 | 55,00 |
+| 15 | New Balance Luxo 530 2 Jo | Branco/Marinho / 41 | Perola | 12 | 5/6/7 | 145,71* | 29,30 | 35 | 3 | **4** | 359,99 | 70,00 |
+| 16 | Adidas Samba Ludimila | Branco / 37 | Perola | 8 | 4/4/4 | 180,00 | 90,00 | 13 | −1† | **4** | 199,99 | 38,00 |
+| 17 | Babuches Tradicional Banana | Preto / 41/42 | Perola | 6 | 2/2/2 | 270,00 | 112,50 | 13 | 0 | **4** | 99,99 | 15,00 |
+| 18 | Babuches Tradicional Banana | Rosa / 29/30 | Perola | 6 | 0/1/2 | 270,00 | 112,50 | 12 | 0 | **4** | 99,99 | 15,00 |
+| 19 | Sandália Ultraconforto Livia 500344 | Preto / 42 | Perola | 5 | 1/1/1 | 450,00 | — | 0 | 6 | **4** | 199,99 | 79,91 |
+| 20 | Moleca Celine 5469.141 | Branco Off / 36 | Perola | 5 | 0/1/1 | 450,00 | 225,00 | 5 | 0 | **4** | 99,99 | 32,27 |
+| 21 | Tamanco Naira 7222.100 | Nude / 36 | Centro | 5 | 1/1/1 | 450,00 | 75,00 | 5 | 4 | **4** | 159,99 | 53,33 |
+| 22 | Beira Rio Isabela 8436.241 | Branco / 35 | Perola | 5 | 1/1/1 | 450,00 | 180,00 | 6 | 0 | **4** | 199,99 | 48,79 |
+| 23 | Beira Rio Isabela 8436.241 | Marrom / 35 | Perola | 5 | 0/1/1 | 450,00 | — | 7 | −1† | **4** | 199,99 | 48,79 |
+| 24 | Bota Helena 9091.100 | Preto / 35 | Perola | 5 | 1/1/1 | 450,00 | 90,00 | 3 | 3 | **4** | 239,99 | 79,99 |
+| 25 | Danper Zeus D6506 | Preto / 40 | Perola | 5 | 1/1/1 | 450,00 | 360,00 | 6 | 0 | **4** | 59,99 | 23,60 |
+| 26 | Nike Presto 100317 | Cinza / 40 | Perola | 11 | 4/7/8 | 123,75 | 64,29 | 19 | 0 | **3** | 259,99 | 65,00 |
+| 27 | Tamanco Azaleia Conforto Luisa | Preto / 36 | Perola | 8 | 1/1/1 | 144,00* | — | 9 | 0 | **3** | 79,99 | 25,00 |
+| 28 | Beira Rio Isabela 8436.241 | Preto / 37 | Perola | 5 | 2/2/2 | 225,00 | 810,00 | 7 | 0 | **3** | 199,99 | 48,79 |
+| 29 | Babuches Tradicional Banana | Preto / 43/44 | Perola | 5 | 0/1/2 | 225,00 | 112,50 | 10 | 2 | **3** | 99,99 | 15,00 |
+| 30 | Slip On Super Star Adidas | Marrom / 38 | Perola | 5 | 1/1/1 | 225,00* | 56,25 | 6 | 0 | **3** | 399,99 | 51,00 |
+| 31 | Slip On Super Star Adidas | Vinho / 37 | Perola | 5 | 1/1/1 | 225,00* | 67,50 | 6 | 0 | **3** | 399,99 | 51,00 |
+| 32 | Vizzano Julia 1206.200 | Bege / 37 | Perola | 4 | 1/1/1 | 360,00 | — | 4 | 2 | **3** | 119,99 | 44,63 |
+| 33 | Slip On Banana Nathalia 405 | Branco / 34 | Perola | 4 | 1/1/1 | 360,00 | 540,00 | 1 | 5 | **3** | 199,99 | 62,90 |
+| 34 | Moleca Lidia 5499.103 | Branco Off / 36 | Perola | 4 | 0/1/1 | 360,00 | 60,00 | 5 | 0 | **3** | 129,99 | 41,88 |
+| 35 | Tamanco Maíra 7222.101 | Preto / 38 | Perola | 4 | 1/1/1 | 360,00 | 112,50 | 0 | 5 | **3** | 159,99 | 53,33 |
+| 36 | Havaianas Brasil 100010 | Branco / 37 | Perola | 4 | 1/1/1 | 360,00 | 180,00 | 0 | 6 | **3** | 59,99 | 30,87 |
+| 37 | Danper Zeus D6506 | Café / 42 | Perola | 4 | 0/1/1 | 360,00 | 135,00 | 4 | 0 | **3** | 59,99 | 23,60 |
+| 38 | Danper Zeus D6506 | Preto / 42 | Perola | 4 | 1/1/1 | 360,00 | 450,00 | 4 | 0 | **3** | 59,99 | 23,60 |
+| 39 | Adidas Samba Ludimila | Branco / 38 | Perola | 4 | 1/1/1 | 360,00 | 90,00 | 8 | 0 | **3** | 199,99 | 38,00 |
+| 40 | Banana Terapêutico Camilly | Vinho / 40 | Perola | 4 | 0/0/1 | 360,00 | — | 6 | −1† | **3** | 259,99 | 68,03 |
+
+### Dúvidas do excesso para o Matthews
+
+1. **Pouquíssima venda:** 428 variações venderam só 1 ou 2 pares em 90 dias. Uma venda única derruba a média e produz cobertura enorme. Antes de qualquer oferta, falta decidir um mínimo de vendas/período ou separar esses casos para revisão manual; não escolhi um corte.
+2. **Devolução/troca é venda negativa?** Hoje não: vendas são saídas brutas e devoluções aparecem nas entradas de 90 dias. Se devolução reduzir o giro, a cobertura e o excesso aumentam.
+3. **Mediana na mesma loja ou juntando lojas?** Usei mesma loja para não comparar estoques de operações diferentes; falta confirmar se é essa a comparação desejada.
+4. **Período parcial curto:** produtos com poucos dias de cadastro podem ter média instável mesmo com várias vendas. O relatório marca todos, sem excluí-los.
+
+Nenhum preço, oferta, carrinho, checkout, PDV, disparo, trigger ou tabela existente foi alterado. As funções novas são STABLE, sem efeitos e restritas a admin/service_role.

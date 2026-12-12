@@ -4,6 +4,9 @@
 - [x] Provar as regras com dados fictícios em transação desfeita.
 - [x] Gerar o relatório de conferência e listar dúvidas de regra; nenhum preço, oferta ou disparo.
 - [ ] Matthews decide devolução/troca/cancelamento, saídas não-venda e inclusão de acessórios/sem tamanho antes de qualquer oferta.
+- [x] Acrescentar giro, cobertura, comparação entre tamanhos e simulação de excesso em 60/90/120 dias, sem regra de desconto.
+- [x] Testar o excesso com dados fictícios desfeitos e gerar os 40 maiores casos novos, incluindo 9060 bege 35.
+- [ ] Matthews decide os limites do excesso, o tratamento de 1–2 vendas, devolução como venda negativa e a mediana por loja antes de qualquer oferta.
 
 # Suporte — entrega comprovada e respostas novas (08/12)
 - [x] Entrega por evento real ou declaração da cliente, sem mudar o rastreio; origem registrada nas ações e evidência privada ao suporte.

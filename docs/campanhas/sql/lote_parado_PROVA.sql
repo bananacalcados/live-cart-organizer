@@ -25,7 +25,8 @@ BEGIN
       ('20000000-0000-0000-0000-000000000201', '10000000-0000-0000-0000-000000000001', 'TESTE-LOTE', 'TESTE-TRANSF-ORIGEM', 'TESTE transferência origem', 'Bege', '35', 2, 100, 50, true, v_ref - interval '100 days', 'Feminino'),
       ('20000000-0000-0000-0000-000000000202', '10000000-0000-0000-0000-000000000002', 'TESTE-LOTE', 'TESTE-TRANSF-DESTINO', 'TESTE transferência destino', 'Bege', '35', 5, 100, 50, true, v_ref - interval '100 days', 'Feminino'),
       ('20000000-0000-0000-0000-000000000300', '10000000-0000-0000-0000-000000000001', 'TESTE-LOTE', 'TESTE-ESTIMADO', 'TESTE sem movimento', 'Bege', '35', 3, 100, 50, true, v_ref - interval '45 days', 'Feminino'),
-      ('20000000-0000-0000-0000-000000000400', '10000000-0000-0000-0000-000000000001', 'TESTE-LOTE', 'TESTE-DEVOLUCAO', 'TESTE devolução', 'Bege', '35', 2, 100, 50, true, v_ref - interval '100 days', 'Feminino');
+      ('20000000-0000-0000-0000-000000000400', '10000000-0000-0000-0000-000000000001', 'TESTE-LOTE', 'TESTE-DEVOLUCAO', 'TESTE devolução', 'Bege', '35', 2, 100, 50, true, v_ref - interval '100 days', 'Feminino'),
+      ('20000000-0000-0000-0000-000000000401', '10000000-0000-0000-0000-000000000001', 'TESTE-LOTE', 'TESTE-MOTIVO-NULO', 'TESTE entrada sem motivo', 'Bege', '35', 2, 100, 50, true, v_ref - interval '100 days', 'Feminino');
 
     INSERT INTO public.pos_stock_adjustments
       (store_id, product_id, product_name, direction, quantity, previous_stock, new_stock, movement_type, reason, sale_event, created_at)
@@ -54,7 +55,10 @@ BEGIN
       ('10000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000202', 'in', 5, 0, 5, 'transferencia', 'teste transferência', NULL, v_ref - interval '80 days'),
       ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000400', 'in', 2, 0, 2, 'entrada', 'teste', NULL, v_ref - interval '100 days'),
       ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000400', 'out', 2, 2, 0, 'venda', 'pos_sale', 'sale', v_ref - interval '70 days'),
-      ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000400', 'in', 2, 0, 2, 'devolucao', 'Devolução troca (retorno vendável)', NULL, v_ref - interval '50 days')
+      ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000400', 'in', 2, 0, 2, 'devolucao', 'Devolução troca (retorno vendável)', NULL, v_ref - interval '50 days'),
+      ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000401', 'in', 1, 0, 1, 'entrada', 'teste', NULL, v_ref - interval '100 days'),
+      ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000401', 'out', 1, 1, 0, 'venda', 'pos_sale', 'sale', v_ref - interval '80 days'),
+      ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000401', 'in', 2, 0, 2, 'entrada', NULL, NULL, v_ref - interval '20 days')
     ) AS v(store_id, product_id, direction, quantity, previous_stock, new_stock, movement_type, reason, sale_event, created_at);
 
     SELECT * INTO r FROM public.campanha_lote_parado(false, v_ref) WHERE product_id = '20000000-0000-0000-0000-000000000031';
@@ -107,6 +111,12 @@ BEGIN
     IF r.dias_parado <> 50 OR r.faixa <> '10%' OR r.pares_lote <> 2 THEN RAISE EXCEPTION 'Falha: devolução cenário true.'; END IF;
     RAISE NOTICE 'OK 10: devolução fica explicitamente nos dois cenários, sem decisão escondida.';
 
+    SELECT * INTO r FROM public.campanha_lote_parado(false, v_ref) WHERE product_id = '20000000-0000-0000-0000-000000000401';
+    IF r.dias_parado <> 20 OR r.pares_lote <> 0 THEN RAISE EXCEPTION 'Falha: motivo nulo no cenário false.'; END IF;
+    SELECT * INTO r FROM public.campanha_lote_parado(true, v_ref) WHERE product_id = '20000000-0000-0000-0000-000000000401';
+    IF r.dias_parado <> 20 OR r.pares_lote <> 0 THEN RAISE EXCEPTION 'Falha: motivo nulo no cenário true.'; END IF;
+    RAISE NOTICE 'OK 11: entrada sem motivo reinicia o relógio nos dois cenários.';
+
     RAISE EXCEPTION 'LOTE_PROVA_ROLLBACK';
   EXCEPTION
     WHEN OTHERS THEN
@@ -123,6 +133,6 @@ BEGIN
     '10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002'
   );
   IF v_left <> 0 THEN RAISE EXCEPTION 'Sobrou movimento fictício: %', v_left; END IF;
-  RAISE NOTICE 'PROVA CONCLUÍDA: 10 grupos de regras passaram; todos os dados fictícios foram desfeitos.';
+  RAISE NOTICE 'PROVA CONCLUÍDA: 11 grupos de regras passaram; todos os dados fictícios foram desfeitos.';
 END;
 $do$;

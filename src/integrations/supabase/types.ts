@@ -34378,6 +34378,30 @@ export type Database = {
         Args: { p_end: string; p_start: string }
         Returns: Json
       }
+      campanha_excesso_cobertura: {
+        Args: { p_now?: string }
+        Returns: {
+          cobertura_dias: number
+          cobertura_mediana_outros: number
+          entradas_90d: number
+          excesso_120d: number
+          excesso_60d: number
+          excesso_90d: number
+          giro_status: string
+          periodo_giro_dias: number
+          periodo_giro_parcial: boolean
+          primeira_evidencia_em: string
+          product_id: string
+          saldo_90d_reconstruido: boolean
+          saldo_ha_90_dias: number
+          store_id: string
+          venda_media_diaria: number
+          venda_media_semanal: number
+          vendas_30d: number
+          vendas_60d: number
+          vendas_90d: number
+        }[]
+      }
       campanha_lote_parado: {
         Args: { p_now?: string; p_retorno_reposicao: boolean }
         Returns: {

@@ -88,8 +88,8 @@ BEGIN
             OR NOT (
               COALESCE(a.movement_type, '') IN ('devolucao', 'troca')
               OR COALESCE(a.sale_event, '') IN ('cancel', 'return')
-              OR a.reason = 'sale_cancelled'
-              OR a.reason ILIKE 'Devolução%'
+              OR COALESCE(a.reason, '') = 'sale_cancelled'
+              OR COALESCE(a.reason, '') ILIKE 'Devolução%'
             )
           )
       ) AS ultima_reposicao_zero,
@@ -102,8 +102,8 @@ BEGIN
               OR NOT (
                 COALESCE(a.movement_type, '') IN ('devolucao', 'troca')
                 OR COALESCE(a.sale_event, '') IN ('cancel', 'return')
-                OR a.reason = 'sale_cancelled'
-                OR a.reason ILIKE 'Devolução%'
+                OR COALESCE(a.reason, '') = 'sale_cancelled'
+                OR COALESCE(a.reason, '') ILIKE 'Devolução%'
               )
             )
         ),

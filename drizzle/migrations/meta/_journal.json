@@ -2843,6 +2843,62 @@
       "when": 1797060114878,
       "tag": "0405_campanha_lote_parado_proof",
       "breakpoints": true
+    },
+    {
+      "idx": 406,
+      "version": "7",
+      "when": 1797060542029,
+      "tag": "0406_campanha_lote_parado_reason_null",
+      "breakpoints": true
+    },
+    {
+      "idx": 407,
+      "version": "7",
+      "when": 1797060550065,
+      "tag": "0407_campanha_lote_parado_reason_null_proof",
+      "breakpoints": true
+    },
+    {
+      "idx": 408,
+      "version": "7",
+      "when": 1797060718107,
+      "tag": "0408_campanha_excesso_cobertura",
+      "breakpoints": true
+    },
+    {
+      "idx": 409,
+      "version": "7",
+      "when": 1797060763929,
+      "tag": "0409_campanha_excesso_cobertura_floor_exact",
+      "breakpoints": true
+    },
+    {
+      "idx": 410,
+      "version": "7",
+      "when": 1797060794340,
+      "tag": "0410_campanha_excesso_sem_giro_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 411,
+      "version": "7",
+      "when": 1797060802626,
+      "tag": "0411_campanha_excesso_cobertura_proof_validated",
+      "breakpoints": true
+    },
+    {
+      "idx": 412,
+      "version": "7",
+      "when": 1797060935948,
+      "tag": "0412_campanha_excesso_stock90_negative_flag",
+      "breakpoints": true
+    },
+    {
+      "idx": 413,
+      "version": "7",
+      "when": 1797060943563,
+      "tag": "0413_campanha_excesso_stock90_negative_proof",
+      "breakpoints": true
     }
   ]
 }
