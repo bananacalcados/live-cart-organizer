@@ -341,3 +341,8 @@
 - [x] Mapear entradas manuais/importações/automáticas e relatar os riscos da trava futura.
 - [x] Bloquear criação manual/variações e linhas de importação sem custo; edição antiga apenas avisa.
 - [x] Relatório de 129 variações/182 pares/64 grupos, 52 testes e criação mobile simulada + botão desktop conferidos; sem servidor nem publicação.
+
+## Suporte (15/12)
+- [ ] Dono decide o que fazer com o acumulado de 10–15/12 (docs/suporte/SEM-RESPOSTA-2026-12-15.md): 33 sem nenhuma resposta + 16 sem atendente identificada. Nada foi reenviado.
+- [ ] Dono decide se quer o alarme "IA decidiu responder e nada saiu em X minutos" (proposto, não aplicado).
+- [ ] Retomar campanhas por tamanho: leitura final após o fechamento.

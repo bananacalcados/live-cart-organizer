@@ -2941,6 +2941,13 @@
       "when": 1797366987289,
       "tag": "0419_campanha_oferta_tamanho_proof_decisoes_finais",
       "breakpoints": true
+    },
+    {
+      "idx": 420,
+      "version": "7",
+      "when": 1797367502981,
+      "tag": "0420_support_auto_enqueue_single_signature",
+      "breakpoints": true
     }
   ]
 }

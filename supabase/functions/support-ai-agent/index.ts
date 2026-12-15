@@ -118,6 +118,7 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
     if (st.auto_reply_mode === "auto" && patch.status === "nova") {
       await sb.rpc("support_auto_route", { p_id: s.id });
       const { data: queued, error } = await sb.rpc("support_suggestion_auto_enqueue", { p_id: s.id, ...(minAvailableAt ? { p_min_available_at: minAvailableAt } : {}) });
+      if (error) console.error("support-auto-enqueue", s.id, error.message);
       return json({ ok: true, decision: patch.decision, reason: patch.reason, queued, queue_error: error?.message });
     }
     return json({ ok: true, decision: patch.decision, reason: patch.reason });
@@ -282,7 +283,7 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
     if (st.auto_reply_mode === 'auto') {
       await sb.rpc('support_auto_route', { p_id: s.id });
       const { data: queued, error: queueError } = await sb.rpc('support_suggestion_auto_enqueue', { p_id: s.id, ...(minAvailableAt ? { p_min_available_at: minAvailableAt } : {}) });
-      if (queueError) return json({ ok: true, decision: freeApplied ? "conversa_livre" : dec.decision, queue_error: queueError.message });
+      if (queueError) { console.error("support-auto-enqueue", s.id, queueError.message); return json({ ok: true, decision: freeApplied ? "conversa_livre" : dec.decision, queue_error: queueError.message }); }
       return json({ ok: true, decision: freeApplied ? "conversa_livre" : dec.decision, queued });
     }
     return json({ ok: true, decision: dec.decision });
