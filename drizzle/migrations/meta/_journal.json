@@ -2927,6 +2927,20 @@
       "when": 1797365565664,
       "tag": "0417_campanha_oferta_tamanho_proof_retorno_tardio",
       "breakpoints": true
+    },
+    {
+      "idx": 418,
+      "version": "7",
+      "when": 1797366934504,
+      "tag": "0418_campanha_oferta_tamanho_decisoes_finais",
+      "breakpoints": true
+    },
+    {
+      "idx": 419,
+      "version": "7",
+      "when": 1797366987289,
+      "tag": "0419_campanha_oferta_tamanho_proof_decisoes_finais",
+      "breakpoints": true
     }
   ]
 }

@@ -34428,6 +34428,7 @@ export type Database = {
           loja: string
           lote_criado_em: string
           lote_motivo_exclusao: string
+          lote_origem: string
           motivo_exclusao: string
           parent_sku: string
           pares_em_oferta: number

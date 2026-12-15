@@ -8,7 +8,9 @@
 - [x] Testar o excesso com dados fictícios desfeitos e gerar os 40 maiores casos novos, incluindo 9060 bege 35.
 - [x] Matthews fechou o excesso: alvo 60 dias, sem mínimo de vendas, recém-chegado fora, 10% fixo (15/12).
 - [x] Cálculo único campanha_oferta_tamanho + 42 provas desfeitas (inclui correção da revisão: retorno tardio em tamanho zerado) + relatórios OFERTA-POR-TAMANHO e SEM-FOTO de 15/12; nada de preço/oferta alterado.
-- [ ] Matthews responde 4 dúvidas (balanço como recém-chegado, tamanhos P/M/G, lote vendido e parado de novo, ajustes/estornos como entrada) antes de qualquer oferta; leitura leva 22,7 s — fotografia diária fica para etapa separada.
+- [x] Matthews respondeu as 4 dúvidas (15/12): balanço não é chegada, P/M/G fora de vez, lote novo após esgotar, ajuste/estorno contam. Cálculo atualizado e 57 provas desfeitas passaram.
+- [ ] Leitura final após o fechamento (Matthews pede): rodar UMA vez docs/campanhas/sql/oferta_tamanho_LEITURA_FINAL.sql e passar o resultado para docs/campanhas/gerar_relatorio_final.py (gera OFERTA-POR-TAMANHO-FINAL.md e SEM-FOTO-FINAL.md). Conferir antes que não há live nem disparo.
+- [ ] Matthews conferir docs/campanhas/CLASSIFICACAO-ENTRADAS.md (movimentos internos gravados como transferência hoje contam como chegada). Fotografia diária de madrugada continua para etapa separada.
 
 # Suporte — entrega comprovada e respostas novas (08/12)
 - [x] Entrega por evento real ou declaração da cliente, sem mudar o rastreio; origem registrada nas ações e evidência privada ao suporte.

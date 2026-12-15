@@ -1,7 +1,18 @@
--- Oferta por tamanho (regras fechadas pelo Matthews em 15/12/2026).
+-- Oferta por tamanho (regras fechadas pelo Matthews em 15/12/2026, com as 4 decisões finais do mesmo dia).
 -- SOMENTE LEITURA: não altera preço, estoque, oferta, carrinho, checkout, PDV, live ou disparo.
 -- Regra 1 = lote parado (30 dias sem vender). Regra 2 = excesso em relação ao giro (alvo 60 dias, 10% fixo).
 -- Toda a conta fica nesta função; campanha_lote_parado é só uma casca compatível.
+--
+-- Decisões finais:
+--  1) Excesso: "par recém-chegado" (últimos 30 dias) = só chegada real de mercadoria
+--     (entrada/compra/nota, entrada manual, transferência recebida). Balanço/contagem NÃO conta.
+--  2) Tamanho que não é numeração de calçado (P/M/G, textos) fica fora de vez.
+--  3) Lote antigo todo vendido + saldo que continuou + 30 dias sem venda = LOTE NOVO
+--     (quantidade = saldo quando completou os 30 dias; relógio a partir da última venda).
+--  4) Ajuste sem classificação e estorno continuam contando como entrada nova (lado cauteloso).
+
+-- O retorno ganhou a coluna lote_origem, por isso a função é recriada.
+DROP FUNCTION IF EXISTS public.campanha_oferta_tamanho(timestamptz, uuid);
 
 DROP FUNCTION IF EXISTS public.campanha_excesso_cobertura(timestamptz);
 
@@ -53,7 +64,8 @@ RETURNS TABLE (
   desconto_efetivo_pct numeric,
   motivo_exclusao text,
   quantidade_ofertada_no_calculo integer,
-  calculado_em timestamptz
+  calculado_em timestamptz,
+  lote_origem text
 )
 LANGUAGE plpgsql
 STABLE
@@ -67,7 +79,7 @@ BEGIN
   END IF;
 
   RETURN QUERY
-  WITH
+  WITH RECURSIVE
   base AS MATERIALIZED (
     SELECT
       p.id AS product_id,
@@ -85,11 +97,11 @@ BEGIN
       COALESCE(NULLIF(btrim(p.gender), ''), NULLIF(btrim(m.gender), ''), 'Sem gênero') AS genero,
       m.id AS master_id,
       -- Só numeração de calçado entra: 2 dígitos (17 a 49) ou faixa do tipo 35/36.
-      -- Vazio = sem tamanho. Qualquer outra coisa (P/M/G, texto) = ambíguo: fica fora e é listado.
+      -- Vazio = sem tamanho. Qualquer outra coisa (P/M/G, texto) = fora da numeração: fica fora de vez.
       CASE
         WHEN btrim(COALESCE(p.size, '')) = '' THEN 'sem_tamanho'
         WHEN btrim(p.size) ~ '^[1-4][0-9](/[1-4][0-9])?$' THEN 'calcado'
-        ELSE 'ambiguo'
+        ELSE 'fora_numeracao'
       END AS size_status
     FROM public.pos_products p
     JOIN public.pos_stores s ON s.id = p.store_id
@@ -112,7 +124,13 @@ BEGIN
         OR COALESCE(a.sale_event, '') IN ('cancel', 'return')
         OR COALESCE(a.reason, '') = 'sale_cancelled'
         OR COALESCE(a.reason, '') ILIKE 'Devolução%'
+        OR COALESCE(a.reason, '') ILIKE 'Troca PDV%'
       ) AS is_return,
+      -- Balanço/contagem: acha par que já estava na loja; não é mercadoria chegando.
+      (
+        COALESCE(a.movement_type, '') = 'balanco'
+        OR (a.movement_type IS NULL AND COALESCE(a.reason, '') ILIKE 'Balanço%')
+      ) AS is_balance,
       -- Pares que realmente passaram a existir na prateleira (corrigir saldo negativo não conta).
       CASE
         WHEN a.previous_stock IS NOT NULL AND a.new_stock IS NOT NULL
@@ -244,14 +262,52 @@ BEGIN
     JOIN base b ON b.product_id = c.product_id
     WHERE c.lot_at < p_now
   ),
-  chosen AS (
-    SELECT DISTINCT ON (c.product_id)
-      c.product_id, c.gap_start, c.lot_at, c.stock_at_lot
+  cand AS MATERIALIZED (
+    SELECT
+      c.product_id, c.gap_start, c.lot_at, c.stock_at_lot,
+      -- Venda em que o lote acabou (só venda desconta o lote). NULL = lote ainda tem par.
+      (
+        SELECT min(x.created_at)
+        FROM (
+          SELECT s.created_at, sum(s.quantity) OVER (ORDER BY s.created_at) AS cum
+          FROM sales s
+          WHERE s.product_id = c.product_id
+            AND s.created_at > c.lot_at
+        ) x
+        WHERE x.cum >= c.stock_at_lot
+      ) AS exhausted_at,
+      row_number() OVER (PARTITION BY c.product_id ORDER BY c.lot_at, c.gap_start) AS rn
     FROM candidate_stock c
     LEFT JOIN last_zero z ON z.product_id = c.product_id
     WHERE c.stock_at_lot > 0
       AND (z.zero_at IS NULL OR c.lot_at > z.zero_at)
-    ORDER BY c.product_id, c.lot_at ASC
+  ),
+  chain AS (
+    -- Decisão 3: o primeiro período de 30 dias sem venda cria o lote. Enquanto ele tiver par,
+    -- nenhum período posterior cria outro. Só depois de TODO vendido é que um novo período de
+    -- 30 dias sem venda (começando na venda que esgotou ou depois) forma lote novo.
+    SELECT c.product_id, c.gap_start, c.lot_at, c.stock_at_lot, c.exhausted_at, c.rn, 1 AS depth
+    FROM cand c
+    WHERE c.rn = 1
+    UNION ALL
+    SELECT n.product_id, n.gap_start, n.lot_at, n.stock_at_lot, n.exhausted_at, n.rn, ch.depth + 1
+    FROM chain ch
+    JOIN LATERAL (
+      SELECT c2.product_id, c2.gap_start, c2.lot_at, c2.stock_at_lot, c2.exhausted_at, c2.rn
+      FROM cand c2
+      WHERE c2.product_id = ch.product_id
+        AND c2.rn > ch.rn
+        AND c2.gap_start >= ch.exhausted_at
+      ORDER BY c2.rn
+      LIMIT 1
+    ) n ON true
+    WHERE ch.exhausted_at IS NOT NULL
+  ),
+  chosen AS (
+    SELECT DISTINCT ON (c.product_id)
+      c.product_id, c.gap_start, c.lot_at, c.stock_at_lot, c.depth
+    FROM chain c
+    ORDER BY c.product_id, c.depth DESC
   ),
   last_sale AS (
     SELECT s.product_id, max(s.created_at) AS last_sale_at
@@ -273,13 +329,14 @@ BEGIN
       COALESCE(sum(a.quantity) FILTER (
         WHERE a.direction = 'out' AND a.movement_type = 'venda'
           AND a.created_at > p_now - interval '90 days'), 0)::numeric AS sales90,
-      -- Regra 2c: entrada de reposição = qualquer entrada que não seja retorno de venda.
+      -- Regra 2c (decisões 1 e 4): chegada real = entrada que não é retorno de venda nem balanço.
+      -- Compra/nota/grade/etiqueta de entrada, entrada manual, transferência recebida, ajuste e estorno contam.
       COALESCE(sum(a.entry_qty) FILTER (
-        WHERE a.direction = 'in' AND NOT a.is_return
+        WHERE a.direction = 'in' AND NOT a.is_return AND NOT a.is_balance
           AND a.created_at > p_now - interval '30 days'), 0)::numeric AS entries30,
+      -- Só informativo: pares que o balanço achou nos últimos 30 dias (não reduzem o saldo antigo).
       COALESCE(sum(a.entry_qty) FILTER (
-        WHERE a.direction = 'in' AND NOT a.is_return
-          AND COALESCE(a.movement_type, '') = 'balanco'
+        WHERE a.direction = 'in' AND NOT a.is_return AND a.is_balance
           AND a.created_at > p_now - interval '30 days'), 0)::numeric AS balance_entries30
     FROM base b
     LEFT JOIN mov a ON a.product_id = b.product_id
@@ -292,6 +349,7 @@ BEGIN
       COALESCE(c.gap_start, l.last_sale_at, i.epoch_start) AS period_start,
       c.lot_at,
       COALESCE(c.stock_at_lot, 0) AS initial_lot,
+      c.depth AS lot_depth,
       COALESCE((
         SELECT sum(s.quantity)
         FROM sales s
@@ -396,7 +454,7 @@ BEGIN
       a.*,
       CASE a.size_status
         WHEN 'sem_tamanho' THEN 'sem_tamanho'
-        WHEN 'ambiguo' THEN 'tamanho_ambiguo'
+        WHEN 'fora_numeracao' THEN 'tamanho_fora_numeracao'
         ELSE NULL
       END AS size_block,
       CASE
@@ -482,7 +540,12 @@ BEGIN
     a.final_exclusion,
     -- Regra 2f: quantidade ofertada neste cálculo, para a etapa futura descontar por venda.
     CASE WHEN a.final_exclusion IS NULL THEN a.rule_pairs ELSE 0 END,
-    p_now
+    p_now,
+    CASE
+      WHEN a.lot_at IS NULL THEN NULL
+      WHEN a.lot_depth > 1 THEN 'novo_apos_esgotar'
+      ELSE 'primeiro'
+    END
   FROM classified a;
 END;
 $f$;
@@ -500,7 +563,7 @@ END;
 $g$;
 
 COMMENT ON FUNCTION public.campanha_oferta_tamanho(timestamptz, uuid) IS
-  'Somente leitura: oferta por tamanho por variação/loja (lote parado 10/15/25/50% ou excesso sobre 60 dias de giro a 10%). Não altera preço, estoque, oferta ou carrinho. Admin autenticado, service_role ou consulta de conferência.';
+  'Somente leitura: oferta por tamanho por variação/loja (lote parado 10/15/25/50%, com lote novo depois de o antigo esgotar, ou excesso sobre 60 dias de giro a 10% sem contar balanço como chegada). Não altera preço, estoque, oferta ou carrinho. Admin autenticado, service_role ou consulta de conferência.';
 
 -- Casca compatível: mesma assinatura e mesmo retorno de antes; o cenário de devolução ficou fixo em "não reinicia".
 CREATE OR REPLACE FUNCTION public.campanha_lote_parado(

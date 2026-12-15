@@ -259,6 +259,8 @@ Na leitura real também conferi, linha a linha: oferta nunca maior que o saldo, 
 
 ## Dúvidas restantes
 
+> **Respondidas em 15/12 à noite:** (1) balanço não conta como chegada; (2) P/M/G e textos ficam fora de vez; (3) lote antigo esgotado que para de novo forma lote novo; (4) ajuste e estorno continuam contando. O cálculo já segue isso (57 provas); os números deste relatório são de antes e serão trocados pelo `OFERTA-POR-TAMANHO-FINAL.md` na leitura final. Classificação das entradas: `CLASSIFICACAO-ENTRADAS.md`.
+
 1. **Balanço positivo como "recém-chegado".** Segui a regra como você escreveu. Só que o balanço por etiquetas dos últimos 30 dias lançou 2107 pares como entrada, e isso zera quase todo o excesso: hoje são 28 variações / 51 pares. Se balanço **não** contasse como chegada, seriam cerca de 97 variações / 234 pares; se nenhum par fosse tratado como recém-chegado, 136 / 392. O balanço achou par que já estava na prateleira ou par novo? Você decide; daqui a 30 dias o efeito some sozinho.
 2. **Tamanhos P, M, G, "Medio" e textos no lugar do tamanho** (40 variações na lista acima): ficam fora de vez ou algum entra?
 3. **Lote já vendido e parado de novo:** 23 variações (28 pares) venderam todo o lote antigo, receberam pares sem zerar e estão há mais de 90 dias sem vender. Nenhuma das duas regras pega. Devem formar um lote novo?

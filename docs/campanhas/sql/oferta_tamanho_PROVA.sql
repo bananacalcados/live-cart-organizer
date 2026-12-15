@@ -1,4 +1,4 @@
--- Prova das regras fechadas em 15/12/2026. Tudo roda numa subtransação desfeita no final:
+-- Prova das regras fechadas em 15/12/2026 (inclui as 4 decisões finais). Tudo roda numa subtransação desfeita no final:
 -- nenhuma loja, produto ou movimento fictício fica gravado. Só lê as lojas fictícias (leve).
 DO $do$
 DECLARE
@@ -56,7 +56,22 @@ BEGIN
       ('50000000-0000-0000-0000-000000000041','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-41','TESTE dentro da cobertura','Bege','35',2,100,50,true,v_ref - interval '100 days','Feminino'),
       ('50000000-0000-0000-0000-000000000042','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-42','TESTE devolução tardia em zerado','Bege','35',1,100,50,true,v_ref - interval '100 days','Feminino'),
       ('50000000-0000-0000-0000-000000000043','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-43','TESTE cancelamento tardio em zerado','Bege','35',1,100,50,true,v_ref - interval '100 days','Feminino'),
-      ('50000000-0000-0000-0000-000000000044','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-44','TESTE lote zerado e devolução','Bege','35',1,100,50,true,v_ref - interval '100 days','Feminino');
+      ('50000000-0000-0000-0000-000000000044','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-44','TESTE lote zerado e devolução','Bege','35',1,100,50,true,v_ref - interval '100 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000045','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-45','TESTE compra por nota recente','Bege','35',8,100,50,true,v_ref - interval '100 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000046','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-46','TESTE ajuste sem classificação recente','Bege','35',8,100,50,true,v_ref - interval '100 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000047','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-47','TESTE estorno recente','Bege','35',8,100,50,true,v_ref - interval '100 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000048','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-48','TESTE troca no PDV recente','Bege','35',8,100,50,true,v_ref - interval '100 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000058','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-58','TESTE balanço antigo sem tipo','Bege','35',8,100,50,true,v_ref - interval '100 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000059','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-59','TESTE entrada por etiquetas recente','Bege','35',8,100,50,true,v_ref - interval '100 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000049','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-49','TESTE lote novo 31 dias','Bege','35',4,100,50,true,v_ref - interval '100 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000051','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-51','TESTE esgotado e ainda vendendo','Bege','35',4,100,50,true,v_ref - interval '100 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000055','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-55','TESTE lote novo com venda depois','Bege','35',5,100,50,true,v_ref - interval '130 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000056','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-56','TESTE lote antigo com par continua','Bege','35',4,100,50,true,v_ref - interval '100 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000057','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-57','TESTE terceiro lote','Bege','35',3,100,50,true,v_ref - interval '200 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000052','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-52','TESTE tamanho fora da numeração 52','Bege','M',4,100,50,true,v_ref - interval '31 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000053','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-53','TESTE tamanho fora da numeração 53','Bege','G',4,100,50,true,v_ref - interval '31 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000054','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-54','TESTE tamanho fora da numeração 54','Bege','Medio',4,100,50,true,v_ref - interval '31 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000060','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-60','TESTE tamanho fora da numeração 60','Bege','GG',4,100,50,true,v_ref - interval '31 days','Feminino');
 
     INSERT INTO public.pos_stock_adjustments
       (store_id, product_id, product_name, direction, quantity, previous_stock, new_stock, movement_type, reason, sale_event, created_at)
@@ -169,11 +184,72 @@ BEGIN
       ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000043','in',1,0,1,NULL,'sale_cancelled','cancel',v_ref - interval '2 days'),
       ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000044','in',3,0,3,'entrada','teste',NULL,v_ref - interval '100 days'),
       ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000044','out',3,3,0,'transferencia','teste',NULL,v_ref - interval '60 days'),
-      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000044','in',1,0,1,'devolucao','expedicao_item_removido',NULL,v_ref - interval '20 days')
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000044','in',1,0,1,'devolucao','expedicao_item_removido',NULL,v_ref - interval '20 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000045','in',10,0,10,'entrada','teste',NULL,v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000045','out',1,10,9,'venda','pos_sale','sale',v_ref - interval '85 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000045','out',1,9,8,'venda','pos_sale','sale',v_ref - interval '60 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000045','out',1,8,7,'venda','pos_sale','sale',v_ref - interval '35 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000045','out',1,7,6,'venda','pos_sale','sale',v_ref - interval '10 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000045','in',2,6,8,'entrada','Entrada NF 123 item 1',NULL,v_ref - interval '3 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000046','in',10,0,10,'entrada','teste',NULL,v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000046','out',1,10,9,'venda','pos_sale','sale',v_ref - interval '85 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000046','out',1,9,8,'venda','pos_sale','sale',v_ref - interval '60 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000046','out',1,8,7,'venda','pos_sale','sale',v_ref - interval '35 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000046','out',1,7,6,'venda','pos_sale','sale',v_ref - interval '10 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000046','in',2,6,8,'ajuste','Ajuste direto sem classificação (blindagem automática)',NULL,v_ref - interval '3 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000047','in',10,0,10,'entrada','teste',NULL,v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000047','out',1,10,9,'venda','pos_sale','sale',v_ref - interval '85 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000047','out',1,9,8,'venda','pos_sale','sale',v_ref - interval '60 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000047','out',1,8,7,'venda','pos_sale','sale',v_ref - interval '35 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000047','out',1,7,6,'venda','pos_sale','sale',v_ref - interval '10 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000047','in',2,6,8,'ajuste','Estorno do lote de etiquetas 12',NULL,v_ref - interval '3 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000048','in',10,0,10,'entrada','teste',NULL,v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000048','out',1,10,9,'venda','pos_sale','sale',v_ref - interval '85 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000048','out',1,9,8,'venda','pos_sale','sale',v_ref - interval '60 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000048','out',1,8,7,'venda','pos_sale','sale',v_ref - interval '35 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000048','out',1,7,6,'venda','pos_sale','sale',v_ref - interval '10 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000048','in',2,6,8,'entrada','Troca PDV – TESTE',NULL,v_ref - interval '3 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000058','in',10,0,10,'entrada','teste',NULL,v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000058','out',1,10,9,'venda','pos_sale','sale',v_ref - interval '85 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000058','out',1,9,8,'venda','pos_sale','sale',v_ref - interval '60 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000058','out',1,8,7,'venda','pos_sale','sale',v_ref - interval '35 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000058','out',1,7,6,'venda','pos_sale','sale',v_ref - interval '10 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000058','in',2,6,8,NULL,'Balanço para 8',NULL,v_ref - interval '3 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000059','in',10,0,10,'entrada','teste',NULL,v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000059','out',1,10,9,'venda','pos_sale','sale',v_ref - interval '85 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000059','out',1,9,8,'venda','pos_sale','sale',v_ref - interval '60 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000059','out',1,8,7,'venda','pos_sale','sale',v_ref - interval '35 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000059','out',1,7,6,'venda','pos_sale','sale',v_ref - interval '10 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000059','in',2,6,8,'entrada','Entrada por etiquetas (lote 12)',NULL,v_ref - interval '3 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000049','in',2,0,2,'entrada','teste',NULL,v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000049','in',4,2,6,'entrada','teste',NULL,v_ref - interval '65 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000049','out',1,6,5,'venda','pos_sale','sale',v_ref - interval '40 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000049','out',1,5,4,'venda','pos_sale','sale',v_ref - interval '31 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000051','in',2,0,2,'entrada','teste',NULL,v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000051','in',6,2,8,'entrada','teste',NULL,v_ref - interval '65 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000051','out',1,8,7,'venda','pos_sale','sale',v_ref - interval '40 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000051','out',1,7,6,'venda','pos_sale','sale',v_ref - interval '31 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000051','out',1,6,5,'venda','pos_sale','sale',v_ref - interval '20 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000051','out',1,5,4,'venda','pos_sale','sale',v_ref - interval '8 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000055','in',2,0,2,'entrada','teste',NULL,v_ref - interval '130 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000055','in',6,2,8,'entrada','teste',NULL,v_ref - interval '95 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000055','out',2,8,6,'venda','pos_sale','sale',v_ref - interval '80 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000055','out',1,6,5,'venda','pos_sale','sale',v_ref - interval '20 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000056','in',5,0,5,'entrada','teste',NULL,v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000056','out',1,5,4,'venda','pos_sale','sale',v_ref - interval '60 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000057','in',1,0,1,'entrada','teste',NULL,v_ref - interval '200 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000057','in',1,1,2,'entrada','teste',NULL,v_ref - interval '160 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000057','out',1,2,1,'venda','pos_sale','sale',v_ref - interval '150 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000057','in',3,1,4,'entrada','teste',NULL,v_ref - interval '110 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000057','out',1,4,3,'venda','pos_sale','sale',v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000052','in',4,0,4,'entrada','teste',NULL,v_ref - interval '31 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000053','in',4,0,4,'entrada','teste',NULL,v_ref - interval '31 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000054','in',4,0,4,'entrada','teste',NULL,v_ref - interval '31 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000060','in',4,0,4,'entrada','teste',NULL,v_ref - interval '31 days')
     ) AS v(store_id, product_id, direction, quantity, previous_stock, new_stock, movement_type, reason, sale_event, created_at);
 
     SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000001';
-    IF NOT FOUND OR NOT COALESCE((r.regra_aplicada='lote_parado' AND r.pares_lote=4 AND r.pares_em_oferta=4 AND r.desconto_pct=10 AND r.preco_cheio=100 AND r.preco_com_desconto=90 AND r.pares_excesso=0 AND r.quantidade_ofertada_no_calculo=4 AND r.calculado_em=v_ref AND r.motivo_exclusao IS NULL), false) THEN
+    IF NOT FOUND OR NOT COALESCE((r.regra_aplicada='lote_parado' AND r.lote_origem='primeiro' AND r.pares_lote=4 AND r.pares_em_oferta=4 AND r.desconto_pct=10 AND r.preco_cheio=100 AND r.preco_com_desconto=90 AND r.pares_excesso=0 AND r.quantidade_ofertada_no_calculo=4 AND r.calculado_em=v_ref AND r.motivo_exclusao IS NULL), false) THEN
       RAISE EXCEPTION 'FALHA 1 (1e: 31 dias sem vender = lote de 4 a 10%%): %', to_jsonb(r)::text;
     END IF;
     RAISE NOTICE 'OK 1: 1e: 31 dias sem vender = lote de 4 a 10%%';
@@ -188,10 +264,10 @@ BEGIN
     END IF;
     RAISE NOTICE 'OK 3: 1c: zero + entrada reinicia o relógio';
     SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000004';
-    IF NOT FOUND OR NOT COALESCE((r.dias_parado=20 AND r.pares_lote=0 AND r.regra_aplicada='nenhuma' AND r.motivo_exclusao='recem_chegado' AND r.saldo_antigo=0 AND r.pares_em_oferta=0), false) THEN
-      RAISE EXCEPTION 'FALHA 4 (1c: zero + balanco reinicia o relógio): %', to_jsonb(r)::text;
+    IF NOT FOUND OR NOT COALESCE((r.dias_parado=20 AND r.pares_lote=0 AND r.lote_motivo_exclusao='sem_lote_30_dias' AND r.entradas_reposicao_30d=0 AND r.entradas_balanco_30d=2 AND r.saldo_antigo=2 AND r.regra_aplicada='excesso' AND r.pares_em_oferta=1 AND r.desconto_pct=10), false) THEN
+      RAISE EXCEPTION 'FALHA 4 (1c + D1: zero + balanço reinicia o relógio do lote parado, mas no excesso os pares achados são antigos (1 em oferta)): %', to_jsonb(r)::text;
     END IF;
-    RAISE NOTICE 'OK 4: 1c: zero + balanco reinicia o relógio';
+    RAISE NOTICE 'OK 4: 1c + D1: zero + balanço reinicia o relógio do lote parado, mas no excesso os pares achados são antigos (1 em oferta)';
     SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000005';
     IF NOT FOUND OR NOT COALESCE((r.dias_parado=20 AND r.pares_lote=0 AND r.regra_aplicada='nenhuma' AND r.motivo_exclusao='recem_chegado' AND r.saldo_antigo=0 AND r.pares_em_oferta=0), false) THEN
       RAISE EXCEPTION 'FALHA 5 (1c: zero + ajuste reinicia o relógio): %', to_jsonb(r)::text;
@@ -203,10 +279,10 @@ BEGIN
     END IF;
     RAISE NOTICE 'OK 6: 2f: sobreposição - vale o lote parado (4 pares a 25%%), sem somar os 3 do excesso';
     SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000007';
-    IF NOT FOUND OR NOT COALESCE((r.pares_lote=2 AND r.pares_lote_vendidos=2 AND r.pares_restantes_lote=0 AND r.lote_motivo_exclusao='lote_zerado' AND r.regra_aplicada='excesso' AND r.pares_em_oferta=1 AND r.desconto_pct=10 AND r.preco_com_desconto=90), false) THEN
-      RAISE EXCEPTION 'FALHA 7 (lote zerado não bloqueia o excesso): %', to_jsonb(r)::text;
+    IF NOT FOUND OR NOT COALESCE((r.lote_origem='novo_apos_esgotar' AND r.pares_lote=3 AND r.pares_lote_vendidos=0 AND r.pares_restantes_lote=3 AND r.dias_parado=80 AND r.regra_aplicada='lote_parado' AND r.pares_em_oferta=3 AND r.desconto_pct=15 AND r.preco_com_desconto=85), false) THEN
+      RAISE EXCEPTION 'FALHA 7 (3: lote antigo esgotado e 80 dias sem venda = lote novo de 3 a 15%%): %', to_jsonb(r)::text;
     END IF;
-    RAISE NOTICE 'OK 7: lote zerado não bloqueia o excesso';
+    RAISE NOTICE 'OK 7: 3: lote antigo esgotado e 80 dias sem venda = lote novo de 3 a 15%%';
     SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000008';
     IF NOT FOUND OR NOT COALESCE((r.desconto_pct=15 AND r.preco_com_desconto=85), false) THEN
       RAISE EXCEPTION 'FALHA 8 (faixa 61 dias = 15%%): %', to_jsonb(r)::text;
@@ -278,15 +354,15 @@ BEGIN
     END IF;
     RAISE NOTICE 'OK 21: 1d: sem_tamanho fica fora e continua listável';
     SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000023';
-    IF NOT FOUND OR NOT COALESCE((r.tamanho_status='ambiguo' AND r.regra_aplicada='nenhuma' AND r.motivo_exclusao='tamanho_ambiguo' AND r.lote_motivo_exclusao='tamanho_ambiguo' AND r.pares_em_oferta=0 AND r.regra_candidata='lote_parado' AND r.pares_restantes_lote=4), false) THEN
-      RAISE EXCEPTION 'FALHA 22 (1d: tamanho_ambiguo fica fora e continua listável): %', to_jsonb(r)::text;
+    IF NOT FOUND OR NOT COALESCE((r.tamanho_status='fora_numeracao' AND r.regra_aplicada='nenhuma' AND r.motivo_exclusao='tamanho_fora_numeracao' AND r.lote_motivo_exclusao='tamanho_fora_numeracao' AND r.pares_em_oferta=0 AND r.regra_candidata='lote_parado' AND r.pares_restantes_lote=4), false) THEN
+      RAISE EXCEPTION 'FALHA 22 (1d: fora da numeração fica fora e continua listável): %', to_jsonb(r)::text;
     END IF;
-    RAISE NOTICE 'OK 22: 1d: tamanho_ambiguo fica fora e continua listável';
+    RAISE NOTICE 'OK 22: 1d: fora da numeração fica fora e continua listável';
     SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000024';
-    IF NOT FOUND OR NOT COALESCE((r.tamanho_status='ambiguo' AND r.regra_aplicada='nenhuma' AND r.motivo_exclusao='tamanho_ambiguo' AND r.lote_motivo_exclusao='tamanho_ambiguo' AND r.pares_em_oferta=0 AND r.regra_candidata='lote_parado' AND r.pares_restantes_lote=4), false) THEN
-      RAISE EXCEPTION 'FALHA 23 (1d: tamanho_ambiguo fica fora e continua listável): %', to_jsonb(r)::text;
+    IF NOT FOUND OR NOT COALESCE((r.tamanho_status='fora_numeracao' AND r.regra_aplicada='nenhuma' AND r.motivo_exclusao='tamanho_fora_numeracao' AND r.lote_motivo_exclusao='tamanho_fora_numeracao' AND r.pares_em_oferta=0 AND r.regra_candidata='lote_parado' AND r.pares_restantes_lote=4), false) THEN
+      RAISE EXCEPTION 'FALHA 23 (1d: fora da numeração fica fora e continua listável): %', to_jsonb(r)::text;
     END IF;
-    RAISE NOTICE 'OK 23: 1d: tamanho_ambiguo fica fora e continua listável';
+    RAISE NOTICE 'OK 23: 1d: fora da numeração fica fora e continua listável';
     SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000025';
     IF NOT FOUND OR NOT COALESCE((r.tamanho_status='calcado' AND r.regra_aplicada='lote_parado' AND r.pares_em_oferta=4), false) THEN
       RAISE EXCEPTION 'FALHA 24 (1d: faixa 35/36 e infantil entram): %', to_jsonb(r)::text;
@@ -338,10 +414,10 @@ BEGIN
     END IF;
     RAISE NOTICE 'OK 33: 2e: excesso sem margem fica fora';
     SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000038';
-    IF NOT FOUND OR NOT COALESCE((r.entradas_reposicao_30d=2 AND r.entradas_balanco_30d=2 AND r.saldo_antigo=6 AND r.pares_excesso=3), false) THEN
-      RAISE EXCEPTION 'FALHA 34 (2c: balanço positivo conta como entrada nova): %', to_jsonb(r)::text;
+    IF NOT FOUND OR NOT COALESCE((r.entradas_reposicao_30d=0 AND r.entradas_balanco_30d=2 AND r.saldo_antigo=8 AND r.pares_excesso=5 AND r.regra_aplicada='excesso' AND r.pares_em_oferta=5), false) THEN
+      RAISE EXCEPTION 'FALHA 34 (D1: balanço por etiquetas nos últimos 30 dias NÃO reduz o saldo antigo (8 antigos, excesso 5)): %', to_jsonb(r)::text;
     END IF;
-    RAISE NOTICE 'OK 34: 2c: balanço positivo conta como entrada nova';
+    RAISE NOTICE 'OK 34: D1: balanço por etiquetas nos últimos 30 dias NÃO reduz o saldo antigo (8 antigos, excesso 5)';
     SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000039';
     IF NOT FOUND OR NOT COALESCE((r.entradas_reposicao_30d=2 AND r.entradas_balanco_30d=0 AND r.saldo_antigo=6 AND r.pares_excesso=3), false) THEN
       RAISE EXCEPTION 'FALHA 35 (2c: transferência recebida conta como entrada nova): %', to_jsonb(r)::text;
@@ -372,6 +448,83 @@ BEGIN
       RAISE EXCEPTION 'FALHA R3 (lote que zerou não volta com a quantidade antiga; só o par devolvido entra): %', to_jsonb(r)::text;
     END IF;
     RAISE NOTICE 'OK R3: lote que zerou não volta com a quantidade antiga; só o par devolvido entra';
+
+    -- Decisões finais de 15/12 (balanço, P/M/G, lote novo, ajuste/estorno).
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000045';
+    IF NOT FOUND OR NOT COALESCE((r.entradas_reposicao_30d=2 AND r.entradas_balanco_30d=0 AND r.saldo_antigo=6 AND r.pares_excesso=3 AND r.regra_aplicada='excesso' AND r.pares_em_oferta=3), false) THEN
+      RAISE EXCEPTION 'FALHA F1 (D1: compra por nota nos últimos 30 dias reduz o saldo antigo (6 antigos, excesso 3)): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK F1: D1: compra por nota nos últimos 30 dias reduz o saldo antigo (6 antigos, excesso 3)';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000059';
+    IF NOT FOUND OR NOT COALESCE((r.entradas_reposicao_30d=2 AND r.entradas_balanco_30d=0 AND r.saldo_antigo=6 AND r.pares_excesso=3), false) THEN
+      RAISE EXCEPTION 'FALHA F2 (D1: entrada por etiquetas (mercadoria nova) reduz o saldo antigo): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK F2: D1: entrada por etiquetas (mercadoria nova) reduz o saldo antigo';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000046';
+    IF NOT FOUND OR NOT COALESCE((r.entradas_reposicao_30d=2 AND r.saldo_antigo=6 AND r.pares_excesso=3), false) THEN
+      RAISE EXCEPTION 'FALHA F3 (D4: ajuste sem classificação continua contando como entrada nova): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK F3: D4: ajuste sem classificação continua contando como entrada nova';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000047';
+    IF NOT FOUND OR NOT COALESCE((r.entradas_reposicao_30d=2 AND r.saldo_antigo=6 AND r.pares_excesso=3), false) THEN
+      RAISE EXCEPTION 'FALHA F4 (D4: estorno continua contando como entrada nova): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK F4: D4: estorno continua contando como entrada nova';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000048';
+    IF NOT FOUND OR NOT COALESCE((r.entradas_reposicao_30d=0 AND r.entradas_balanco_30d=0 AND r.saldo_antigo=8 AND r.pares_excesso=5), false) THEN
+      RAISE EXCEPTION 'FALHA F5 (troca feita no PDV é par antigo voltando: não é entrada nova): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK F5: troca feita no PDV é par antigo voltando: não é entrada nova';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000058';
+    IF NOT FOUND OR NOT COALESCE((r.entradas_reposicao_30d=0 AND r.entradas_balanco_30d=2 AND r.saldo_antigo=8 AND r.pares_excesso=5), false) THEN
+      RAISE EXCEPTION 'FALHA F6 (D1: balanço antigo sem tipo gravado também não reduz): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK F6: D1: balanço antigo sem tipo gravado também não reduz';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000049';
+    IF NOT FOUND OR NOT COALESCE((r.lote_origem='novo_apos_esgotar' AND r.pares_lote=4 AND r.pares_lote_vendidos=0 AND r.pares_restantes_lote=4 AND r.dias_parado=31 AND r.inicio_periodo_parado=v_ref - interval '31 days' AND r.lote_criado_em=v_ref - interval '1 day' AND r.regra_aplicada='lote_parado' AND r.pares_em_oferta=4 AND r.desconto_pct=10 AND r.preco_com_desconto=90), false) THEN
+      RAISE EXCEPTION 'FALHA F7 (D3: lote antigo esgotado + pares novos + 31 dias sem venda = lote novo de 4 a 10%%): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK F7: D3: lote antigo esgotado + pares novos + 31 dias sem venda = lote novo de 4 a 10%%';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000051';
+    IF NOT FOUND OR NOT COALESCE((r.lote_origem='primeiro' AND r.pares_lote=2 AND r.pares_restantes_lote=0 AND r.lote_motivo_exclusao='lote_zerado' AND r.regra_candidata='excesso' AND r.regra_aplicada='excesso' AND r.pares_em_oferta=1 AND r.desconto_pct=10), false) THEN
+      RAISE EXCEPTION 'FALHA F8 (D3: lote antigo esgotado mas ainda vendendo = sem lote (só o excesso de 1 par)): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK F8: D3: lote antigo esgotado mas ainda vendendo = sem lote (só o excesso de 1 par)';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000055';
+    IF NOT FOUND OR NOT COALESCE((r.lote_origem='novo_apos_esgotar' AND r.pares_lote=6 AND r.pares_lote_vendidos=1 AND r.pares_restantes_lote=5 AND r.dias_parado=80 AND r.regra_aplicada='lote_parado' AND r.pares_em_oferta=5 AND r.desconto_pct=15), false) THEN
+      RAISE EXCEPTION 'FALHA F9 (D3: lote novo segue a mesma mecânica (6 no lote, 1 vendido depois, 5 em oferta, 80 dias = 15%%)): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK F9: D3: lote novo segue a mesma mecânica (6 no lote, 1 vendido depois, 5 em oferta, 80 dias = 15%%)';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000056';
+    IF NOT FOUND OR NOT COALESCE((r.lote_origem='primeiro' AND r.pares_lote=5 AND r.pares_lote_vendidos=1 AND r.pares_restantes_lote=4 AND r.dias_parado=100 AND r.desconto_pct=25 AND r.pares_em_oferta=4), false) THEN
+      RAISE EXCEPTION 'FALHA F10 (D3: lote antigo que ainda tem par não é trocado por período posterior): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK F10: D3: lote antigo que ainda tem par não é trocado por período posterior';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000057';
+    IF NOT FOUND OR NOT COALESCE((r.lote_origem='novo_apos_esgotar' AND r.pares_lote=3 AND r.pares_restantes_lote=3 AND r.dias_parado=100 AND r.desconto_pct=25 AND r.pares_em_oferta=3), false) THEN
+      RAISE EXCEPTION 'FALHA F11 (D3: dois lotes esgotados em sequência = terceiro lote de 3 a 25%%): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK F11: D3: dois lotes esgotados em sequência = terceiro lote de 3 a 25%%';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000052';
+    IF NOT FOUND OR NOT COALESCE((r.tamanho_status='fora_numeracao' AND r.regra_aplicada='nenhuma' AND r.motivo_exclusao='tamanho_fora_numeracao' AND r.pares_em_oferta=0 AND r.preco_com_desconto IS NOT NULL), false) THEN
+      RAISE EXCEPTION 'FALHA F12 (D2: tamanho P/M/G/texto fica fora de vez): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK F12: D2: tamanho P/M/G/texto fica fora de vez';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000053';
+    IF NOT FOUND OR NOT COALESCE((r.tamanho_status='fora_numeracao' AND r.regra_aplicada='nenhuma' AND r.motivo_exclusao='tamanho_fora_numeracao' AND r.pares_em_oferta=0 AND r.preco_com_desconto IS NOT NULL), false) THEN
+      RAISE EXCEPTION 'FALHA F13 (D2: tamanho P/M/G/texto fica fora de vez): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK F13: D2: tamanho P/M/G/texto fica fora de vez';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000054';
+    IF NOT FOUND OR NOT COALESCE((r.tamanho_status='fora_numeracao' AND r.regra_aplicada='nenhuma' AND r.motivo_exclusao='tamanho_fora_numeracao' AND r.pares_em_oferta=0 AND r.preco_com_desconto IS NOT NULL), false) THEN
+      RAISE EXCEPTION 'FALHA F14 (D2: tamanho P/M/G/texto fica fora de vez): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK F14: D2: tamanho P/M/G/texto fica fora de vez';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000060';
+    IF NOT FOUND OR NOT COALESCE((r.tamanho_status='fora_numeracao' AND r.regra_aplicada='nenhuma' AND r.motivo_exclusao='tamanho_fora_numeracao' AND r.pares_em_oferta=0 AND r.preco_com_desconto IS NOT NULL), false) THEN
+      RAISE EXCEPTION 'FALHA F15 (D2: tamanho P/M/G/texto fica fora de vez): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK F15: D2: tamanho P/M/G/texto fica fora de vez';
 
     -- Filtro por loja e transferência no destino.
     SELECT count(*) INTO v_n FROM public.campanha_oferta_tamanho(v_ref, v_b);
@@ -408,6 +561,6 @@ BEGIN
   IF v_left <> 0 THEN RAISE EXCEPTION 'Sobrou produto fictício: %', v_left; END IF;
   SELECT count(*) INTO v_left FROM public.pos_stock_adjustments WHERE store_id IN (v_a, v_b);
   IF v_left <> 0 THEN RAISE EXCEPTION 'Sobrou movimento fictício: %', v_left; END IF;
-  RAISE NOTICE 'PROVA CONCLUÍDA: 42 grupos passaram; todos os dados fictícios foram desfeitos.';
+  RAISE NOTICE 'PROVA CONCLUÍDA: 57 grupos passaram; todos os dados fictícios foram desfeitos.';
 END;
 $do$;
