@@ -17,6 +17,7 @@ import { runSupportAiWithRetry, SUPPORT_CLAUDE_AGENT_MODEL, SUPPORT_CLAUDE_TRIAG
 import { currentCustomerText, returnFlowContinuation, type ReturnFlowContext } from "../_shared/support-return-flow.ts";
 import { SUPPORT_IDENTIFICATION_QUESTION } from "../_shared/support-phone.ts";
 import { languageModel } from "../_shared/support-ai.ts";
+import { BACKLOG_RULE, backlogDeadlineException, withBacklogApology } from "../_shared/support-backlog.ts";
 import {
   humanHandoffText, inFreeModeCohort, freeModeReplaces, invoiceCheckText, invoiceDecision, invoiceSendText, isClosingThanks, isHumanRequest, isInvoiceRequest,
   rulesBlock, runFreeAgent, withAiDisclosure, type FreeOutcome,
@@ -44,6 +45,8 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
   const body = await req.json().catch(() => ({}));
   const { suggestion_id } = body;
   const dryRun = body.dry_run === true;
+  // Acumulado autorizado pelo dono (chamada interna): reprocessa a conversa parada, pede desculpas e aplica a exceção de prazo por falha nossa.
+  const backlog = body.backlog === true && !dryRun;
   const minAvailableAt = typeof body.min_available_at === "string" && Number.isFinite(Date.parse(body.min_available_at)) ? body.min_available_at : null;
   // Só em simulação: finge falha 503 do Lovable AI para provar a cadeia até o Claude (nada é gravado nem enviado).
   const simulateLovableDown = dryRun && body.simulate_lovable_down === true;
@@ -51,6 +54,10 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
     ? Promise.reject(Object.assign(new Error("simulado: Lovable AI indisponível"), { statusCode: 503 })) : go();
   if (typeof suggestion_id !== "string" || !/^[0-9a-f-]{36}$/i.test(suggestion_id)) return json({ error: "suggestion_id" }, 400);
 
+  if (backlog) {
+    const { data: rp, error: rpError } = await sb.rpc("support_ai_reprocess", { p_id: suggestion_id });
+    if (rpError || !rp?.reprocess) return json({ backlog_skipped: rpError?.message ?? rp?.reason ?? "nao_reprocessada" });
+  }
   const { data: s } = await sb.from("support_auto_suggestions").select("id,phone,whatsapp_number_id,channel,status,mode_at_creation,created_at,cost_due_at,cost_claimed_at,cost_prefilter_passed,incoming_text,triage,decision,reason,suggested_text,link_type,exchange_offered").eq("id", suggestion_id).maybeSingle();
   if (!s || (!dryRun && s.status !== "processando")) return json({ skipped: "not_pending" });
   const { data: st } = await sb.from("support_settings").select("*").limit(1).maybeSingle();
@@ -97,11 +104,11 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
     .eq("requested_by", "assistant_auto").in("status", ["pending", "sent"]).gte("created_at", new Date(nowMs - 864e5).toISOString())
     .ilike("text", "%atendimento automático por IA%").limit(1);
   const alreadyDisclosed = (discl?.length ?? 0) > 0;
-  const disclose = (t: string) => alreadyDisclosed ? t : withAiDisclosure(t, conv, nowMs, st.ai_disclosure_enabled !== false);
+  const disclose = (t0: string) => { const t = backlog ? withBacklogApology(t0) : t0; return alreadyDisclosed ? t : withAiDisclosure(t, conv, nowMs, st.ai_disclosure_enabled !== false); };
   const { data: ruleRows } = await sb.from("support_ai_rules").select("titulo,texto").eq("ativo", true).order("ordem").limit(40);
   const { data: isPurchaseBanned, error: purchaseBanError } = await sb.rpc('purchase_ban_blocked', { p_identity: s.channel === 'instagram' ? { instagram_user_id: s.phone, instagram: ctx.instagramHandle } : { phone: s.phone } });
   if (purchaseBanError) return fallback('consulta_banimento_indisponivel');
-  const rules = [rulesBlock(ruleRows ?? []), isPurchaseBanned ? 'Esta pessoa está bloqueada para NOVAS COMPRAS. Atenda troca, devolução, estorno, rastreio e nota fiscal normalmente. NUNCA ofereça produto novo, catálogo, carrinho, cupom nem link de compra. Pedido de compra vai para a equipe sem promessa. Não exponha o motivo interno do banimento.' : ''].filter(Boolean).join('\n');
+  const rules = [rulesBlock(ruleRows ?? []), isPurchaseBanned ? 'Esta pessoa está bloqueada para NOVAS COMPRAS. Atenda troca, devolução, estorno, rastreio e nota fiscal normalmente. NUNCA ofereça produto novo, catálogo, carrinho, cupom nem link de compra. Pedido de compra vai para a equipe sem promessa. Não exponha o motivo interno do banimento.' : '', backlog ? BACKLOG_RULE : ''].filter(Boolean).join('\n');
   const invoiceFor = async (ref: string) => {
     const sid = saleIds.get(ref);
     if (!sid) return invoiceDecision([], null);
@@ -195,6 +202,7 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
         ...ctx.deps, offersAlreadyMade: offers ?? 0, maxOffers: st.max_offer_attempts ?? 1, supportPhone: st.support_whatsapp_phone ?? null,
         instagram: s.channel === 'instagram', instagramHandle: ctx.instagramHandle,
         returnFlow, now: dryRun ? Date.parse(s.created_at) : Date.now(),
+        ...(backlog ? { backlogDeadlineException: (e: any) => backlogDeadlineException(conv, e) } : {}),
       }, log, () => { agentModelCalled = true; })),
       onAttempt: (attempt) => dryRun ? void dryAttempts.push({ kind: "agente", ...attempt }) : agentModelCalled ? recordAttempt("agente", attempt) : undefined,
     });
@@ -217,7 +225,7 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
     }
     // Coorte da conversa livre (free_mode_pct): responde de verdade quando o fluxo não tem ação/caso protegido; tudo registrado.
     let free: FreeOutcome | null = null; let freeApplied = false;
-    if (!isPurchaseBanned && inFreeModeCohort(s.phone, st.free_mode_pct ?? 0)) {
+    if (!backlog && !isPurchaseBanned && inFreeModeCohort(s.phone, st.free_mode_pct ?? 0)) {
       const t0 = Date.now(); const freeModel = st.ai_agent_model;
       try {
         free = await runFreeAgent(languageModel({ ...cfg, guardedFetch: budgetGateway(sb, meta, "agente") }, freeModel), rules, nome, conv, {

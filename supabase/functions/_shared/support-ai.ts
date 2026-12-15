@@ -257,6 +257,8 @@ export type AgentDeps = {
   defectPhoto?: () => Promise<string | null>;
   /** Cria/reaproveita o link de pagamento do frete da troca fora do prazo (8º ao 14º dia). */
   lateFeeLink?: (ref: string) => Promise<{ url: string | null; total: number | null; paid?: boolean; motivo?: string }>;
+  /** Só no acumulado autorizado pelo dono: libera o link fora do prazo quando a falha foi nossa. */
+  backlogDeadlineException?: (e: { elegivel: string; motivo: string; prazo_ate?: string | null; entrega_em?: string | null }) => { ok: boolean; motivo: string };
   sizesInStock: (ref: string, item: string) => Promise<{ tamanhos: string[] } | { erro: string }>;
   offersAlreadyMade: number;
   maxOffers: number;
@@ -611,7 +613,9 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
       out.text = `${nome ? `${nome}, ` : ""}para eu confirmar o prazo, você lembra em qual dia recebeu o pedido? Pode me passar a data, por favor?`;
       return out;
     }
-    if (checked.eligibility.elegivel !== "eligible") {
+    const backlogException = checked.eligibility.elegivel !== "eligible" && deps.backlogDeadlineException ? deps.backlogDeadlineException(checked.eligibility as any) : null;
+    if (backlogException) rec("excecao_prazo_acumulado", { pedido: selected.ref, tipo: wanted }, backlogException);
+    if (checked.eligibility.elegivel !== "eligible" && !backlogException?.ok) {
       const e = checked.eligibility;
       // Defeito fora dos 7 dias: sem foto real, pede a foto; com foto, vai para a equipe aprovar ("Defeito confirmado").
       if (e.motivo === "defeito_aguardando_aprovacao") {
