@@ -346,3 +346,8 @@
 - [ ] Dono decide o que fazer com o acumulado de 10–15/12 (docs/suporte/SEM-RESPOSTA-2026-12-15.md): 33 sem nenhuma resposta + 16 sem atendente identificada. Nada foi reenviado.
 - [ ] Dono decide se quer o alarme "IA decidiu responder e nada saiu em X minutos" (proposto, não aplicado).
 - [ ] Retomar campanhas por tamanho: leitura final após o fechamento.
+
+## Suporte — 15/12 (noite)
+- [x] Respondidas Rosemeire, Larissa (cotação reversa), Ana Carvalho, Eloisa e Cida Rubio; Fernanda e Regina já estavam finalizadas
+- [x] IA responde troca/devolução/defeito/rastreio mesmo com vendedora na conversa há menos de 2 h (venda continua com a vendedora)
+- [ ] 24 conversas da linha de suporte levantadas como finalizáveis; aguardam o dono autorizar a finalização

@@ -39205,6 +39205,7 @@ export type Database = {
         Returns: boolean
       }
       support_guard_status: { Args: Record<PropertyKey, never>; Returns: Json }
+      support_human_bypass_subject: { Args: { p: string }; Returns: boolean }
       support_is_nudge: { Args: { p_text: string }; Returns: boolean }
       support_mask_cpf_text: { Args: { p_value: string }; Returns: string }
       support_normalize_text: { Args: { p: string }; Returns: string }

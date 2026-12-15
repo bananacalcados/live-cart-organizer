@@ -6,6 +6,8 @@ import { loadCorreiosSettings, getCorreiosToken, createCorreiosFetch } from '../
 import { extractPdfBase64 } from '../_shared/correios-prepost-domain.ts';
 import { buildReversePayload, reverseValidity, reverseReturnItems, REVERSE_SERVICES, REVERSE_DEFAULT_PACKAGE } from '../_shared/correios-reverse-domain.ts';
 import { internalCallHeaders } from '../_shared/requireAuth.ts';
+import { isAuthorizedCron } from '../_shared/cron-guard.ts';
+import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const BUCKET = 'correios-labels';
 const customer = z.object({
@@ -15,6 +17,7 @@ const customer = z.object({
 });
 const body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('services') }),
+  z.object({ action: z.literal('quote'), cep: z.string().regex(/^\d{5}-?\d{3}$/) }),
   z.object({ action: z.literal('list'), phone: z.string().min(8).max(20) }),
   z.object({
     action: z.literal('create'), idempotency_key: z.string().min(8).max(80), customer, service_code: z.string().regex(/^\d{5}$/),
@@ -53,8 +56,13 @@ Deno.serve(withAccessLog("correios-reverse", async (req) => {
   const reply = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   try {
-    const { db, userId } = await freightAuth(req, false);
-    const parsed = body.safeParse(await req.json().catch(() => null));
+    const raw = await req.json().catch(() => null);
+    // Rotina interna (segredo do cron) só pode consultar preço; todo o resto exige equipe logada.
+    const internalQuote = raw?.action === 'quote' && !req.headers.get('Authorization') && await isAuthorizedCron(req);
+    const { db, userId } = internalQuote
+      ? { db: createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!), userId: null }
+      : await freightAuth(req, false);
+    const parsed = body.safeParse(raw);
     if (!parsed.success) return reply({ error: 'Requisição inválida', details: parsed.error.flatten().fieldErrors }, 400);
     const b = parsed.data;
     const sign = async (p: string | null) => p ? (await db.storage.from(BUCKET).createSignedUrl(p, 3600)).data?.signedUrl || null : null;
@@ -119,6 +127,23 @@ Deno.serve(withAccessLog("correios-reverse", async (req) => {
       const out: any[] = [];
       for (const p of tries) { try { out.push({ path: p.split('?')[0], data: await cf(p, { method: 'GET' }) }); break; } catch (e) { out.push({ path: p.split('?')[0], error: e instanceof Error ? e.message : String(e) }); } }
       return reply({ known: REVERSE_SERVICES, results: out });
+    }
+
+    if (b.action === 'quote') {
+      // Só consulta de preço/prazo (cliente → loja) para trocas em que a cliente paga a postagem; não cria pré-postagem.
+      const { settings, cf } = await cws();
+      const p = REVERSE_DEFAULT_PACKAGE;
+      const common = (s: typeof REVERSE_SERVICES[number], i: number) => ({ coProduto: s.codigo, nuRequisicao: String(i + 1), cepOrigem: b.cep.replace(/\D/g, ''), cepDestino: settings.remetente.cep.replace(/\D/g, '') });
+      const [prices, days]: any[] = await Promise.all([
+        cf('/preco/v1/nacional', { method: 'POST', body: JSON.stringify({ idLote: '1', parametrosProduto: REVERSE_SERVICES.map((s, i) => ({ ...common(s, i), psObjeto: String(p.peso_g), tpObjeto: '2', comprimento: String(p.c), largura: String(p.l), altura: String(p.a), vlDeclarado: '0' })) }) }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
+        cf('/prazo/v1/nacional', { method: 'POST', body: JSON.stringify({ idLote: '1', parametrosPrazo: REVERSE_SERVICES.map(common) }) }).catch(() => []),
+      ]);
+      if (!Array.isArray(prices)) return reply({ error: prices?.error || 'Correios: cotação indisponível' }, 502);
+      return reply({ package: p, options: REVERSE_SERVICES.map((s) => {
+        const pr = prices.find((r: any) => r.coProduto === s.codigo), dz = Array.isArray(days) ? days.find((r: any) => r.coProduto === s.codigo) : null;
+        const price = Number(String(pr?.pcFinal ?? '').replace(/\./g, '').replace(',', '.'));
+        return { ...s, price: Number.isFinite(price) && price > 0 && !pr?.txMsg ? price : null, error: pr?.txMsg || null, delivery_days: dz?.prazoEntrega ?? null };
+      }) });
     }
 
     if (b.action === 'list') {

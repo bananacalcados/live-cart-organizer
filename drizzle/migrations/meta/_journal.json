@@ -2955,6 +2955,13 @@
       "when": 1797374099517,
       "tag": "0421_exchange_replacement_tracking_link",
       "breakpoints": true
+    },
+    {
+      "idx": 422,
+      "version": "7",
+      "when": 1797377137716,
+      "tag": "0422_support_ai_answers_support_subject_with_recent_seller",
+      "breakpoints": true
     }
   ]
 }
