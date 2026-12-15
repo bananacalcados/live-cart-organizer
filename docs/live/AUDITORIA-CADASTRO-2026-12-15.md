@@ -16,7 +16,7 @@ Onde está escrito "não comprovado", não achei prova no código nem nos dados.
 4. Os dados **não confirmam** que ver o produto derruba o cadastro: quem viu o produto na tela confirmou mais (77%) do que quem não tinha pedido (44%). Isso não mede a intenção de quem nem abriu o link — **não comprovado** para um lado nem para o outro.
 5. **Os 4 dígitos sozinhos não puxam cadastro de lives anteriores.** Eles só ligam o pedido a quem digitou o WhatsApp no link **da mesma live**.
 6. Cliente que já tinha cadastro confirmado em live anterior: em 105 pedidos (6 lives), **nenhum** teve o cadastro antigo aproveitado sozinho. 49 confirmaram de novo, 29 foram preenchidos pela equipe, 26 já tinham confirmado na própria live.
-7. O cadastro vitalício está construído, mas **desligado em todas as lives** (0 de 125+ eventos) e o botão da equipe para reaproveitar cadastro antigo **nunca foi usado** (0 registros).
+7. O cadastro vitalício está construído, mas **desligado em todas as lives** (nenhum evento com a chave ligada) e o botão da equipe para reaproveitar cadastro antigo **nunca foi usado** (0 registros).
 8. Entre 3.378 pessoas com cadastro confirmado, **30% dividem o final de 4 dígitos com outra pessoa**. Dentro da mesma live é raro (1,8%). Por isso o final serve para achar o pedido na live, não para identificar a pessoa na base toda.
 9. **Prazo de 20 minutos: o sistema não aplica.** O relógio de reserva existe, mas está desligado em todas as lives; mesmo ligado, vencer o prazo não cancela nem libera estoque. O que existe é cashback maior em 20 minutos e lembretes.
 10. **Trava "1 produto até ter 1 pago": não existe.** Existe outra trava, parecida: não deixa montar/aumentar carrinho de quem tem cadastro incompleto.
