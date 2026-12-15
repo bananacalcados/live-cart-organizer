@@ -9,7 +9,7 @@
 - [x] Matthews fechou o excesso: alvo 60 dias, sem mínimo de vendas, recém-chegado fora, 10% fixo (15/12).
 - [x] Cálculo único campanha_oferta_tamanho + 42 provas desfeitas (inclui correção da revisão: retorno tardio em tamanho zerado) + relatórios OFERTA-POR-TAMANHO e SEM-FOTO de 15/12; nada de preço/oferta alterado.
 - [x] Matthews respondeu as 4 dúvidas (15/12): balanço não é chegada, P/M/G fora de vez, lote novo após esgotar, ajuste/estorno contam. Cálculo atualizado e 57 provas desfeitas passaram.
-- [ ] Leitura final após o fechamento (Matthews pede): rodar UMA vez docs/campanhas/sql/oferta_tamanho_LEITURA_FINAL.sql e passar o resultado para docs/campanhas/gerar_relatorio_final.py (gera OFERTA-POR-TAMANHO-FINAL.md e SEM-FOTO-FINAL.md). Conferir antes que não há live nem disparo.
+- [x] Leitura final feita em 15/12 20:56 (uma execução): OFERTA-POR-TAMANHO-FINAL.md e SEM-FOTO-FINAL.md gravados. Pendente do Matthews: decidir se movimentação interna lançada como transferência (Site/Live → Pérola, unificação de cadastro) deixa de contar como chegada e de reiniciar o relógio.
 - [ ] Matthews conferir docs/campanhas/CLASSIFICACAO-ENTRADAS.md (movimentos internos gravados como transferência hoje contam como chegada). Fotografia diária de madrugada continua para etapa separada.
 
 # Suporte — entrega comprovada e respostas novas (08/12)
@@ -345,7 +345,7 @@
 ## Suporte (15/12)
 - [ ] Dono decide o que fazer com o acumulado de 10–15/12 (docs/suporte/SEM-RESPOSTA-2026-12-15.md): 33 sem nenhuma resposta + 16 sem atendente identificada. Nada foi reenviado.
 - [ ] Dono decide se quer o alarme "IA decidiu responder e nada saiu em X minutos" (proposto, não aplicado).
-- [ ] Retomar campanhas por tamanho: leitura final após o fechamento.
+- [x] Campanhas por tamanho: leitura final feita em 15/12 (ver topo).
 
 ## Suporte — 15/12 (noite)
 - [x] Respondidas Rosemeire, Larissa (cotação reversa), Ana Carvalho, Eloisa e Cida Rubio; Fernanda e Regina já estavam finalizadas
