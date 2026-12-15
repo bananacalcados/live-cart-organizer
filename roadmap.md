@@ -3,10 +3,12 @@
 - [x] Criar somente a função de leitura do lote parado, com acesso restrito e sem cron/materialização.
 - [x] Provar as regras com dados fictícios em transação desfeita.
 - [x] Gerar o relatório de conferência e listar dúvidas de regra; nenhum preço, oferta ou disparo.
-- [ ] Matthews decide devolução/troca/cancelamento, saídas não-venda e inclusão de acessórios/sem tamanho antes de qualquer oferta.
+- [x] Matthews fechou devolução (não reinicia), lote limitado ao saldo e sem tamanho fora (15/12).
 - [x] Acrescentar giro, cobertura, comparação entre tamanhos e simulação de excesso em 60/90/120 dias, sem regra de desconto.
 - [x] Testar o excesso com dados fictícios desfeitos e gerar os 40 maiores casos novos, incluindo 9060 bege 35.
-- [ ] Matthews decide os limites do excesso, o tratamento de 1–2 vendas, devolução como venda negativa e a mediana por loja antes de qualquer oferta.
+- [x] Matthews fechou o excesso: alvo 60 dias, sem mínimo de vendas, recém-chegado fora, 10% fixo (15/12).
+- [x] Cálculo único campanha_oferta_tamanho + 39 provas desfeitas + relatórios OFERTA-POR-TAMANHO e SEM-FOTO de 15/12; nada de preço/oferta alterado.
+- [ ] Matthews responde 4 dúvidas (balanço como recém-chegado, tamanhos P/M/G, lote vendido e parado de novo, ajustes/estornos como entrada) antes de qualquer oferta; leitura leva 22,7 s — fotografia diária fica para etapa separada.
 
 # Suporte — entrega comprovada e respostas novas (08/12)
 - [x] Entrega por evento real ou declaração da cliente, sem mudar o rastreio; origem registrada nas ações e evidência privada ao suporte.

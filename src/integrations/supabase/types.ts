@@ -34378,32 +34378,8 @@ export type Database = {
         Args: { p_end: string; p_start: string }
         Returns: Json
       }
-      campanha_excesso_cobertura: {
-        Args: { p_now?: string }
-        Returns: {
-          cobertura_dias: number
-          cobertura_mediana_outros: number
-          entradas_90d: number
-          excesso_120d: number
-          excesso_60d: number
-          excesso_90d: number
-          giro_status: string
-          periodo_giro_dias: number
-          periodo_giro_parcial: boolean
-          primeira_evidencia_em: string
-          product_id: string
-          saldo_90d_reconstruido: boolean
-          saldo_ha_90_dias: number
-          store_id: string
-          venda_media_diaria: number
-          venda_media_semanal: number
-          vendas_30d: number
-          vendas_60d: number
-          vendas_90d: number
-        }[]
-      }
       campanha_lote_parado: {
-        Args: { p_now?: string; p_retorno_reposicao: boolean }
+        Args: { p_now?: string; p_retorno_reposicao?: boolean }
         Returns: {
           cor: string
           custo: number
@@ -34431,6 +34407,55 @@ export type Database = {
           store_id: string
           tamanho: string
           tem_foto: boolean
+        }[]
+      }
+      campanha_oferta_tamanho: {
+        Args: { p_now?: string; p_store_id?: string }
+        Returns: {
+          calculado_em: string
+          cobertura_dias: number
+          cor: string
+          custo: number
+          data_estimada: boolean
+          desconto_efetivo_pct: number
+          desconto_pct: number
+          dias_parado: number
+          entradas_balanco_30d: number
+          entradas_reposicao_30d: number
+          faixa_lote_pct: number
+          genero: string
+          inicio_periodo_parado: string
+          loja: string
+          lote_criado_em: string
+          lote_motivo_exclusao: string
+          motivo_exclusao: string
+          parent_sku: string
+          pares_em_oferta: number
+          pares_excesso: number
+          pares_lote: number
+          pares_lote_vendidos: number
+          pares_restantes_lote: number
+          periodo_giro_dias: number
+          periodo_giro_parcial: boolean
+          preco_cheio: number
+          preco_com_desconto: number
+          primeira_evidencia_em: string
+          product_id: string
+          produto: string
+          quantidade_ofertada_no_calculo: number
+          regra_aplicada: string
+          regra_candidata: string
+          saldo_antigo: number
+          saldo_atual: number
+          sku: string
+          store_id: string
+          tamanho: string
+          tamanho_status: string
+          tem_foto: boolean
+          venda_media_diaria: number
+          vendas_30d: number
+          vendas_60d: number
+          vendas_90d: number
         }[]
       }
       can_access_company: {

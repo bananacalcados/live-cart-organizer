@@ -1,3 +1,6 @@
 # Audit records
 - Gateway audit snapshots are service-only, deduplicated by provider/account/payment, and keep refunds, chargebacks and quotes separate; this prevents unpaid cancellations or estimates from inflating financial loss.
 - Mercado Pago movement audits keep opening/closing balances and reserve movements distinct, use Releases as the single balance ledger, and attach Settlement evidence without adding it again; generic payout labels never identify beneficiaries or expense categories.
+
+# Campaign reads (docs/campanhas)
+- Size-campaign maths live only in read-only campanha_oferta_tamanho (campanha_lote_parado is a compatible shell); rules change there and in its rollback-only proof, never in callers, so reports and future offers cannot diverge. Full read is heavy: run once, outside lives/dispatches.

@@ -2899,6 +2899,20 @@
       "when": 1797060943563,
       "tag": "0413_campanha_excesso_stock90_negative_proof",
       "breakpoints": true
+    },
+    {
+      "idx": 414,
+      "version": "7",
+      "when": 1797365045220,
+      "tag": "0414_campanha_oferta_tamanho_readonly",
+      "breakpoints": true
+    },
+    {
+      "idx": 415,
+      "version": "7",
+      "when": 1797365064664,
+      "tag": "0415_campanha_oferta_tamanho_proof",
+      "breakpoints": true
     }
   ]
 }

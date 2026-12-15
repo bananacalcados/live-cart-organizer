@@ -1,5 +1,7 @@
 # Lote parado por tamanho — relatório de conferência (12/12/2026)
 
+> **Substituído em 15/12/2026** por `OFERTA-POR-TAMANHO-2026-12-15.md` (regras fechadas). Os arquivos SQL citados aqui foram trocados por `sql/oferta_tamanho.sql`; a função `campanha_excesso_cobertura` não existe mais. Este relatório fica só como histórico.
+
 Relatório gerado às **07:24 UTC**. Às 07:23 UTC não havia live no ar nem disparo em andamento.
 Nenhum preço, estoque, pedido, carrinho, oferta, disparo, trigger ou tabela existente foi alterado. Nenhuma rotina automática foi criada.
 
