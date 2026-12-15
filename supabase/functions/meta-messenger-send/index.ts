@@ -42,7 +42,9 @@ serve(withAccessLog("meta-messenger-send", async (req) => {
       const {data:link,error}=await sb.from('instagram_user_links').select('username').eq('ig_user_id',recipientId).limit(1).maybeSingle();
       if(error)throw error;
       if(!link?.username)return new Response(JSON.stringify({success:false,error:'Perfil não identificado. Aguarde ela mandar mensagem.'}),{headers:{...corsHeaders,'Content-Type':'application/json'}});
-      const r=await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/instagram-dm-send`,{method:'POST',headers:{...(await internalCallHeaders()),authorization:req.headers.get('authorization') || '', 'Content-Type':'application/json'},body:JSON.stringify({username:link.username,message,mediaUrl,mediaType:type==='text'?undefined:type,whatsapp_number_id,manual:true})});
+      // Um único cabeçalho de autorização: Authorization + authorization viravam valor duplicado e a plataforma recusava com 400.
+      const internalHeaders=await internalCallHeaders();
+      const r=await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/instagram-dm-send`,{method:'POST',headers:(()=>{const h:Record<string,string>={...internalHeaders,'Content-Type':'application/json'};const caller=req.headers.get('authorization');if(caller)h.Authorization=caller;return h;})(),body:JSON.stringify({username:link.username,message,mediaUrl,mediaType:type==='text'?undefined:type,whatsapp_number_id,manual:true})});
       const raw=await r.text(); let data:any;
       try{data=JSON.parse(raw);}catch{data={error:`instagram-dm-send respondeu HTTP ${r.status} sem JSON (falha da plataforma): ${raw.slice(0,120)}`};}
       return new Response(JSON.stringify({...data,success:r.ok&&!data.error,error:data.error?(data.message || data.error):undefined}),{status:r.status,headers:{...corsHeaders,'Content-Type':'application/json'}});
