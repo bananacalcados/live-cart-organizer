@@ -53,7 +53,10 @@ BEGIN
       ('50000000-0000-0000-0000-000000000038','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-38','TESTE balanço positivo','Bege','35',8,100,50,true,v_ref - interval '100 days','Feminino'),
       ('50000000-0000-0000-0000-000000000039','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-39','TESTE transferência recebida','Bege','35',8,100,50,true,v_ref - interval '100 days','Feminino'),
       ('50000000-0000-0000-0000-000000000040','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-40','TESTE sem venda em 90 dias','Bege','35',5,100,50,true,v_ref - interval '100 days','Feminino'),
-      ('50000000-0000-0000-0000-000000000041','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-41','TESTE dentro da cobertura','Bege','35',2,100,50,true,v_ref - interval '100 days','Feminino');
+      ('50000000-0000-0000-0000-000000000041','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-41','TESTE dentro da cobertura','Bege','35',2,100,50,true,v_ref - interval '100 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000042','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-42','TESTE devolução tardia em zerado','Bege','35',1,100,50,true,v_ref - interval '100 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000043','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-43','TESTE cancelamento tardio em zerado','Bege','35',1,100,50,true,v_ref - interval '100 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000044','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-44','TESTE lote zerado e devolução','Bege','35',1,100,50,true,v_ref - interval '100 days','Feminino');
 
     INSERT INTO public.pos_stock_adjustments
       (store_id, product_id, product_name, direction, quantity, previous_stock, new_stock, movement_type, reason, sale_event, created_at)
@@ -157,7 +160,16 @@ BEGIN
       ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000041','out',1,6,5,'venda','pos_sale','sale',v_ref - interval '85 days'),
       ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000041','out',1,5,4,'venda','pos_sale','sale',v_ref - interval '60 days'),
       ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000041','out',1,4,3,'venda','pos_sale','sale',v_ref - interval '35 days'),
-      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000041','out',1,3,2,'venda','pos_sale','sale',v_ref - interval '10 days')
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000041','out',1,3,2,'venda','pos_sale','sale',v_ref - interval '10 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000042','in',1,0,1,'entrada','teste',NULL,v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000042','out',1,1,0,'venda','pos_sale','sale',v_ref - interval '70 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000042','in',1,0,1,'devolucao','expedicao_item_removido',NULL,v_ref - interval '30 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000043','in',1,0,1,'entrada','teste',NULL,v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000043','out',1,1,0,'venda','pos_sale','sale',v_ref - interval '95 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000043','in',1,0,1,NULL,'sale_cancelled','cancel',v_ref - interval '2 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000044','in',3,0,3,'entrada','teste',NULL,v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000044','out',3,3,0,'transferencia','teste',NULL,v_ref - interval '60 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000044','in',1,0,1,'devolucao','expedicao_item_removido',NULL,v_ref - interval '20 days')
     ) AS v(store_id, product_id, direction, quantity, previous_stock, new_stock, movement_type, reason, sale_event, created_at);
 
     SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000001';
@@ -345,6 +357,22 @@ BEGIN
       RAISE EXCEPTION 'FALHA 37 (saldo dentro de 60 dias de giro não tem oferta): %', to_jsonb(r)::text;
     END IF;
     RAISE NOTICE 'OK 37: saldo dentro de 60 dias de giro não tem oferta';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000042';
+    IF NOT FOUND OR NOT COALESCE((r.dias_parado=70 AND r.desconto_pct=15 AND r.pares_lote=1 AND r.pares_restantes_lote=1 AND r.regra_aplicada='lote_parado' AND r.pares_em_oferta=1 AND r.lote_criado_em = v_ref - interval '30 days'), false) THEN
+      RAISE EXCEPTION 'FALHA R1 (1a: devolução que volta mais de 30 dias depois de zerar entra no lote sem reiniciar o relógio): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK R1: 1a: devolução que volta mais de 30 dias depois de zerar entra no lote sem reiniciar o relógio';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000043';
+    IF NOT FOUND OR NOT COALESCE((r.dias_parado=95 AND r.desconto_pct=25 AND r.pares_lote=1 AND r.regra_aplicada='lote_parado' AND r.pares_em_oferta=1), false) THEN
+      RAISE EXCEPTION 'FALHA R2 (1a: cancelamento tardio herda os 95 dias do período): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK R2: 1a: cancelamento tardio herda os 95 dias do período';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000044';
+    IF NOT FOUND OR NOT COALESCE((r.pares_lote=1 AND r.pares_restantes_lote=1 AND r.dias_parado=100 AND r.desconto_pct=25 AND r.pares_em_oferta=1), false) THEN
+      RAISE EXCEPTION 'FALHA R3 (lote que zerou não volta com a quantidade antiga; só o par devolvido entra): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK R3: lote que zerou não volta com a quantidade antiga; só o par devolvido entra';
+
     -- Filtro por loja e transferência no destino.
     SELECT count(*) INTO v_n FROM public.campanha_oferta_tamanho(v_ref, v_b);
     SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_b) WHERE product_id = '50000000-0000-0000-0000-000000000015';
@@ -380,6 +408,6 @@ BEGIN
   IF v_left <> 0 THEN RAISE EXCEPTION 'Sobrou produto fictício: %', v_left; END IF;
   SELECT count(*) INTO v_left FROM public.pos_stock_adjustments WHERE store_id IN (v_a, v_b);
   IF v_left <> 0 THEN RAISE EXCEPTION 'Sobrou movimento fictício: %', v_left; END IF;
-  RAISE NOTICE 'PROVA CONCLUÍDA: 39 grupos passaram; todos os dados fictícios foram desfeitos.';
+  RAISE NOTICE 'PROVA CONCLUÍDA: 42 grupos passaram; todos os dados fictícios foram desfeitos.';
 END;
 $do$;

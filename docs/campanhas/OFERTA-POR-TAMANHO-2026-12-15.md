@@ -3,6 +3,8 @@
 Leitura única feita às **20:04 UTC (17:04 em Brasília)**, com a loja aberta, **sem live no ar e sem disparo em andamento**. A leitura levou 22,7 s.
 Nenhum preço, estoque, pedido, carrinho, oferta, disparo, trigger ou tabela foi alterado. Nenhuma rotina automática foi criada. O desconto **não está aplicado em lugar nenhum**: isto é só a conta.
 
+> **Correção depois da leitura (revisão independente).** A revisão achou um caso que o cálculo deixava de fora: par devolvido ou venda cancelada que volta para um tamanho zerado **mais de 30 dias depois** não entrava no lote parado. Corrigido e provado. Os números abaixo são da leitura feita antes dessa correção; uma contagem leve à parte indica que **cerca de 8 variações (8 pares)** passam a entrar no lote parado. Não refiz a leitura pesada com a loja aberta; a próxima leitura já sai com eles.
+
 ## O que mudou em relação ao relatório de 12/12
 
 - **Um cenário só:** devolução, troca e cancelamento que voltam para tamanho zerado não reiniciam o relógio (era o cenário A). O cenário B deixou de existir.
@@ -238,9 +240,10 @@ Com data estimada: **512 variações** do lote parado (o início do período vei
 
 ## Provas com dados fictícios — tudo desfeito
 
-A prova (`docs/campanhas/sql/oferta_tamanho_PROVA.sql`, migração 0415) rodou **39 conferências** em lojas fictícias dentro de uma operação desfeita. Conferido depois: 0 lojas e 0 produtos de teste no banco. Ela cobre:
+A prova (`docs/campanhas/sql/oferta_tamanho_PROVA.sql`, migrações 0415 e 0417) rodou **42 conferências** em lojas fictícias dentro de uma operação desfeita. Conferido depois: 0 lojas e 0 produtos de teste no banco. Ela cobre:
 
 - 1a: devolução e cancelamento em tamanho zerado não reiniciam (70 dias, não 50).
+- 1a (correção da revisão): devolução que volta 40 dias depois de zerar entra no lote com os 70 dias do período; cancelamento tardio herda os 95 dias; lote que zerou por saída não volta com a quantidade antiga, só o par devolvido conta.
 - 1b: lote de 5 com saldo 2 oferece 2.
 - 1c: zero + entrada, balanço ou ajuste reinicia; entrada sem motivo também.
 - 1d: sem tamanho, só espaços, `P` e texto ficam fora; `35/36` e `28` entram.

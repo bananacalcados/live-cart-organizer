@@ -162,7 +162,8 @@ BEGIN
     WHERE s.created_at >= i.epoch_start
   ),
   candidates AS (
-    SELECT i.product_id, i.epoch_start AS gap_start
+    SELECT i.product_id, i.epoch_start AS gap_start,
+      i.epoch_start + interval '30 days' AS lot_at, NULL::numeric AS fixed_stock
     FROM initial i
     WHERE NOT EXISTS (
       SELECT 1
@@ -172,22 +173,58 @@ BEGIN
         AND s.created_at <= i.epoch_start + interval '30 days'
     )
     UNION ALL
-    SELECT g.product_id, g.gap_start
+    SELECT g.product_id, g.gap_start, g.gap_start + interval '30 days', NULL::numeric
     FROM sale_gaps g
     WHERE g.next_sale IS NULL
        OR g.next_sale > g.gap_start + interval '30 days'
+    UNION ALL
+    -- Regra 1a: retorno em tamanho zerado não reinicia o relógio, mas o par devolvido precisa
+    -- entrar no lote. Se ele volta depois de o período já ter 30 dias, o lote nasce na volta.
+    SELECT q.product_id, q.gap_start, q.returned_at, q.returned_stock
+    FROM (
+      SELECT
+        a.product_id,
+        COALESCE((
+          SELECT max(s.created_at)
+          FROM sales s
+          WHERE s.product_id = a.product_id
+            AND s.created_at >= i.epoch_start
+            AND s.created_at <= a.created_at
+        ), i.epoch_start) AS gap_start,
+        a.created_at AS returned_at,
+        a.new_stock AS returned_stock
+      FROM mov a
+      JOIN initial i ON i.product_id = a.product_id
+      WHERE a.is_return
+        AND a.direction = 'in'
+        AND COALESCE(a.previous_stock, 0) <= 0
+        AND COALESCE(a.new_stock, 0) > 0
+        AND a.created_at >= i.epoch_start
+    ) q
+    WHERE q.returned_at > q.gap_start + interval '30 days'
+  ),
+  last_zero AS (
+    -- Saldo que zerou depois do lote acabou com o lote: o que existir depois é outro lote.
+    SELECT a.product_id, max(a.created_at) AS zero_at
+    FROM mov a
+    JOIN initial i ON i.product_id = a.product_id
+    WHERE a.new_stock IS NOT NULL
+      AND a.new_stock <= 0
+      AND a.created_at >= i.epoch_start
+    GROUP BY a.product_id
   ),
   candidate_stock AS (
     SELECT
       c.product_id,
       c.gap_start,
-      c.gap_start + interval '30 days' AS lot_at,
+      c.lot_at,
       COALESCE(
+        c.fixed_stock,
         (
           SELECT a.new_stock::numeric
           FROM public.pos_stock_adjustments a
           WHERE a.product_id = c.product_id
-            AND a.created_at <= c.gap_start + interval '30 days'
+            AND a.created_at <= c.lot_at
             AND a.created_at <= p_now
           ORDER BY a.created_at DESC, a.id DESC
           LIMIT 1
@@ -196,7 +233,7 @@ BEGIN
           SELECT a.previous_stock::numeric
           FROM public.pos_stock_adjustments a
           WHERE a.product_id = c.product_id
-            AND a.created_at > c.gap_start + interval '30 days'
+            AND a.created_at > c.lot_at
             AND a.created_at <= p_now
           ORDER BY a.created_at ASC, a.id ASC
           LIMIT 1
@@ -205,13 +242,15 @@ BEGIN
       ) AS stock_at_lot -- lido da tabela para usar o índice produto+data
     FROM candidates c
     JOIN base b ON b.product_id = c.product_id
-    WHERE c.gap_start + interval '30 days' < p_now
+    WHERE c.lot_at < p_now
   ),
   chosen AS (
     SELECT DISTINCT ON (c.product_id)
       c.product_id, c.gap_start, c.lot_at, c.stock_at_lot
     FROM candidate_stock c
+    LEFT JOIN last_zero z ON z.product_id = c.product_id
     WHERE c.stock_at_lot > 0
+      AND (z.zero_at IS NULL OR c.lot_at > z.zero_at)
     ORDER BY c.product_id, c.lot_at ASC
   ),
   last_sale AS (
