@@ -18,6 +18,7 @@ const customer = z.object({
 const body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('services') }),
   z.object({ action: z.literal('quote'), cep: z.string().regex(/^\d{5}-?\d{3}$/) }),
+  z.object({ action: z.literal('inspect'), codigo_objeto: z.string().regex(/^[A-Z]{2}\d{9}[A-Z]{2}$/) }),
   z.object({ action: z.literal('list'), phone: z.string().min(8).max(20) }),
   z.object({
     action: z.literal('create'), idempotency_key: z.string().min(8).max(80), customer, service_code: z.string().regex(/^\d{5}$/),
@@ -57,8 +58,8 @@ Deno.serve(withAccessLog("correios-reverse", async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   try {
     const raw = await req.json().catch(() => null);
-    // Rotina interna (segredo do cron) só pode consultar preço; todo o resto exige equipe logada.
-    const internalQuote = raw?.action === 'quote' && !req.headers.get('Authorization') && await isAuthorizedCron(req);
+    // Rotina interna (segredo do cron) só pode consultar preço ou conferir um objeto (leitura); todo o resto exige equipe logada.
+    const internalQuote = (raw?.action === 'quote' || raw?.action === 'inspect') && !req.headers.get('Authorization') && await isAuthorizedCron(req);
     const { db, userId } = internalQuote
       ? { db: createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!), userId: null }
       : await freightAuth(req, false);
@@ -127,6 +128,17 @@ Deno.serve(withAccessLog("correios-reverse", async (req) => {
       const out: any[] = [];
       for (const p of tries) { try { out.push({ path: p.split('?')[0], data: await cf(p, { method: 'GET' }) }); break; } catch (e) { out.push({ path: p.split('?')[0], error: e instanceof Error ? e.message : String(e) }); } }
       return reply({ known: REVERSE_SERVICES, results: out });
+    }
+
+    if (b.action === 'inspect') {
+      // Conferência (somente leitura): eventos do SRO e a pré-postagem do contrato para um código, sem gravar nada.
+      const { cf } = await cws();
+      const safe = (p: string, init: RequestInit) => cf(p, init).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }));
+      const [sro, pp] = await Promise.all([
+        safe(`/srorastro/v1/objetos/${b.codigo_objeto}?resultado=T`, { method: 'GET', headers: { 'Accept-Language': 'pt-BR' } }),
+        safe(`/prepostagem/v2/prepostagens?codigoObjeto=${b.codigo_objeto}&page=0&size=5`, { method: 'GET' }),
+      ]);
+      return reply({ sro, prepostagem: pp });
     }
 
     if (b.action === 'quote') {
