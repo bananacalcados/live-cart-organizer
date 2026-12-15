@@ -350,4 +350,4 @@
 ## Suporte — 15/12 (noite)
 - [x] Respondidas Rosemeire, Larissa (cotação reversa), Ana Carvalho, Eloisa e Cida Rubio; Fernanda e Regina já estavam finalizadas
 - [x] IA responde troca/devolução/defeito/rastreio mesmo com vendedora na conversa há menos de 2 h (venda continua com a vendedora)
-- [ ] 24 conversas da linha de suporte levantadas como finalizáveis; aguardam o dono autorizar a finalização
+- [x] 24 conversas da linha de suporte finalizadas com autorização do dono (6 agradecimento, 14 repetidas em outro número, 4 comentários antigos)
