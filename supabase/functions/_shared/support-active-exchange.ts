@@ -9,6 +9,11 @@ export type SupportActiveExchange = {
   postedAt: string | null;
   open: boolean;
   createdAt: string;
+  /** Pacote da cliente já entregue na loja (rastreio da reversa). */
+  deliveredAt?: string | null;
+  /** Troca concluída: despacho do novo par e link público de acompanhamento. */
+  replacementShippedAt?: string | null;
+  replacementTrackUrl?: string | null;
 };
 
 const fold = (s: string) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -41,6 +46,28 @@ function isConcludedStatus(status: string): boolean {
   return ["concluida", "concluido"].includes(fold(status));
 }
 
+const stageRank = (r: SupportActiveExchange) =>
+  isConcludedStatus(r.status) ? 3 : isReceivedStatus(r.status) || r.deliveredAt ? 2 : isPostedStatus(r.status, r.postedAt) ? 1 : 0;
+
+/**
+ * Escolhe o registro da troca em andamento e usa a etapa MAIS AVANÇADA entre as fontes do mesmo
+ * pedido (reversa dos Correios, pedido da Central e troca do PDV). A etiqueta da reversa fica
+ * "rótulo emitido" para sempre; sem isso a cliente ouvia "em trânsito" depois de a troca ser concluída.
+ */
+export function pickActiveExchange(rows: SupportActiveExchange[]): SupportActiveExchange | null {
+  const sorted = rows.filter((r) => r.open || !!r.code)
+    .sort((a, b) => (Number(!!b.code) - Number(!!a.code)) || b.createdAt.localeCompare(a.createdAt));
+  const best = sorted[0];
+  if (!best) return null;
+  const peers = sorted.filter((r) => r.saleId === best.saleId
+    && (r.code ? !best.code || r.code === best.code : r.createdAt >= best.createdAt));
+  const top = Math.max(...peers.map(stageRank));
+  if (top <= stageRank(best) && !(top === 2 && !isReceivedStatus(best.status))) return best;
+  return { ...best, tipo: best.tipo ?? peers.find((r) => r.tipo)?.tipo ?? null, status: top === 3 ? "concluida" : top === 2 ? "recebido" : best.status };
+}
+
+const dayMonthBR = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" });
+
 /** Monta resposta objetiva pelos dados reais da troca/devolução em andamento, sem aplicar fora_do_prazo. */
 export function activeExchangeReply(
   nome: string | null,
@@ -54,6 +81,12 @@ export function activeExchangeReply(
     : "a gente envia o novo par em até 2 dias úteis";
 
   if (isConcludedStatus(ex.status)) {
+    if (ex.tipo !== "devolucao" && ex.replacementShippedAt) {
+      return {
+        reason: "troca_em_andamento_concluida",
+        text: `${n}conferi aqui e sua troca já foi concluída: o novo par foi enviado em *${dayMonthBR(ex.replacementShippedAt)}* 😊${ex.replacementTrackUrl ? ` Você acompanha a entrega por aqui: ${ex.replacementTrackUrl}` : " Precisa de alguma outra ajuda?"}`,
+      };
+    }
     return {
       reason: "troca_em_andamento_concluida",
       text: `${n}conferi aqui e sua ${ex.tipo === "devolucao" ? "devolução" : "troca"} já consta como concluída no sistema 😊 Precisa de alguma outra ajuda?`,

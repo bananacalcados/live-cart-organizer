@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import { useSaleExchanges } from "@/hooks/useSaleExchanges";
-import { exchangeBadgeLabel, isOpenExchange, reverseTrackingLine, type SaleExchange } from "@/lib/chat/saleExchanges";
+import { exchangeBadgeLabel, isOpenExchange, replacementShipmentLine, reverseTrackingLine, type SaleExchange } from "@/lib/chat/saleExchanges";
+import { publicTrackingUrl } from "@/lib/shipmentTracking";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { fetchRefundBadges, type RefundBadge } from "@/lib/refunds";
 import { RefundSourceBadges } from "@/components/refunds/RefundSourceBadges";
@@ -265,12 +266,31 @@ export function POSCustomerOrdersPanel({
 
 function ExchangeLine({ e }: { e: SaleExchange }) {
   const tracking = reverseTrackingLine(e);
+  const replacement = replacementShipmentLine(e);
+  const copy = (text: string, ok: string) => void navigator.clipboard.writeText(text).then(() => toast.success(ok));
   return (
-    <p className="text-xs text-muted-foreground">
-      <span className="font-semibold text-foreground">{e.codigo || "Troca"}</span> · {exchangeBadgeLabel(e)}
-      {e.reverse_code ? <> · postagem <button type="button" className="font-mono underline" onClick={() => void navigator.clipboard.writeText(e.reverse_code || "").then(() => toast.success("Código copiado"))}>{e.reverse_code}</button>{e.valid_until ? ` (válido até ${e.valid_until.split("-").reverse().join("/")})` : ""}</> : null}
-      {tracking ? <> · <strong>{tracking}</strong></> : null}
-    </p>
+    <div className="space-y-0.5 text-xs text-muted-foreground">
+      <p>
+        <span className="font-semibold text-foreground">{e.codigo || "Troca"}</span> · {exchangeBadgeLabel(e)}
+        {e.reverse_code ? <> · postagem da cliente <button type="button" className="font-mono underline" onClick={() => copy(e.reverse_code || "", "Código copiado")}>{e.reverse_code}</button>{e.valid_until ? ` (válido até ${e.valid_until.split("-").reverse().join("/")})` : ""}</> : null}
+        {tracking ? <> · <strong>{tracking}</strong></> : null}
+      </p>
+      {replacement ? (
+        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          <strong className={e.replacement_shipped_at ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"}>{replacement}</strong>
+          {e.replacement_public_code ? (
+            <button type="button" className="rounded border border-sky-400/50 bg-sky-500/10 px-1.5 py-0.5 font-mono font-bold text-sky-700 dark:text-sky-300" title="Copiar o link de acompanhamento do novo par" onClick={() => copy(publicTrackingUrl(e.replacement_public_code || ""), "Link de acompanhamento do novo par copiado")}>
+              {e.replacement_public_code} · copiar link
+            </button>
+          ) : null}
+          {e.replacement_real_code ? (
+            <button type="button" className="rounded border bg-muted/60 px-1.5 py-0.5 text-foreground" title="Código real interno — não enviar ao cliente" onClick={() => copy(e.replacement_real_code || "", "Código real copiado")}>
+              rastreio real{e.replacement_carrier ? ` (${e.replacement_carrier})` : ""}: <span className="font-mono">{e.replacement_real_code}</span>
+            </button>
+          ) : null}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

@@ -34653,6 +34653,11 @@ export type Database = {
           codigo: string
           created_at: string
           id: string
+          replacement_carrier: string
+          replacement_public_code: string
+          replacement_real_code: string
+          replacement_sale_id: string
+          replacement_shipped_at: string
           reverse_code: string
           sale_id: string
           status: string

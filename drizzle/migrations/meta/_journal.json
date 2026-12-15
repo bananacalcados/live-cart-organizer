@@ -2948,6 +2948,13 @@
       "when": 1797367502981,
       "tag": "0420_support_auto_enqueue_single_signature",
       "breakpoints": true
+    },
+    {
+      "idx": 421,
+      "version": "7",
+      "when": 1797374099517,
+      "tag": "0421_exchange_replacement_tracking_link",
+      "breakpoints": true
     }
   ]
 }

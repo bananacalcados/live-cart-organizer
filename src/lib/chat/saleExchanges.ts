@@ -5,6 +5,9 @@ export interface SaleExchange {
   id: string; sale_id: string; codigo: string | null; tipo: string; status: string; created_at: string;
   reverse_code: string | null; valid_until: string | null; tracking_status: string | null;
   tracking_posted_at: string | null; tracking_delivered_at: string | null; tracking_last_event: string | null; tracking_checked_at: string | null;
+  /** Envio do novo par (troca): venda de reposição, despacho, código real e link próprio. */
+  replacement_sale_id?: string | null; replacement_shipped_at?: string | null; replacement_real_code?: string | null;
+  replacement_carrier?: string | null; replacement_public_code?: string | null;
 }
 export const REVERSE_CACHE_MS = 30 * 60 * 1000;
 const ddmm = (v: string | null) => v ? new Date(v).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }) : '';
@@ -21,6 +24,13 @@ export function reverseTrackingLine(e: SaleExchange): string | null {
     case 'entregue': return `Entregue na loja em ${ddmm(e.tracking_delivered_at)}${e.status === 'aguardando_retorno' || e.status === 'iniciada' ? ' · falta conferir' : ''}`;
     default: return null;
   }
+}
+
+/** Situação do envio do novo par; null em devolução ou quando a troca ainda não tem reposição a despachar. */
+export function replacementShipmentLine(e: SaleExchange): string | null {
+  if (e.tipo === 'devolucao' || !e.replacement_sale_id || e.status === 'cancelada') return null;
+  if (e.replacement_shipped_at) return `Novo par enviado em ${ddmm(e.replacement_shipped_at)}`;
+  return e.status === 'concluida' || e.status === 'aguardando_envio' ? 'Novo par ainda não despachado' : null;
 }
 
 /** Etiqueta curta para o card do pedido: "Devolução aberta · aguardando postagem" etc. */
