@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { fetchAllDispatchRecipients } from "@/lib/marketing/dispatchRecipients";
 import { toast } from "sonner";
 import { Ban, Loader2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -43,20 +44,10 @@ export function CampaignExclusionFilter({
 
   const fetchSuffixes = async (id: string): Promise<string[]> => {
     const out: string[] = [];
-    const PAGE = 1000;
-    for (let from = 0; ; from += PAGE) {
-      const { data, error } = await supabase
-        .from("dispatch_recipients")
-        .select("phone")
-        .eq("dispatch_id", id)
-        .order("id")
-        .range(from, from + PAGE - 1);
-      if (error) throw error;
-      for (const r of data || []) {
-        const s = String(r.phone || "").replace(/\D/g, "").slice(-8);
-        if (s.length === 8) out.push(s);
-      }
-      if (!data || data.length < PAGE) break;
+    // Parte atual + parte arquivada do disparo.
+    for (const r of await fetchAllDispatchRecipients(id)) {
+      const s = String(r.phone || "").replace(/\D/g, "").slice(-8);
+      if (s.length === 8) out.push(s);
     }
     return out;
   };

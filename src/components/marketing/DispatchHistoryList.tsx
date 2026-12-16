@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { DispatchAttributionPanel } from "./DispatchAttributionPanel";
 import { DispatchTrackingFunnel } from "./DispatchTrackingFunnel";
+import { countDispatchRecipients, fetchAllDispatchRecipients } from "@/lib/marketing/dispatchRecipients";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { toast } from "sonner";
@@ -290,23 +291,9 @@ export function DispatchHistoryList({ onDuplicate }: DispatchHistoryListProps = 
     setIsLoadingDetail(true);
     setRecipientStats({});
     try {
-      // Fetch ALL recipients (up to 50k) using pagination
-      let allRecipients: RecipientRow[] = [];
-      let page = 0;
-      const PAGE_SIZE = 1000;
-      while (true) {
-        const { data: batch } = await supabase
-          .from('dispatch_recipients')
-          .select('phone, recipient_name, status, message_wamid')
-          .eq('dispatch_id', dispatch.id)
-          .order('created_at', { ascending: true })
-          .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
-        if (!batch || batch.length === 0) break;
-        allRecipients = allRecipients.concat(batch);
-        if (batch.length < PAGE_SIZE) break;
-        page++;
-        if (allRecipients.length >= 50000) break;
-      }
+      // Fetch ALL recipients (up to 50k): parte atual + parte arquivada do disparo.
+      const allRecipients: RecipientRow[] = (await fetchAllDispatchRecipients(dispatch.id, { max: 50000 }))
+        .map(r => ({ phone: r.phone, recipient_name: r.recipient_name, status: r.status as string, message_wamid: r.message_wamid }));
 
       setRecipients(allRecipients);
 
@@ -602,20 +589,8 @@ export function DispatchHistoryList({ onDuplicate }: DispatchHistoryListProps = 
   };
 
   const fetchDispatchRecipients = async (dispatchId: string) => {
-    let recs: { phone: string; recipient_name: string | null }[] = [];
-    let dupPage = 0;
-    while (true) {
-      const { data: batch } = await supabase
-        .from('dispatch_recipients')
-        .select('phone, recipient_name')
-        .eq('dispatch_id', dispatchId)
-        .range(dupPage * 1000, (dupPage + 1) * 1000 - 1);
-      if (!batch || batch.length === 0) break;
-      recs = recs.concat(batch);
-      if (batch.length < 1000) break;
-      dupPage++;
-    }
-    return recs;
+    const recs = await fetchAllDispatchRecipients(dispatchId);
+    return recs.map(r => ({ phone: r.phone, recipient_name: r.recipient_name }));
   };
 
   const handleDuplicate = async (dispatch: DispatchRecord, e: React.MouseEvent, editMode = false) => {
@@ -627,11 +602,7 @@ export function DispatchHistoryList({ onDuplicate }: DispatchHistoryListProps = 
       let existingCount: number | null = null;
       let recs: { phone: string; recipient_name: string | null }[] = [];
       if (editMode) {
-        const { count } = await supabase
-          .from('dispatch_recipients')
-          .select('id', { count: 'exact', head: true })
-          .eq('dispatch_id', dispatch.id);
-        existingCount = count || 0;
+        existingCount = await countDispatchRecipients(dispatch.id);
       }
       if (!existingCount) recs = await fetchDispatchRecipients(dispatch.id);
 

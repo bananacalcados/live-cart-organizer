@@ -355,3 +355,7 @@
 - [x] Respondidas Rosemeire, Larissa (cotação reversa), Ana Carvalho, Eloisa e Cida Rubio; Fernanda e Regina já estavam finalizadas
 - [x] IA responde troca/devolução/defeito/rastreio mesmo com vendedora na conversa há menos de 2 h (venda continua com a vendedora)
 - [x] 24 conversas da linha de suporte finalizadas com autorização do dono (6 agradecimento, 14 repetidas em outro número, 4 comentários antigos)
+
+## Disparo — arquivo de destinatários antigos (item 4)
+- [x] Fase 1 (16/12): arquivo vazio criado, classificação/relatórios/telas/rotinas lendo principal + arquivo, provas sem diferença
+- [ ] Fase 2: mover linhas não pendentes de disparos encerrados há mais de 90 dias — espera o Matthews publicar as telas e o pedido para rodar; antes, decidir as linhas com código de rastreio

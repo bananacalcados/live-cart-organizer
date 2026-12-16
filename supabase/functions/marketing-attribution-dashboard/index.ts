@@ -1,4 +1,5 @@
 import { withAccessLog } from "../_shared/withAccessLog.ts";
+import { fetchDispatchRecipients } from "../_shared/dispatch-recipients.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -325,20 +326,8 @@ Deno.serve(withAccessLog("marketing-attribution-dashboard", async (req) => {
 
     for (const dispatch of allDispatches) {
       // Get sent recipients (paginated)
-      let recipients: any[] = [];
-      let rOff = 0;
-      while (true) {
-        const { data } = await supabase
-          .from("dispatch_recipients")
-          .select("phone")
-          .eq("dispatch_id", dispatch.id)
-          .eq("status", "sent")
-          .range(rOff, rOff + 999);
-        if (!data || data.length === 0) break;
-        recipients = recipients.concat(data);
-        if (data.length < 1000) break;
-        rOff += 1000;
-      }
+      // Lista principal + arquivo de disparos antigos (sem duplicar).
+      const recipients: any[] = await fetchDispatchRecipients(supabase, dispatch.id, { statuses: ["sent"] });
 
       // Each dispatch is its own entry (unique by ID)
       const displayName = dispatch.campaign_name || dispatch.template_name || "Disparo sem nome";

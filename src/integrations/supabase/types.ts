@@ -6681,6 +6681,90 @@ export type Database = {
           },
         ]
       }
+      dispatch_recipients_archive: {
+        Row: {
+          attempts: number
+          created_at: string
+          dispatch_id: string
+          error_code: number | null
+          fallback_at: string | null
+          fallback_provider: string | null
+          id: string
+          last_error: string | null
+          lease_until: string | null
+          message_wamid: string | null
+          override_reason: string | null
+          phone: string
+          provider_at_send: string | null
+          recipient_name: string | null
+          sent_at: string | null
+          shadow_mode: boolean
+          status: string | null
+          template_category_at_send: string | null
+          tracking_code: string | null
+          unified_customer_id: string | null
+          unit_cost_at_send: number | null
+          worker_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          created_at?: string
+          dispatch_id: string
+          error_code?: number | null
+          fallback_at?: string | null
+          fallback_provider?: string | null
+          id?: string
+          last_error?: string | null
+          lease_until?: string | null
+          message_wamid?: string | null
+          override_reason?: string | null
+          phone: string
+          provider_at_send?: string | null
+          recipient_name?: string | null
+          sent_at?: string | null
+          shadow_mode?: boolean
+          status?: string | null
+          template_category_at_send?: string | null
+          tracking_code?: string | null
+          unified_customer_id?: string | null
+          unit_cost_at_send?: number | null
+          worker_id?: string | null
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          dispatch_id?: string
+          error_code?: number | null
+          fallback_at?: string | null
+          fallback_provider?: string | null
+          id?: string
+          last_error?: string | null
+          lease_until?: string | null
+          message_wamid?: string | null
+          override_reason?: string | null
+          phone?: string
+          provider_at_send?: string | null
+          recipient_name?: string | null
+          sent_at?: string | null
+          shadow_mode?: boolean
+          status?: string | null
+          template_category_at_send?: string | null
+          tracking_code?: string | null
+          unified_customer_id?: string | null
+          unit_cost_at_send?: number | null
+          worker_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dispatch_recipients_archive_dispatch_id_fkey"
+            columns: ["dispatch_id"]
+            isOneToOne: false
+            referencedRelation: "dispatch_history"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       dispatch_touch_limits: {
         Row: {
           classificacao: string
@@ -33265,6 +33349,34 @@ export type Database = {
         }
         Relationships: []
       }
+      dispatch_recipients_all: {
+        Row: {
+          attempts: number | null
+          created_at: string | null
+          dispatch_id: string | null
+          error_code: number | null
+          fallback_at: string | null
+          fallback_provider: string | null
+          id: string | null
+          last_error: string | null
+          lease_until: string | null
+          message_wamid: string | null
+          override_reason: string | null
+          phone: string | null
+          provider_at_send: string | null
+          recipient_name: string | null
+          sent_at: string | null
+          shadow_mode: boolean | null
+          status: string | null
+          template_category_at_send: string | null
+          tracking_code: string | null
+          unified_customer_id: string | null
+          unit_cost_at_send: number | null
+          worker_id: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
       estornos_sem_nf_devolucao: {
         Row: {
           cliente: string | null
@@ -33957,6 +34069,10 @@ export type Database = {
           p_request_type: string
         }
         Returns: Json
+      }
+      _dispatch_archive_can_read: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
       }
       _dispatch_can_read: { Args: Record<PropertyKey, never>; Returns: boolean }
       _erp_fold: { Args: { p: string }; Returns: string }
@@ -35195,6 +35311,47 @@ export type Database = {
           p_tipo_comunicacao: string
         }
         Returns: Json
+      }
+      dispatch_recipients_archive_sent: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          dispatch_id: string
+          enviado_em: string
+          phone: string
+          status: string
+        }[]
+      }
+      dispatch_recipients_by_suffix: {
+        Args: { p_limit?: number; p_offset?: number; p_suffix8: string }
+        Returns: {
+          created_at: string
+          dispatch_id: string
+          status: string
+        }[]
+      }
+      dispatch_recipients_count: {
+        Args: { p_dispatch_id: string }
+        Returns: number
+      }
+      dispatch_recipients_page: {
+        Args: {
+          p_after_created_at?: string
+          p_after_id?: string
+          p_dispatch_id: string
+          p_limit?: number
+          p_statuses?: string[]
+        }
+        Returns: {
+          created_at: string
+          dispatch_id: string
+          id: string
+          last_error: string
+          message_wamid: string
+          phone: string
+          recipient_name: string
+          sent_at: string
+          status: string
+        }[]
       }
       dispatch_tracking_funnel: {
         Args: { p_dispatch_id: string }

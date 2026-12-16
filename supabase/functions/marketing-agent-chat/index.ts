@@ -1,4 +1,5 @@
 import { withAccessLog } from "../_shared/withAccessLog.ts";
+import { fetchDispatchRecipients } from "../_shared/dispatch-recipients.ts";
 import { aiRateLimit } from "../_shared/ai-rate-limit.ts";
 import { requireStaffOrInternal } from "../_shared/staff-or-internal.ts";
 // Marketing Agent (Estrategista) — Anthropic (Claude) como motor principal,
@@ -190,13 +191,13 @@ async function analyzeDispatchResult(supabase: any, input: any): Promise<{ resul
 
   let recips: any[] = [];
   try {
-    recips = await fetchPaginated(
-      supabase,
-      "dispatch_recipients",
-      "dispatch_id, phone, recipient_name, status, sent_at, last_error",
-      (q) => q.in("dispatch_id", ids).order("created_at", { ascending: true }),
-      100000,
-    );
+    // Lista principal + arquivo de disparos antigos (sem duplicar), na mesma ordem de antes.
+    for (const id of ids) {
+      if (recips.length >= 100000) break;
+      recips.push(...await fetchDispatchRecipients(supabase, id, { max: 100000 - recips.length }));
+    }
+    recips.sort((a: any, b: any) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
+    recips = recips.slice(0, 100000);
   } catch (error: any) {
     return { result: { error: error.message }, phoneLists: null };
   }

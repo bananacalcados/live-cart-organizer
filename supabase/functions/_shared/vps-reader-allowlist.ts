@@ -1801,6 +1801,34 @@ export const VPS_READER_ALLOWLIST: Record<string, ReaderTable> = {
 ],
 "incremental": null
 },
+"dispatch_recipients_archive": {
+"pk": "id",
+"columns": [
+"id",
+"dispatch_id",
+"phone",
+"recipient_name",
+"status",
+"message_wamid",
+"created_at",
+"lease_until",
+"worker_id",
+"attempts",
+"last_error",
+"sent_at",
+"unified_customer_id",
+"override_reason",
+"template_category_at_send",
+"unit_cost_at_send",
+"provider_at_send",
+"shadow_mode",
+"error_code",
+"fallback_provider",
+"fallback_at",
+"tracking_code"
+],
+"incremental": null
+},
 "dispatch_touch_limits": {
 "pk": "classificacao",
 "columns": [

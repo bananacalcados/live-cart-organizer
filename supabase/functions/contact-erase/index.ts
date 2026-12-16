@@ -95,6 +95,7 @@ const PHONE_TARGETS: Target[] = [
   // Marketing / disparos / automações
   { table: "marketing_contacts", col: "phone" },
   { table: "dispatch_recipients", col: "phone" },
+  { table: "dispatch_recipients_archive", col: "phone" },
   { table: "mass_dispatch_targets", col: "phone" },
   { table: "mass_dispatch_targets", col: "phone_suffix8", mode: "suffix8" },
   { table: "meta_message_queue", col: "phone" },

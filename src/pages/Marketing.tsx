@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { CashbackReturnStats } from "@/components/marketing/CashbackReturnStats";
 import { supabase } from "@/integrations/supabase/client";
+import { fetchDispatchesBySuffix } from "@/lib/marketing/dispatchRecipients";
 import { toast } from "sonner";
 import {
   Users, Search, RefreshCw, Upload, Download, Filter, BarChart3,
@@ -714,21 +715,8 @@ export default function Marketing() {
     (async () => {
       try {
         // Exhaustive paginated fetch of ALL dispatch recipients for this phone
-        const allRecipients: { dispatch_id: string; status: string | null; created_at: string }[] = [];
-        let from = 0;
-        const pageSize = 1000;
-        while (true) {
-          const { data: page, error } = await supabase
-            .from('dispatch_recipients')
-            .select('dispatch_id, status, created_at')
-            .ilike('phone', `%${suffix8}`)
-            .order('created_at', { ascending: false })
-            .range(from, from + pageSize - 1);
-          if (error || !page || page.length === 0) break;
-          allRecipients.push(...page);
-          if (page.length < pageSize) break;
-          from += pageSize;
-        }
+        // Lista atual + arquivo de disparos antigos.
+        const allRecipients = await fetchDispatchesBySuffix(suffix8);
         if (!allRecipients.length) { setCustomerDispatches([]); setCustomerDispatchesLoading(false); return; }
         const dispatchIds = [...new Set(allRecipients.map(r => r.dispatch_id))];
         // Fetch dispatch details in batches of 50 (Supabase .in() limit)

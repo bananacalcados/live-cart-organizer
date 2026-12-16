@@ -4,6 +4,7 @@ import {
   BuyerResult, PreviousPurchase, BuyerProduct,
   extractPhoneKey, parseLineItems, parseOrderProducts, sortPurchasesDesc,
 } from "../_shared/dispatch-attribution.ts";
+import { fetchDispatchRecipients } from "../_shared/dispatch-recipients.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -54,21 +55,10 @@ Deno.serve(withAccessLog("dispatch-attribution", async (req) => {
     }
 
     // 2. Get ALL recipients (paginated)
-    let recipients: { phone: string; recipient_name: string | null }[] = [];
-    let page = 0;
+    // Lista principal + arquivo de disparos antigos (sem duplicar).
     const PAGE_SIZE = 1000;
-    while (true) {
-      const { data: batch } = await supabase
-        .from("dispatch_recipients")
-        .select("phone, recipient_name")
-        .eq("dispatch_id", dispatch_id)
-        .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
-      if (!batch || batch.length === 0) break;
-      recipients = recipients.concat(batch);
-      if (batch.length < PAGE_SIZE) break;
-      page++;
-      if (recipients.length >= 50000) break;
-    }
+    const recipients: { phone: string; recipient_name: string | null }[] =
+      await fetchDispatchRecipients(supabase, dispatch_id, { max: 50000 });
 
     const dispatchDate = dispatch.created_at || dispatch.started_at;
     const windowEnd = new Date(new Date(dispatchDate).getTime() + window_days * 86400000).toISOString();
@@ -139,22 +129,11 @@ Deno.serve(withAccessLog("dispatch-attribution", async (req) => {
     const dedupMap = new Map<string, string>();
     if (laterDispatches && laterDispatches.length > 0) {
       for (const ld of laterDispatches) {
-        let ldPage = 0;
-        while (true) {
-          const { data: ldRecipients } = await supabase
-            .from("dispatch_recipients")
-            .select("phone")
-            .eq("dispatch_id", ld.id)
-            .range(ldPage * PAGE_SIZE, (ldPage + 1) * PAGE_SIZE - 1);
-          if (!ldRecipients || ldRecipients.length === 0) break;
-          for (const lr of ldRecipients) {
-            const s = extractPhoneKey(lr.phone);
-            if (s && phoneSuffixes.has(s) && !dedupMap.has(s)) {
-              dedupMap.set(s, ld.created_at);
-            }
+        for (const lr of await fetchDispatchRecipients(supabase, ld.id)) {
+          const s = extractPhoneKey(lr.phone);
+          if (s && phoneSuffixes.has(s) && !dedupMap.has(s)) {
+            dedupMap.set(s, ld.created_at);
           }
-          if (ldRecipients.length < PAGE_SIZE) break;
-          ldPage++;
         }
       }
     }
