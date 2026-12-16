@@ -29,7 +29,7 @@ const GoogleG = () => (
 );
 type Ord = {
   id: string; products: { title: string; variant?: string; price: number; quantity: number; image?: string | null; full_price?: number; final_price?: number; offer?: boolean }[];
-  is_test?: boolean; total: number; pix_total: number; payment_window_expires_at: string | null; cashback_deadline: string | null;
+  is_test?: boolean; pix_rule?: boolean; total: number; pix_total: number; payment_window_expires_at: string | null; cashback_deadline: string | null;
   voucher_id?: string | null; voucher_amount?: number;
   shipping_cost: number; free_shipping: boolean; checkout_installment_config?: unknown;
 };
@@ -227,6 +227,11 @@ export default function SelfServiceCartPage() {
                 {(offerNotice.repriced || []).map((x, i) => <p key={`p${i}`}>{x.title}{x.variant ? ` (${x.variant})` : ""}: {x.motivo === "saiu_da_oferta" ? "saiu da oferta e voltou ao preço normal" : "o preço da oferta mudou"} ({brl(Number(x.para))}).</p>)}
               </div>
             )}
+            {order.products.some((p) => p.offer) && (
+              <p role="note" className="rounded-2xl border border-primary/30 bg-primary/5 p-3 text-xs font-medium">
+                Oferta de lote: o preço promocional vale só enquanto houver pares. Se o lote acabar antes do pagamento, o preço volta ao normal.
+              </p>
+            )}
             {order.products.map((p, i) => (
               <div key={i} className="flex gap-3 rounded-2xl border p-3">
                 {p.image && <img src={p.image} alt={p.title} className="h-24 w-24 rounded-lg object-cover" />}
@@ -314,6 +319,7 @@ export default function SelfServiceCartPage() {
                   <StepPayment
                     orderId={order.id}
                     amount={order.total}
+                    pixAmountOverride={order.pix_rule ? order.pix_total : undefined}
                     initialMethod={directCard ? "card" : null}
                     products={order.products.map((p) => ({ ...p, image: p.image || undefined })) as any}
                     form={form}

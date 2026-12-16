@@ -3,6 +3,7 @@ import { Send, Loader2, ArrowLeft, Check, CheckCheck, Clock, X, ChevronDown, Fil
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
+import { activeOfferProductId, hasSizeOfferItem, offerPixTotals, type OfferPixRule } from "../../supabase/functions/_shared/size-offer-pix";
 import { useWaMessageBroadcast } from "@/hooks/useWaMessageBroadcast";
 import { useZapi } from "@/hooks/useZapi";
 import { useConversationInstance } from "@/hooks/useConversationInstance";
@@ -323,6 +324,27 @@ export function WhatsAppChat({ order, onBack, orderless = false, conversationNum
 
   // Load this event's follow-up templates (2nd/3rd) + its Meta instance.
   const eventId = dbOrder?.event_id ?? null;
+  // Ofertas por tamanho: {{total_pix}} usa a mesma conta do servidor quando o pedido tem item de oferta.
+  // Pedido sem item de oferta não consulta nada e mantém a conta de sempre.
+  const offerProductsKey = useMemo(() => {
+    const ps = (dbOrder as any)?.products;
+    return hasSizeOfferItem(ps) ? JSON.stringify([...new Set((ps as any[]).map(activeOfferProductId).filter(Boolean))].sort()) : "";
+  }, [dbOrder]);
+  const [offerPixRule, setOfferPixRule] = useState<OfferPixRule | "erro" | null>(null);
+  useEffect(() => {
+    if (!offerProductsKey || !eventId) { setOfferPixRule(null); return; }
+    let cancelled = false;
+    (supabase as any).rpc("campanha_oferta_pix_contexto", { p_event_id: eventId, p_product_ids: JSON.parse(offerProductsKey) })
+      .then(({ data, error }: any) => {
+        if (cancelled) return;
+        if (error) { setOfferPixRule("erro"); return; }
+        if (data?.enabled !== true) { setOfferPixRule(null); return; }
+        const costs: Record<string, number> = {};
+        for (const [k, v] of Object.entries((data.costs || {}) as Record<string, unknown>)) costs[k.toLowerCase()] = Number(v) || 0;
+        setOfferPixRule({ costs });
+      });
+    return () => { cancelled = true; };
+  }, [offerProductsKey, eventId]);
   useEffect(() => {
     if (!eventId) { setFollowupTemplates([]); setEventMetaNumberId(null); return; }
     let cancelled = false;
@@ -680,7 +702,14 @@ export function WhatsAppChat({ order, onBack, orderless = false, conversationNum
     // Pix (5% de desconto) e parcelamento conforme a regra da live.
     // Pedido com cashback ou voucher NÃO ganha os 5% de Pix (seria desconto em dobro).
     const hasCredit = !!(dOrder?.cashback_id || Number(dOrder?.cashback_amount || 0) > 0 || dOrder?.voucher_id || Number(dOrder?.voucher_amount || 0) > 0);
-    const pixValue = hasCredit ? totalValue : totalValue * 0.95;
+    let pixValue = hasCredit ? totalValue : totalValue * 0.95;
+    if (offerProductsKey && offerPixRule) {
+      // Na dúvida (regra não carregou) a mensagem não promete desconto de Pix.
+      pixValue = offerPixRule === "erro" ? totalValue : offerPixTotals({
+        products: dOrder?.products || [], discountType: dOrder?.discount_type, discountValue: dOrder?.discount_value,
+        shipping: shippingValue, pixPct: 5, noPix: hasCredit, rule: offerPixRule,
+      }).pixTotal;
+    }
     const evMax = eventInstallment.max > 0 ? eventInstallment.max : 6;
     const maxParcelas = totalValue >= (eventInstallment.minValue || 0)
       ? Math.max(1, evMax)

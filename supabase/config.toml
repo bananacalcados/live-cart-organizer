@@ -366,3 +366,6 @@ verify_jwt = false
 
 [functions.campanha-oferta-botao]
 verify_jwt = false
+
+[functions.campanha-oferta-cancelar-pix]
+verify_jwt = false

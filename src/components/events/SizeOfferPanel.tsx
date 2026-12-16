@@ -15,7 +15,7 @@ const brl = (n: number) => Number(n || 0).toLocaleString("pt-BR", { style: "curr
 const money = (s: string) => Number(String(s).includes(",") ? String(s).replace(/\./g, "").replace(",", ".") : s);
 const errText = (e: any) => String(e?.message || "Não foi possível salvar").replace(/^[A-Z_]+:\s*/, "");
 
-interface Cfg { self_service_slug: string | null; size_offer_enabled: boolean; size_offer_price_mode: string; size_offer_buttons_enabled: boolean; size_offer_control_pct: number }
+interface Cfg { self_service_slug: string | null; size_offer_enabled: boolean; size_offer_buttons_enabled: boolean; size_offer_control_pct: number; size_offer_pix_rule_enabled: boolean; size_offer_cancel_pix_enabled: boolean; size_offer_charge_check_enabled: boolean }
 interface Item { product_id: string; produto: string; cor: string | null; tamanho: string | null; preco_cheio: number; preco_oferta: number; preco_foto: number | null; desconto_pct: number; regra: string | null; pares_restantes: number; imagem: string | null; manual: boolean; hidden: boolean; posicao: number | null }
 
 /** Ofertas por tamanho: chaves do evento, ajustes da equipe sobre a vitrine automática e teste individual. */
@@ -31,7 +31,7 @@ export function SizeOfferPanel({ eventId }: { eventId: string }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    db.from("events").select("self_service_slug, size_offer_enabled, size_offer_price_mode, size_offer_buttons_enabled, size_offer_control_pct").eq("id", eventId).maybeSingle()
+    db.from("events").select("self_service_slug, size_offer_enabled, size_offer_buttons_enabled, size_offer_control_pct, size_offer_pix_rule_enabled, size_offer_cancel_pix_enabled, size_offer_charge_check_enabled").eq("id", eventId).maybeSingle()
       .then(({ data }: any) => { if (data) setCfg(data); });
   }, [eventId]);
 
@@ -106,15 +106,9 @@ export function SizeOfferPanel({ eventId }: { eventId: string }) {
         <>
           <p className="text-xs text-muted-foreground">A vitrine mostra a oferta do dia da Loja Pérola (só item com foto). O link público acima também precisa estar ligado.</p>
           <div className="grid gap-3 sm:grid-cols-3">
-            <div className="space-y-1">
-              <Label className="text-xs">Preço no carrinho</Label>
-              <Select value={cfg.size_offer_price_mode} onValueChange={(v) => save({ size_offer_price_mode: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="acompanha_oferta">Muda junto com a oferta do dia</SelectItem>
-                  <SelectItem value="preco_visto">Fica o preço que ela viu</SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="space-y-1 text-xs">
+              <p className="font-medium">Preço no carrinho</p>
+              <p className="text-muted-foreground">Sempre acompanha a oferta do dia: se o lote acabar, volta ao preço normal; se baixar, vale o preço menor.</p>
             </div>
             <div className="space-y-1">
               <Label htmlFor="size-offer-control" className="text-xs">Grupo que não recebe, para comparar (%)</Label>
@@ -124,6 +118,22 @@ export function SizeOfferPanel({ eventId }: { eventId: string }) {
             <div className="flex items-center gap-2 pt-5">
               <Switch id="size-offer-buttons" checked={!!cfg.size_offer_buttons_enabled} onCheckedChange={(v) => save({ size_offer_buttons_enabled: v })} />
               <Label htmlFor="size-offer-buttons" className="text-xs">Tratar botões “quero receber / não quero”</Label>
+            </div>
+          </div>
+
+          <div className="space-y-2 rounded-md border p-3">
+            <p className="text-xs font-semibold">Pagamento dos pedidos com oferta (cada chave nasce desligada)</p>
+            <div className="flex items-center gap-2">
+              <Switch id="size-offer-pix-rule" checked={!!cfg.size_offer_pix_rule_enabled} onCheckedChange={(v) => save({ size_offer_pix_rule_enabled: v })} />
+              <Label htmlFor="size-offer-pix-rule" className="text-xs">Pix por item: oferta até 10% soma com o desconto do Pix; acima de 10% fica só a oferta</Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch id="size-offer-charge-check" checked={!!cfg.size_offer_charge_check_enabled} onCheckedChange={(v) => save({ size_offer_charge_check_enabled: v })} />
+              <Label htmlFor="size-offer-charge-check" className="text-xs">Conferir o lote na hora de gerar o Pix ou cobrar o cartão</Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch id="size-offer-cancel-pix" checked={!!cfg.size_offer_cancel_pix_enabled} onCheckedChange={(v) => save({ size_offer_cancel_pix_enabled: v })} />
+              <Label htmlFor="size-offer-cancel-pix" className="text-xs">Lote acabou: cancelar o Pix pendente dos outros carrinhos e segurar pagamento que chegar depois</Label>
             </div>
           </div>
 

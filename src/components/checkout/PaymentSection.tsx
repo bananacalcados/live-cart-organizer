@@ -86,6 +86,7 @@ export const calculateInstallmentAmount = calcInstallment;
 export function StepPayment({
   orderId,
   amount,
+  pixAmountOverride,
   products,
   form,
   installmentConfig,
@@ -105,6 +106,8 @@ export function StepPayment({
   initialMethod?: "pix" | "card" | "debit" | null;
   orderId: string;
   amount: number;
+  /** Valor do Pix já calculado no servidor (pedido com item de oferta por tamanho). Sem ele, vale a conta de sempre. */
+  pixAmountOverride?: number;
   products: OrderProduct[];
   form: CustomerFormData;
   installmentConfig: InstallmentConfig;
@@ -141,7 +144,9 @@ export function StepPayment({
   }, [orderId]);
 
   const pixDiscountAmount = pixDiscountPercent > 0 ? amount * (pixDiscountPercent / 100) : 0;
-  const pixAmount = Math.round((amount - pixDiscountAmount) * 100) / 100;
+  const pixFromServer = typeof pixAmountOverride === "number";
+  const pixAmount = pixFromServer ? (pixAmountOverride as number) : Math.round((amount - pixDiscountAmount) * 100) / 100;
+  const showPixValue = pixFromServer ? pixAmount < amount - 0.004 : pixDiscountPercent > 0;
 
   return (
     <div className="space-y-4">
@@ -256,7 +261,7 @@ export function StepPayment({
                    <span className="text-sm font-semibold">Pix</span>
                  </div>
                </div>
-               {pixDiscountPercent > 0 && (
+               {!pixFromServer && pixDiscountPercent > 0 && (
                  <Badge className="bg-green-600 text-white text-[8px] px-1.5 py-0.5 border-0 font-bold leading-none">
                    {pixDiscountPercent}% OFF
                  </Badge>
@@ -265,7 +270,7 @@ export function StepPayment({
 
              {selectedMethod === "pix" && (
                <div className="animate-in slide-in-from-top-2 duration-200 border border-border rounded-lg p-4 bg-card">
-                 {pixDiscountPercent > 0 && (
+                 {showPixValue && (
                    <div className="mb-3">
                      <p className="text-sm text-muted-foreground">A confirmação de pagamento é realizada em poucos minutos. Utilize o aplicativo do seu banco para pagar.</p>
                      <p className="text-base font-bold text-green-600 mt-2">

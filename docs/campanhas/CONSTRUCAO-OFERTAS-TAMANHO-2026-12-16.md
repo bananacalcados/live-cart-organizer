@@ -11,7 +11,7 @@
 | --- | --- | --- |
 | `size_offer_enabled` | false | Vitrine por número, público e conferência do lote |
 | `size_offer_buttons_enabled` | false | Respostas dos botões do template |
-| `size_offer_price_mode` | `acompanha_oferta` | `acompanha_oferta` ou `preco_visto` |
+| `size_offer_price_mode` | `acompanha_oferta` | Só no banco; o painel não oferece mais `preco_visto` |
 | `size_offer_control_pct` | 0 | Percentual configurável 0–50, só na escala |
 | `public_catalog_enabled` | já existente | Também precisa estar ligado para abrir vitrine |
 
@@ -56,22 +56,74 @@ A criação na Meta precisa só dos textos. O sistema aceita `msg.type='button'`
 ```
 Webhook oficial verifica assinatura, grava mensagem e chama `campanha-oferta-botao` somente para esses botões. Handler exige chamada interna/admin, mensagem recebida comprovada e instância exata do evento. Banco reserva antes do envio: envio incerto nunca é repetido automaticamente. O link é enviado como texto depois do Quero, não é o link de um botão URL. A categoria/aprovação é decidida pela Meta; não foi consultada nem criado template nesta entrega.
 
-## Pagamentos — SOMENTE DESENHO, aguardando ok
-### (a) Oferta + desconto do Pix
-Nova chave proposta `size_offer_pix_rule_enabled=false`, além de `size_offer_enabled`, somente item com `size_offer`.
-- Helper novo compartilhado resolve item por item: até 10% aplica desconto Pix sobre preço da oferta; acima de 10% mantém só oferta. Mantém bloqueio com cashback/voucher e valores autoritativos do servidor.
-- Pontos a tocar com autorização: `mercadopago-create-pix` (143,288–315), `split-payment` (get/setup), `live-selfservice` (mapOrder/pix_total), `live-member-area` (1068–1070), `PaymentSection` e exibições de Pix/parcelas na área de membros/carrinho. Auditar também textos de total Pix nos chats.
-- Testar carrinho misto, frete, voucher/cashback, oferta 10% e 10,01%, parcelas divididas e arredondamento. Risco: exibição e gateway cobrarem valores diferentes ou mexer em charge já criada. Não recalcular cobrança persistida, não alterar cascata/idempotência/congelamento.
-### (b) Cancelar Pix quando lote acaba
-Chave proposta `size_offer_cancel_pix_enabled=false`, apenas evento+pedido com marca de oferta.
-- Adaptador isolado novo para cancelamento de cobrança pendente; identificar a conta e Pix exatos por `orders.mercadopago_payment_id`, `mp_account_id` e `gateway_snapshot`. Reconsultar provedor, cancelar apenas pendente/cancelável; se aprovado/estado incerto, registrar para equipe, nunca fingir cancelamento.
-- A invalidação do lote criaria tarefa persistida pequena; trabalhador existente ou chamada dirigida processa, sem cron novo de minuto. Estado confirmado/erro auditado antes de avisar que cancelou.
-- Pontos previstos: RPC de invalidação de ofertas, novo worker/adaptador em `_shared`, `mercadopago-create-pix` (revalidação antes de criar), `live-selfservice` e página do carrinho (aviso), polling/webhook apenas para conciliar status de Pix específico invalidado. Avaliar AustPay somente se esse pedido tiver Pix desse provedor.
-- Risco: corrida aprovação × cancelamento, falha de rede e Pix antigo continuar pagável. Nunca tocar correções de pagamento duplicado, webhook de liquidação ou idempotência sem autorização adicional.
+## Pagamentos — CONSTRUÍDO em 16/12/2026 (ok explícito do Matthews: "E com relação ao resto pode pedir sim")
+Tudo com chave própria por evento, desligada por padrão, e só para pedido com item de oferta ainda valendo (marca `size_offer` no item + `campanha_oferta_pedido_itens`). Pedido sem item de oferta não faz nenhuma consulta nova nas funções de cobrança e sai com o mesmo valor.
 
-**Limitação atual do caminho B:** não cancela Pix no provedor e não impede pagamento iniciado em tela já aberta/fora da página. Pode haver corrida entre conferência e cobrança. Carrinho esgotado mostra aviso para não usar Pix antigo; não promete cancelamento financeiro.
+| Chave (events) | Padrão | O que liga |
+| --- | --- | --- |
+| `size_offer_pix_rule_enabled` | false | (a) Pix por item |
+| `size_offer_cancel_pix_enabled` | false | (b) cancelar Pix pendente + marca "pago após lote esgotado" |
+| `size_offer_charge_check_enabled` | false | (c) conferência do lote antes de cobrar |
+
+Todas dependem de `size_offer_enabled`. Ficam no painel Ofertas por tamanho, bloco "Pagamento dos pedidos com oferta".
+
+### Decisão 7 confirmada — preço no carrinho
+O carrinho SEMPRE acompanha a oferta do dia (sobe, desce ou volta ao cheio). A opção "fica o preço que ela viu" saiu do painel; `size_offer_price_mode` continua no banco (padrão `acompanha_oferta`), sem tela.
+- Aviso na vitrine: "Preço promocional válido só enquanto durar o lote. São poucos pares: quando o lote acabar, o preço volta ao normal."
+- Aviso no carrinho: "Oferta de lote: o preço promocional vale só enquanto houver pares. Se o lote acabar antes do pagamento, o preço volta ao normal."
+
+### (a) Pix por item — `_shared/size-offer-pix.ts` (conta única: `offerPixTotals`)
+- Item normal: Pix de sempre. Oferta até 10% (inclusive; 10% arredondado no centavo, ex.: 459,99 → 413,99): ganha o Pix. Acima de 10%: só a oferta.
+- Oferta + Pix abaixo do custo: o item fica sem Pix. Custo não encontrado: sem Pix (fecha a favor da loja).
+- Frete entra no Pix como hoje enquanto houver algum item com direito; pedido só com oferta acima de 10% paga o total cheio no Pix.
+- Cashback/voucher continuam anulando o Pix do pedido. Desconto do pedido e prêmio da roleta são rateados antes.
+- Pontos ligados à conta única: `mercadopago-create-pix` (cobrança), `live-selfservice` (carrinho e tela do pedido), `live-member-area`, `live-catalog`, `split-payment` (percentual efetivo das partes), `WhatsAppChat` ({{total_pix}}/{{desconto_pix}}) e `PaymentSection` dentro do carrinho (recebe o valor do servidor).
+- Erro ao ler a regra: a cobrança é recusada ("tente de novo"); as telas mostram o total sem prometer desconto.
+- Casos "10% + Pix fura o custo" na foto: a fotografia ainda está vazia (0 linhas em 16/12 20h UTC), então hoje são 0. Consulta para depois da foto:
+```sql
+SELECT count(*) FROM campanha_oferta_snapshot s JOIN pos_products p ON p.id = s.product_id
+WHERE s.snapshot_date = (SELECT max(snapshot_date) FROM campanha_oferta_snapshot)
+  AND s.store_id = '1c08a9d8-fc12-4657-8ecf-d442f0c0e9f2' AND s.regra_aplicada IS NOT NULL AND s.pares_em_oferta > 0 AND COALESCE(s.tem_foto,false)
+  AND round(s.preco_com_desconto*100) >= floor(round(s.preco_cheio*100)*0.9)   -- oferta até 10%
+  AND round(s.preco_com_desconto*0.95, 2) < p.cost_price;                       -- com Pix de 5% ficaria abaixo do custo
+```
+
+### (b) Cancelar o Pix quando o lote acaba
+- Último par pago → gatilho já existente invalida os outros carrinhos e, com a chave, grava em `campanha_oferta_pix_cancelamentos` cada Pix pendente (mesmo id do `gateway_snapshot`) e chama `campanha-oferta-cancelar-pix` com o segredo interno. Sem cron novo; fila pendente é varrida na chamada seguinte (até 3 tentativas).
+- Cancelador (`processPixCancel`): consulta o Mercado Pago, confere que a cobrança é do pedido, cancela só pendente e só registra "cancelado" com a confirmação do provedor. Pago, situação desconhecida ou erro → `payment_review_required` (Admin > Pagamentos para conferir, com o motivo). Nunca estorna.
+- Pagamento que chega mesmo assim: gatilho BEFORE `trg_orders_size_offer_hold` grava `orders.size_offer_hold` (motivo `pago_apos_lote_esgotado`) e `payment_review_required`. Pedido marcado não baixa estoque (`trg_online_order_stock_movement` ganhou a condição) e `event-order-route-to-pos` não cria venda/Expedição. Admin resolve: estorna pela tela normal, ou "Liberar para a Expedição" (RPC `campanha_oferta_hold_liberar`).
+- Corrida de dois pagamentos do último par: trava por produto dentro do gatilho; o segundo espera e sai marcado.
+- Provedores: Mercado Pago permite cancelar Pix pendente (PUT status=cancelled). Único provedor de Pix da vitrine. AustPay/Appmax/Pagar.me/Vindi não geram Pix nesse fluxo; cartão não tem "pendente" para cancelar aqui.
+
+### (c) Conferência antes da cobrança
+- `campanha_oferta_cobranca_check` (só servidor) reprecifica/remove pelo lote do dia e recusa a cobrança se algo mudou. Chamado em `mercadopago-create-pix` (antes de reservar prêmio/criar cobrança) e em `pagarme-create-charge` (logo após ler o pedido; se já existe cobrança aprovada/em análise, não confere e deixa a guarda de sempre responder).
+
+### Arquivos de pagamento tocados
+`mercadopago-create-pix/index.ts` (2 blocos + marca no snapshot), `pagarme-create-charge/index.ts` (1 bloco de conferência), `split-payment/index.ts` (percentual), `event-order-route-to-pos/index.ts` (segura pedido marcado), `PaymentSection.tsx` (prop opcional `pixAmountOverride`). NÃO tocados: guarda de duplicidade, idempotência, void, `payment-webhook`, `mercadopago-check-payment`, `webhook-verification`, cascata.
+
+### O que passa a rodar para pedido normal
+- Funções de cobrança/telas: nada (a decisão é pelo item no próprio pedido já carregado). `split-payment` e `event-order-route-to-pos` só leem colunas a mais na leitura que já faziam.
+- Banco, no instante em que um pedido vira pago: uma leitura por índice em `campanha_oferta_pedido_itens` (vazia) no gatilho novo, além da checagem que já existia. Nenhuma escrita.
+
+### Não garantido / não exercitado
+- Nenhuma cobrança, Pix ou cancelamento real foi feito: provedor simulado nos testes. O cancelamento real no Mercado Pago precisa ser visto no teste do Matthews.
+- Não há reserva de par: duas clientes podem gerar Pix do último par; a segunda cai no cancelamento ou na marca.
+- Cancelador fora do ar: fila fica pendente sem reprocesso automático até o próximo lote esgotado; o pagamento tardio continua protegido pela marca.
+- Pedido marcado ainda recebe a confirmação automática de pagamento e segue as rotinas de pós-pagamento que não são estoque/Expedição (cashback, convite do catálogo, Meta).
+- Checkout transparente fora do carrinho (`/checkout`) e pagamento dividido não fazem a conferência (c); o valor cobrado no Pix é sempre o do servidor, mas a tela do `/checkout` ainda mostra a conta antiga antes de gerar.
+- Desconto do pedido (cupom/prêmio) pode levar item abaixo do custo independentemente do Pix; a trava de custo cobre só oferta + Pix.
+
+### Conferir no teste individual do Matthews
+1. Ligar as 3 chaves no evento de teste. Item com oferta de 10%: carrinho mostra Pix com 5%; item acima de 10%: "no Pix" igual ao cartão; misto: Pix só na parte com direito. Valor do QR = valor da tela.
+2. Lote de 1 par, dois carrinhos (A e B), gerar Pix em B, pagar A: B perde o item em até 30 s e o Pix de B aparece cancelado no app do banco/Mercado Pago; registro em `campanha_oferta_pix_cancelamentos` = cancelado.
+3. Tentar gerar Pix/cartão em carrinho com lote esgotado: recusa com mensagem.
+4. Só se ele quiser testar a corrida: pagar um Pix antigo antes do cancelamento → pedido em Pagamentos para conferir como "Pago após lote esgotado", fora da Expedição; estornar pela tela normal.
+
+### Desfazer
+`docs/campanhas/DESFAZER-OFERTAS-PAGAMENTO-2026-12-16.sql` (desliga as chaves; opcionalmente volta gatilhos/função ao estado anterior, sem apagar histórico).
 
 ## Provas e publicação
+- Parte de pagamento: 17 testes novos da regra/cancelamento (provedor simulado), prova SQL `src/test/sizeOfferPayment.database.sql` em banco descartável, respostas reais de 4 pedidos normais iguais byte a byte antes/depois (carrinho e pagamento dividido).
 - 39 testes Vitest passaram; provas SQL em banco descartável (15 grupos + escrita atômica, conflito de versão, invalidar carrinhos e cashback).
 - Navegador com respostas fictícias: chave desligada, escolher/trocar número, de/por, último par, sacola preservada, carrinho esgotado sem botão de pagamento, aviso de item removido.
 - Função implantada de live real com chave desligada: abertura antes/depois byte a byte igual, inclusive enviando número 36. Botão sem autenticação 401; webhook sem verificação 403.

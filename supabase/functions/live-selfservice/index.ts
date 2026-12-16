@@ -16,6 +16,7 @@ import { resolveOrderChoice, choiceIdentity } from "../_shared/selfservice-order
 import { resolveEventNumber } from "../_shared/event-sender.ts";
 import { registrationAddressFieldError } from "../_shared/registration-address.ts";
 import { registrationCustomerIds } from "../_shared/registration-customer.ts";
+import { activeOfferProductId, hasSizeOfferItem, offerPixTotals, type OfferPixRule } from "../_shared/size-offer-pix.ts";
 
 const PUBLIC_BASE = "https://checkout.bananacalcados.com.br";
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -409,7 +410,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
 
     const { data: ev } = await sb
       .from("events")
-      .select("id, name, operation_mode, whatsapp_number_id, installment_max, installment_min_value, self_service_prize_name, self_service_prize_image_url, self_service_registration_minutes, self_service_product_notice, self_service_lifetime_registration_enabled, self_service_hide_order_on_registration, self_service_ask_shoe_size, capi_advanced_matching, google_rating_text, google_profile_url, size_offer_enabled")
+      .select("id, name, operation_mode, whatsapp_number_id, installment_max, installment_min_value, self_service_prize_name, self_service_prize_image_url, self_service_registration_minutes, self_service_product_notice, self_service_lifetime_registration_enabled, self_service_hide_order_on_registration, self_service_ask_shoe_size, capi_advanced_matching, google_rating_text, google_profile_url, size_offer_enabled, size_offer_pix_rule_enabled")
       .eq("self_service_slug", slug)
       .maybeSingle();
     if (!ev || ev.operation_mode !== MODE) return json({ ok: false, error: "not_found" }, 404);
@@ -444,9 +445,29 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
       google_url: ev.google_profile_url || null,
     };
 
+    // Ofertas por tamanho (chave do evento): Pix por item, pela conta única de _shared/size-offer-pix.ts.
+    // Sem a chave ou sem item de oferta, nada é consultado e a conta do Pix é a de sempre.
+    const offerPixOn = (ev as any).size_offer_enabled === true && (ev as any).size_offer_pix_rule_enabled === true;
+    let offerPixRule: OfferPixRule | null = null;
+    const primeOfferPix = async (list: any[]) => {
+      if (!offerPixOn) return;
+      const ids = [...new Set((list || []).flatMap((x: any) => Array.isArray(x?.products) ? x.products.map(activeOfferProductId) : []).filter(Boolean))];
+      if (!ids.length) return;
+      const { data, error } = await sb.rpc("campanha_oferta_pix_contexto", { p_event_id: ev.id, p_product_ids: ids });
+      if (error || (data as any)?.enabled !== true) { if (error) console.error("[live-selfservice] regra do Pix da oferta", error); return; }
+      const costs: Record<string, number> = { ...(offerPixRule?.costs || {}) };
+      for (const [k, v] of Object.entries(((data as any).costs || {}) as Record<string, unknown>)) costs[k.toLowerCase()] = Number(v) || 0;
+      offerPixRule = { costs };
+    };
     const mapOrder = (o: any) => {
       const tot = orderTotal(o);
       const noPix = !!o.cashback_id || Number(o.cashback_amount || 0) > 0 || !!o.voucher_id || Number(o.voucher_amount || 0) > 0;
+      // Pedido com item de oferta e regra ligada: sem a regra carregada não promete desconto de Pix (a cobrança decide).
+      const offerPixOrder = offerPixOn && hasSizeOfferItem(o.products);
+      const offerPix = offerPixOrder && offerPixRule ? offerPixTotals({
+        products: o.products, discountType: o.discount_type, discountValue: o.discount_value,
+        shipping: o.free_shipping ? 0 : Number(o.shipping_cost || 0), pixPct, noPix, rule: offerPixRule,
+      }) : null;
       return {
         id: o.id,
         products: (() => {
@@ -468,7 +489,8 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
           });
         })(),
         total: tot,
-        pix_total: noPix || !pixPct ? tot : Math.round(tot * (1 - pixPct / 100) * 100) / 100,
+        pix_total: offerPixOrder ? (offerPix ? offerPix.pixTotal : tot) : noPix || !pixPct ? tot : Math.round(tot * (1 - pixPct / 100) * 100) / 100,
+        ...(offerPixOrder ? { pix_rule: true } : {}),
         created_at: o.created_at,
         payment_window_expires_at: o.payment_window_expires_at,
         registered_at: o.registered_at,
@@ -544,6 +566,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
         .select(cartOrderColumns)
         .eq("id", orderId).eq("event_id", ev.id).maybeSingle();
       let o = loadedOrder;
+      if (o) await primeOfferPix([o]);
       const sizeOfferOn = (ev as any).size_offer_enabled === true;
       const vitrinePath = `/pedido/${slug}/vitrine`;
       // Ofertas por tamanho: carrinho que perdeu todos os itens do lote mostra "a oferta acabou" em vez de link inválido.
@@ -847,6 +870,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
       const { data: currentAccess } = await sb.from("live_selfservice_accesses").select("metadata, entered_phone")
         .eq("id", acc.id).eq("event_id", ev.id).maybeSingle();
       if (!currentAccess || normalizeBrPhone(currentAccess.entered_phone) !== phone) return json({ ok: false, error: "Identifique seu WhatsApp novamente." }, 409);
+      await primeOfferPix(orders);
       const selectedId = orders[0]?.id || null;
       const { error: saveError } = await sb.from("live_selfservice_accesses").update({
         instagram: igHint, order_ids: orders.map((o: any) => o.id),

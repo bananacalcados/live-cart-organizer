@@ -21,6 +21,14 @@ describe('painel das ofertas',()=>{
  await waitFor(()=>expect(h.update).toHaveBeenCalledWith({hidden:true}));
  expect(h.insert).not.toHaveBeenCalled();
  });
+ it('não oferece mais "fica o preço que ela viu" e as chaves de pagamento nascem desligadas',async()=>{
+ h.enabled=true;render(<SizeOfferPanel eventId='ev'/>);
+ await screen.findByText(/Sempre acompanha a oferta do dia/);
+ expect(screen.queryByText('Fica o preço que ela viu')).toBeNull();
+ for(const name of [/Pix por item/,/Conferir o lote na hora/,/cancelar o Pix pendente/]) expect(screen.getByRole('switch',{name}).getAttribute('aria-checked')).toBe('false');
+ fireEvent.click(screen.getByRole('switch',{name:/Pix por item/}));
+ await waitFor(()=>expect(h.update).toHaveBeenCalledWith({size_offer_pix_rule_enabled:true}));
+ });
  it('aceita preço digitado com ponto sem multiplicar por cem',async()=>{
  h.enabled=true;render(<SizeOfferPanel eventId='ev'/>);
  const input=await screen.findByLabelText('Preço da oferta');

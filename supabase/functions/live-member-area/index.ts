@@ -7,6 +7,7 @@ import { sendAccessCode, verifyAccessCode } from "../_shared/access-code.ts";
 import { logCheckoutFailure } from "../_shared/checkout-failure-log.ts";
 import { redeemMagicLink } from "../_shared/member-magic-link.ts";
 import { saveMetaAttribution, buildFbc } from "../_shared/meta-attribution-memory.ts";
+import { hasSizeOfferItem, loadOfferPixRule, offerPixTotals, type OfferPixResult } from "../_shared/size-offer-pix.ts";
 
 
 const corsHeaders = {
@@ -774,6 +775,21 @@ Deno.serve(withAccessLog("live-member-area", async (req) => {
         fulfillmentP,
       ]);
 
+      // Ofertas por tamanho (chave do evento): Pix por item pela conta única. Pedido sem item de oferta não consulta nada.
+      let offerPixMA: OfferPixResult | null = null;
+      let offerPixUnknown = false;
+      if (order && !order.is_paid && pixPct && hasSizeOfferItem(order.products)) {
+        try {
+          const offerRule = await loadOfferPixRule(supabase, order);
+          if (offerRule) offerPixMA = offerPixTotals({
+            products: order.products, discountType: order.discount_type, discountValue: order.discount_value,
+            shipping: orderShipping(order), pixPct,
+            noPix: !!(order.cashback_id || Number(order.cashback_amount || 0) > 0 || order.voucher_id || Number(order.voucher_amount || 0) > 0),
+            rule: offerRule,
+          });
+        } catch (e) { offerPixUnknown = true; console.error("[member-area] regra do Pix da oferta", e); }
+      }
+
       // ── Prêmios ativos da roleta (não usados e dentro da validade).
       const prizes = (prizeRows || []).map((p: any) => ({
         id: p.id,
@@ -1065,9 +1081,9 @@ Deno.serve(withAccessLog("live-member-area", async (req) => {
 
                 total: tot,
                 // Pedido com cashback não ganha o desconto extra de Pix (desconto em dobro).
-                pix_discount_percent: (order.cashback_id || Number(order.cashback_amount || 0) > 0 || order.voucher_id || Number(order.voucher_amount || 0) > 0) ? 0 : pixPct,
-                pix_discount: (order.cashback_id || Number(order.cashback_amount || 0) > 0 || order.voucher_id || Number(order.voucher_amount || 0) > 0) ? 0 : (pixPct ? Math.round(tot * (pixPct / 100) * 100) / 100 : 0),
-                pix_total: (order.cashback_id || Number(order.cashback_amount || 0) > 0 || order.voucher_id || Number(order.voucher_amount || 0) > 0) ? tot : (pixPct ? Math.round(tot * (1 - pixPct / 100) * 100) / 100 : tot),
+                pix_discount_percent: offerPixMA ? Math.round(offerPixMA.effectivePct * 10) / 10 : offerPixUnknown ? 0 : ((order.cashback_id || Number(order.cashback_amount || 0) > 0 || order.voucher_id || Number(order.voucher_amount || 0) > 0) ? 0 : pixPct),
+                pix_discount: offerPixMA ? offerPixMA.pixDiscount : offerPixUnknown ? 0 : ((order.cashback_id || Number(order.cashback_amount || 0) > 0 || order.voucher_id || Number(order.voucher_amount || 0) > 0) ? 0 : (pixPct ? Math.round(tot * (pixPct / 100) * 100) / 100 : 0)),
+                pix_total: offerPixMA ? offerPixMA.pixTotal : offerPixUnknown ? tot : ((order.cashback_id || Number(order.cashback_amount || 0) > 0 || order.voucher_id || Number(order.voucher_amount || 0) > 0) ? tot : (pixPct ? Math.round(tot * (1 - pixPct / 100) * 100) / 100 : tot)),
                 is_paid: !!order.is_paid,
                 confirmed_at: order.customer_confirmed_at,
                 items_signature: itemsSignature(order),

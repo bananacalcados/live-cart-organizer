@@ -9,6 +9,7 @@ import { buildMpHeaders, mpGetPayment } from "../_shared/mp-http.ts";
 import { EXACT_TOLERANCE, expectedOrderAmounts, orderTolerance, requestIp, securityEvent } from "../_shared/webhook-verification.ts";
 import { requireAuth } from "../_shared/requireAuth.ts";
 import { approveSplitPart, splitPaymentEnabled, SPLIT_REF_PREFIX } from "../_shared/split-payment.ts";
+import { hasSizeOfferItem, loadOfferPixRule, offerPixTotals } from "../_shared/size-offer-pix.ts";
 
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -49,6 +50,21 @@ async function loadSplit(sb: any, splitId: string) {
   return data;
 }
 
+/**
+ * Ofertas por tamanho (chave do evento): no pedido com item de oferta o desconto do Pix vale só para os itens com direito,
+ * então o percentual das partes vira o percentual efetivo do pedido (conta única de _shared/size-offer-pix.ts).
+ * Pedido sem item de oferta: devolve o mesmo percentual, sem nenhuma consulta. Na dúvida, não dá desconto de Pix.
+ */
+async function offerPixPct(sb: any, ord: any, pct: number): Promise<number> {
+  if (!(pct > 0) || !ord || !hasSizeOfferItem(ord.products)) return pct;
+  try {
+    const rule = await loadOfferPixRule(sb, ord);
+    if (!rule) return pct;
+    return offerPixTotals({ products: ord.products, discountType: ord.discount_type, discountValue: ord.discount_value,
+      shipping: ord.free_shipping ? 0 : Number(ord.shipping_cost || 0), pixPct: pct, rule }).effectivePct;
+  } catch (e) { console.error("[split-payment] regra do Pix da oferta", e); return 0; }
+}
+
 Deno.serve(withAccessLog("split-payment", async (req) => {
   const banDenied = await guardPurchaseRequest(req, 'split'); if (banDenied) return banDenied;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -85,11 +101,12 @@ Deno.serve(withAccessLog("split-payment", async (req) => {
       }
       if (orderId && !hasVps) {
         // Pedido com cashback não ganha o desconto extra de Pix (desconto em dobro).
-        const { data: ord } = await sb.from("orders").select("cashback_id, cashback_amount, voucher_id, voucher_amount").eq("id", orderId).maybeSingle();
+        const { data: ord } = await sb.from("orders").select("cashback_id, cashback_amount, voucher_id, voucher_amount, event_id, products, discount_type, discount_value, free_shipping, shipping_cost").eq("id", orderId).maybeSingle();
         const hasCashback = !!ord?.cashback_id || Number(ord?.cashback_amount || 0) > 0 || !!ord?.voucher_id || Number(ord?.voucher_amount || 0) > 0;
         if (!hasCashback) {
           const { data: st } = await sb.from("app_settings").select("value").eq("key", "pix_discount_percent").maybeSingle();
           pix = parseFloat(String(st?.value ?? 0)) || 0;
+          pix = await offerPixPct(sb, ord, pix);
         }
       }
       return json({ enabled, parts: data || [], pix_discount_pct: pix });
@@ -130,11 +147,12 @@ Deno.serve(withAccessLog("split-payment", async (req) => {
       // Pedido com cashback não ganha o desconto extra de Pix (desconto em dobro).
       let pixPct = 0;
       if (orderId && !hasVps) {
-        const { data: ord } = await sb.from("orders").select("cashback_id, cashback_amount, voucher_id, voucher_amount").eq("id", orderId).maybeSingle();
+        const { data: ord } = await sb.from("orders").select("cashback_id, cashback_amount, voucher_id, voucher_amount, event_id, products, discount_type, discount_value, free_shipping, shipping_cost").eq("id", orderId).maybeSingle();
         const hasCashback = !!ord?.cashback_id || Number(ord?.cashback_amount || 0) > 0 || !!ord?.voucher_id || Number(ord?.voucher_amount || 0) > 0;
         if (!hasCashback) {
           const { data: st } = await sb.from("app_settings").select("value").eq("key", "pix_discount_percent").maybeSingle();
           pixPct = Math.min(20, Math.max(0, parseFloat(String(st?.value ?? 0)) || 0));
+          pixPct = await offerPixPct(sb, ord, pixPct);
         }
       }
       const rows = [];

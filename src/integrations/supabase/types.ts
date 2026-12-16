@@ -3175,6 +3175,60 @@ export type Database = {
           },
         ]
       }
+      campanha_oferta_pix_cancelamentos: {
+        Row: {
+          attempts: number
+          created_at: string
+          done_at: string | null
+          event_id: string
+          id: string
+          last_error: string | null
+          order_id: string
+          payment_id: string
+          provider_status: string | null
+          status: string
+          trigger_order_id: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          created_at?: string
+          done_at?: string | null
+          event_id: string
+          id?: string
+          last_error?: string | null
+          order_id: string
+          payment_id: string
+          provider_status?: string | null
+          status?: string
+          trigger_order_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          done_at?: string | null
+          event_id?: string
+          id?: string
+          last_error?: string | null
+          order_id?: string
+          payment_id?: string
+          provider_status?: string | null
+          status?: string
+          trigger_order_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "campanha_oferta_pix_cancelamentos_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       campanha_oferta_publico: {
         Row: {
           campanha: string
@@ -9426,8 +9480,11 @@ export type Database = {
           self_service_slug: string | null
           setup_completed: boolean
           size_offer_buttons_enabled: boolean
+          size_offer_cancel_pix_enabled: boolean
+          size_offer_charge_check_enabled: boolean
           size_offer_control_pct: number
           size_offer_enabled: boolean
+          size_offer_pix_rule_enabled: boolean
           size_offer_price_mode: string
           start_date: string | null
           store_ids: string[] | null
@@ -9506,8 +9563,11 @@ export type Database = {
           self_service_slug?: string | null
           setup_completed?: boolean
           size_offer_buttons_enabled?: boolean
+          size_offer_cancel_pix_enabled?: boolean
+          size_offer_charge_check_enabled?: boolean
           size_offer_control_pct?: number
           size_offer_enabled?: boolean
+          size_offer_pix_rule_enabled?: boolean
           size_offer_price_mode?: string
           start_date?: string | null
           store_ids?: string[] | null
@@ -9585,8 +9645,11 @@ export type Database = {
           self_service_slug?: string | null
           setup_completed?: boolean
           size_offer_buttons_enabled?: boolean
+          size_offer_cancel_pix_enabled?: boolean
+          size_offer_charge_check_enabled?: boolean
           size_offer_control_pct?: number
           size_offer_enabled?: boolean
+          size_offer_pix_rule_enabled?: boolean
           size_offer_price_mode?: string
           start_date?: string | null
           store_ids?: string[] | null
@@ -18884,6 +18947,7 @@ export type Database = {
           shipping_type: string | null
           shopify_order_id: string | null
           shopify_order_name: string | null
+          size_offer_hold: Json | null
           stage: string
           stage_atendimento: string | null
           updated_at: string
@@ -18973,6 +19037,7 @@ export type Database = {
           shipping_type?: string | null
           shopify_order_id?: string | null
           shopify_order_name?: string | null
+          size_offer_hold?: Json | null
           stage?: string
           stage_atendimento?: string | null
           updated_at?: string
@@ -19061,6 +19126,7 @@ export type Database = {
           shipping_type?: string | null
           shopify_order_id?: string | null
           shopify_order_name?: string | null
+          size_offer_hold?: Json | null
           stage?: string
           stage_atendimento?: string | null
           updated_at?: string
@@ -34941,6 +35007,41 @@ export type Database = {
       campanha_oferta_cashback_base: {
         Args: { p_order_id: string; p_paid: number }
         Returns: number
+      }
+      campanha_oferta_cobranca_check: {
+        Args: { p_order_id: string }
+        Returns: Json
+      }
+      campanha_oferta_hold_liberar: {
+        Args: { p_order_id: string }
+        Returns: Json
+      }
+      campanha_oferta_pix_cancel_claim: {
+        Args: { p_limit?: number }
+        Returns: {
+          attempts: number
+          created_at: string
+          done_at: string | null
+          event_id: string
+          id: string
+          last_error: string | null
+          order_id: string
+          payment_id: string
+          provider_status: string | null
+          status: string
+          trigger_order_id: string | null
+          updated_at: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "campanha_oferta_pix_cancelamentos"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      campanha_oferta_pix_contexto: {
+        Args: { p_event_id: string; p_product_ids: string[] }
+        Returns: Json
       }
       campanha_oferta_publico_montar: {
         Args: {

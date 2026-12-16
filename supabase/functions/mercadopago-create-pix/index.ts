@@ -10,6 +10,7 @@ import { logCheckoutFailure } from "../_shared/checkout-failure-log.ts";
 import { resolveAndReservePrize } from "../_shared/prize-discount.ts";
 import { assertNoChargebackBlock } from "../_shared/chargeback-guard.ts";
 import { getAustpayConfig, isAustpayEnabled } from "../_shared/austpay.ts";
+import { loadOfferPixRule, offerChargeCheck, offerPixTotals, type OfferPixResult } from "../_shared/size-offer-pix.ts";
 
 /**
  * Degrau seguinte da cascata de PIX: tenta a AustPay quando o Mercado Pago
@@ -210,6 +211,17 @@ serve(withAccessLog("mercadopago-create-pix", async (req) => {
       console.log(`Using pos_sales fallback for PIX, sale ${orderId}, ${products.length} items, shipping: ${shippingAmount}`);
     }
 
+    // Ofertas por tamanho (chave do evento): confere o lote na hora, antes de reservar prêmio ou criar a cobrança.
+    // Pedido sem item de oferta não faz nenhuma consulta aqui.
+    if (order) {
+      const offerCheck = await offerChargeCheck(supabase, String(orderId), products);
+      if (!offerCheck.ok) {
+        return new Response(JSON.stringify({ error: offerCheck.message, [offerCheck.reason]: true }), {
+          status: 409, headers: { ...getCorsHeaders(req), "Content-Type": "application/json" },
+        });
+      }
+    }
+
     // ℹ️ Checagem de estoque apenas informativa (não bloqueia o pagamento).
     // A validação de estoque acontece no momento da criação do pedido (módulo Eventos).
     try {
@@ -308,8 +320,23 @@ serve(withAccessLog("mercadopago-create-pix", async (req) => {
       pixDiscountPct = 0;
     }
 
+    // Ofertas por tamanho (chave do evento): Pix por item — oferta até 10% soma com o Pix, acima de 10% não.
+    // Só entra quando o pedido tem item de oferta; nos demais a conta abaixo é a de sempre.
+    let offerPix: OfferPixResult | null = null;
+    if (pixDiscountPct > 0 && order) {
+      const offerRule = await loadOfferPixRule(supabase, order);
+      if (offerRule) {
+        offerPix = offerPixTotals({
+          products, discountType, discountValue, extraDiscount: prize ? prize.discountAmount : 0,
+          shipping: shippingAmount, pixPct: pixDiscountPct, rule: offerRule,
+        });
+        totalAmount = offerPix.pixTotal;
+        console.log(`[mp-pix] Regra do Pix da oferta: -R$ ${offerPix.pixDiscount.toFixed(2)} → total R$ ${totalAmount.toFixed(2)}`);
+      }
+    }
+
     // Apply PIX-specific discount (e.g. "5% OFF no PIX") so cobrança casa com o exibido no checkout
-    if (pixDiscountPct > 0) {
+    if (!offerPix && pixDiscountPct > 0) {
       const pixDiscount = Math.round(totalAmount * (pixDiscountPct / 100) * 100) / 100;
       totalAmount = Math.round((totalAmount - pixDiscount) * 100) / 100;
       console.log(`[mp-pix] Aplicado desconto PIX ${pixDiscountPct}% (-R$ ${pixDiscount.toFixed(2)}) → total R$ ${totalAmount.toFixed(2)}`);
@@ -468,7 +495,7 @@ serve(withAccessLog("mercadopago-create-pix", async (req) => {
     const updatePayload: any = {
       mercadopago_payment_id: mpId,
       gateway_amount: totalAmount,
-      gateway_snapshot: { gateway: "mercadopago", method: "pix", payment_id: mpId, amount: totalAmount, pix_discount_pct: pixDiscountPct, shipping: shippingAmount, products, discount_type: discountType, discount_value: discountValue, at: new Date().toISOString() },
+      gateway_snapshot: { gateway: "mercadopago", method: "pix", payment_id: mpId, amount: totalAmount, pix_discount_pct: pixDiscountPct, ...(offerPix ? { size_offer_pix: { discount: offerPix.pixDiscount, items: offerPix.items } } : {}), shipping: shippingAmount, products, discount_type: discountType, discount_value: discountValue, at: new Date().toISOString() },
     };
     if (mpAccount.account_id) updatePayload.mp_account_id = mpAccount.account_id;
 

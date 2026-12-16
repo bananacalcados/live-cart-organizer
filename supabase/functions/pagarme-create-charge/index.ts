@@ -13,6 +13,7 @@ import { resolvePayerEmail } from "../_shared/payer-email.ts";
 import { enrichPayerIdentity, isRealFullName } from "../_shared/payer-identity.ts";
 import { resolveAndReservePrize } from "../_shared/prize-discount.ts";
 import { assertNoChargebackBlock } from "../_shared/chargeback-guard.ts";
+import { hasSizeOfferItem, offerChargeCheck } from "../_shared/size-offer-pix.ts";
 import { resolveCardOrder, type CardGateway } from "../_shared/gateway-split.ts";
 import { cachedPaymentResponse } from "../_shared/payment-proof.ts";
 import { categorizeAppmaxTokenizeError, categorizeDecline, friendlyCardFailure, hasGatewayFallback, normalizeFailureCode, type DeclineCategory } from "../_shared/card-failure.ts";
@@ -1315,6 +1316,21 @@ serve(withAccessLog("pagarme-create-charge", async (req) => {
       isPaid = order.is_paid;
       products = order.products as Array<{ title: string; price: number; quantity: number }>;
       orderSource = "orders";
+      // Ofertas por tamanho (chave do evento): confere o lote antes de cobrar o cartão. Pedido sem item de oferta
+      // não faz nenhuma consulta. Se já existe cobrança aprovada ou em análise, quem responde é a guarda de sempre.
+      if (hasSizeOfferItem(products)) {
+        const { data: offerBusy } = await supabase.from("pos_checkout_attempts").select("id")
+          .eq("sale_id", params.orderId).in("status", ["success", "pending"]).limit(1).maybeSingle();
+        if (!offerBusy) {
+          const offerCheck = await offerChargeCheck(supabase, String(params.orderId), products);
+          if (!offerCheck.ok) {
+            return new Response(
+              JSON.stringify({ success: false, error: offerCheck.message, [offerCheck.reason]: true }),
+              { headers: { ...getCorsHeaders(req), "Content-Type": "application/json" } }
+            );
+          }
+        }
+      }
     } else {
       // Fallback: try pos_sales
       const { data: sale, error: saleError } = await supabase

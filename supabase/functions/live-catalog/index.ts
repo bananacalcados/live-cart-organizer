@@ -7,6 +7,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { computeCatalogCashback, yourPrice, type Coupon } from "./cashback.ts";
 import { enabledCatalogVariants } from "../_shared/catalog-availability.ts";
 import { resolveEventNumber } from "../_shared/event-sender.ts";
+import { hasSizeOfferItem, loadOfferPixRule, offerPixTotals } from "../_shared/size-offer-pix.ts";
 
 const PUBLIC_BASE = "https://checkout.bananacalcados.com.br";
 const MODE = "whatsapp_autoatendimento";
@@ -126,6 +127,18 @@ Deno.serve(withAccessLog("live-catalog", async (req) => {
     };
     const { data: pixRow } = await sb.from("app_settings").select("value").eq("key", "pix_discount_percent").maybeSingle();
     const pixPct = Number((pixRow as any)?.value?.percent ?? (pixRow as any)?.value ?? 0) || 0;
+    // Ofertas por tamanho (chave do evento): Pix por item pela conta única; pedido sem item de oferta não entra aqui.
+    const offerPixByOrder = new Map<string, number | null>();
+    const primeOfferPix = async (o: any) => {
+      if (!o || !pixPct || !hasSizeOfferItem(o.products)) return;
+      try {
+        const rule = await loadOfferPixRule(sb, { event_id: (ev as any).id, products: o.products });
+        if (!rule) { offerPixByOrder.delete(o.id); return; }
+        offerPixByOrder.set(o.id, offerPixTotals({ products: o.products, discountType: o.discount_type, discountValue: o.discount_value,
+          shipping: o.free_shipping ? 0 : Number(o.shipping_cost || 0), pixPct,
+          noPix: !!o.cashback_id || Number(o.cashback_amount || 0) > 0, rule }).pixTotal);
+      } catch (e) { console.error("[live-catalog] regra do Pix da oferta", e); offerPixByOrder.set(o.id, null); }
+    };
     const cartOut = (o: any) => {
       const t = orderTotal(o);
       const noPix = !!o.cashback_id || Number(o.cashback_amount || 0) > 0;
@@ -137,7 +150,7 @@ Deno.serve(withAccessLog("live-catalog", async (req) => {
         cashback_applied: Number(o.cashback_amount || 0),
         shipping: { free_shipping: !!o.free_shipping, shipping_cost: Number(o.shipping_cost || 0) },
         total: t.total,
-        pix_total: noPix || !pixPct ? t.total : r2(t.total * (1 - pixPct / 100)),
+        pix_total: offerPixByOrder.has(o.id) ? (offerPixByOrder.get(o.id) ?? t.total) : noPix || !pixPct ? t.total : r2(t.total * (1 - pixPct / 100)),
         paid: false,
       };
     };
@@ -151,7 +164,7 @@ Deno.serve(withAccessLog("live-catalog", async (req) => {
       coupon = await loadCoupon(o?.id ?? null, phone);
       if (o) { const s = await syncCashback(o, coupon); o = s.o; hint = s.r.min_purchase_hint; }
       else if (coupon && coupon.min_purchase > 0) hint = coupon.min_purchase;
-      return { coupon, hint, cart: o ? cartOut(o) : null, last_paid_order_id: null, open: o };
+      return { coupon, hint, cart: o ? (await primeOfferPix(o), cartOut(o)) : null, last_paid_order_id: null, open: o };
     };
     let cashbackPending = false;
     if (L.source_order_id) {
@@ -252,7 +265,7 @@ Deno.serve(withAccessLog("live-catalog", async (req) => {
       const coupon = await loadCoupon(o.id, phone);
       const s = await syncCashback(up.data, coupon);
       if (created) await notifyNewCart(s.o.id);
-      return respond({ coupon, hint: s.r.min_purchase_hint, cart: cartOut(s.o), last_paid_order_id: null, open: s.o });
+      return respond({ coupon, hint: s.r.min_purchase_hint, cart: (await primeOfferPix(s.o), cartOut(s.o)), last_paid_order_id: null, open: s.o });
     }
 
     // remove
@@ -270,7 +283,7 @@ Deno.serve(withAccessLog("live-catalog", async (req) => {
     if (up.error) throw up.error;
     const coupon = await loadCoupon(o.id, phone);
     const s = await syncCashback(up.data, coupon);
-    return respond({ coupon, hint: s.r.min_purchase_hint, cart: cartOut(s.o), last_paid_order_id: null, open: s.o });
+    return respond({ coupon, hint: s.r.min_purchase_hint, cart: (await primeOfferPix(s.o), cartOut(s.o)), last_paid_order_id: null, open: s.o });
 
     // ── Mensagem do carrinho novo (fila anti-spam; envio direto se a fila falhar).
     async function notifyNewCart(orderId: string) {

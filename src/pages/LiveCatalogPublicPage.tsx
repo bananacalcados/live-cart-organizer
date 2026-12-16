@@ -30,6 +30,8 @@ function matchesFocus(p: Product, focusId: string): boolean {
 interface Ev { name: string; product_notice: string | null; official_last4: string | null; google_rating: string | null; google_url: string | null }
 interface Line { pid: string; vid: string; qty: number }
 /** Ofertas por tamanho (chave do evento): número escolhido e números com oferta hoje. */
+/** Aviso do lote promocional (texto aprovado para vitrine e carrinho). */
+export const SIZE_OFFER_LOT_NOTICE = "Preço promocional válido só enquanto durar o lote. São poucos pares: quando o lote acabar, o preço volta ao normal.";
 interface SizeOffer { size: string | null; sizes: { size: string; items: number }[] }
 
 async function call(body: Record<string, unknown>) {
@@ -263,6 +265,9 @@ export default function LiveCatalogPublicPage() {
           <h1 className="mt-1 text-2xl font-extrabold leading-tight">{sizeOffer ? (sizeOffer.size ? `Ofertas no número ${sizeOffer.size} 😍` : "Ofertas no seu número 😍") : "Ofertas da live pra você 😊"}</h1>
           <p className="mt-1 text-sm text-muted-foreground">Escolha, coloque na sacola e pague sozinha por Pix ou cartão.</p>
         </div>
+        {sizeOffer && sizeOffer.size && catalog.length > 0 && (
+          <p role="note" className="rounded-xl border border-primary/30 bg-primary/5 p-3 text-xs font-medium">{SIZE_OFFER_LOT_NOTICE}</p>
+        )}
         {sizeOffer && (
           <div className="border-b px-4 py-3">
             <p className="mb-2 text-sm font-semibold">{sizeOffer.size ? "Calça outro número? É só tocar:" : "Qual número você calça?"}</p>

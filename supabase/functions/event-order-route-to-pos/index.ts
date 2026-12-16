@@ -28,12 +28,19 @@ Deno.serve(withAccessLog("event-order-route-to-pos", async (req) => {
 
     const { data: order } = await supabase
       .from("orders")
-      .select("id, event_id, customer_id, products, discount_type, discount_value, pos_sale_id, stage, is_paid, paid_externally, paid_on_site, payment_method_label, installments, payment_on_delivery, expected_payment_method, release_to_expedition, pickup_store_id, pickup_date, pickup_pay_at_store")
+      .select("size_offer_hold, id, event_id, customer_id, products, discount_type, discount_value, pos_sale_id, stage, is_paid, paid_externally, paid_on_site, payment_method_label, installments, payment_on_delivery, expected_payment_method, release_to_expedition, pickup_store_id, pickup_date, pickup_pay_at_store")
       .eq("id", order_id)
       .maybeSingle();
 
     if (!order) return new Response(JSON.stringify({ error: "order not found" }), { status: 404, headers: corsHeaders });
     if (order.pos_sale_id) return new Response(JSON.stringify({ skipped: "already routed" }), { headers: corsHeaders });
+    // Ofertas por tamanho: pedido "pago após lote esgotado" não vira venda/Expedição até a equipe liberar.
+    {
+      const hold = (order as any).size_offer_hold;
+      if (hold && !hold.liberado_em) {
+        return new Response(JSON.stringify({ skipped: "size_offer_paid_after_lot" }), { headers: corsHeaders });
+      }
+    }
     // Comprou no site: o pedido já existe na Expedição vindo da Shopify.
     if ((order as any).paid_on_site) {
       return new Response(JSON.stringify({ skipped: "paid_on_site" }), { headers: corsHeaders });
