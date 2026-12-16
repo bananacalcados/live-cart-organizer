@@ -218,7 +218,7 @@ export function POSWhatsAppReverseDialog({ open, onOpenChange, phone, customerNa
   };
   const retry = async (it: ReverseItem) => {
     setBusyId(it.id);
-    try { const r = await call({ action: "retry", id: it.id }); setItems((p) => p.map((x) => (x.id === it.id ? r.item : x))); toast.success("Reversa gerada"); }
+    try { const r = await call({ action: "retry", id: it.id }); setItems((p) => p.map((x) => (x.id === it.id ? r.item : x))); toast.success("Reversa gerada"); if (r.item?.codigo_objeto && !r.item?.error_message) onCreated?.(r.item.codigo_objeto); }
     catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao tentar de novo"); const l = await call({ action: "list", phone }).catch(() => null); if (l) setItems(l.items || []); }
     finally { setBusyId(null); }
   };
