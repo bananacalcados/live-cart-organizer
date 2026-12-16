@@ -117,6 +117,7 @@ export function EventSetupWizard({ event, open, onOpenChange, onCompleted }: Pro
   const [ssRegMin, setSsRegMin] = useState("5");
   const [ssNotice, setSsNotice] = useState("Linha Luxo importada · 7 dias para troca ou devolução");
   const [ssLifetimeEnabled, setSsLifetimeEnabled] = useState(false);
+  const [ssHideOrder, setSsHideOrder] = useState(false);
   const [ssCapi, setSsCapi] = useState(true);
   const [ssGoogleRating, setSsGoogleRating] = useState("");
   const [ssGoogleUrl, setSsGoogleUrl] = useState("");
@@ -202,6 +203,7 @@ export function EventSetupWizard({ event, open, onOpenChange, onCompleted }: Pro
     setSsRegMin(String(e.self_service_registration_minutes ?? 5));
     setSsNotice(e.self_service_product_notice ?? "Linha Luxo importada · 7 dias para troca ou devolução");
     setSsLifetimeEnabled(e.self_service_lifetime_registration_enabled === true);
+    setSsHideOrder(e.self_service_hide_order_on_registration === true);
     setSsCapi(e.capi_advanced_matching !== false);
     setSsGoogleRating(e.google_rating_text || "");
     setSsGoogleUrl(e.google_profile_url || "");
@@ -342,6 +344,7 @@ export function EventSetupWizard({ event, open, onOpenChange, onCompleted }: Pro
         updates.self_service_registration_minutes = Math.max(1, Math.round(Number(ssRegMin)) || 5);
         updates.self_service_product_notice = ssNotice.trim();
         updates.self_service_lifetime_registration_enabled = ssLifetimeEnabled;
+        updates.self_service_hide_order_on_registration = ssHideOrder;
         updates.capi_advanced_matching = ssCapi;
         updates.google_rating_text = ssGoogleRating.trim() || null;
         updates.google_profile_url = ssGoogleUrl.trim() || null;
@@ -739,6 +742,13 @@ export function EventSetupWizard({ event, open, onOpenChange, onCompleted }: Pro
                         <p className="text-xs text-muted-foreground">Desligado por padrão. O prazo automático fica na aba global Follow-up.</p>
                       </div>
                       <Switch checked={ssLifetimeEnabled} onCheckedChange={setSsLifetimeEnabled} />
+                    </div>
+                    <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+                      <div>
+                        <p className="text-sm font-medium">Tela de cadastro sem produtos</p>
+                        <p className="text-xs text-muted-foreground">Desligado por padrão. Ligado, o link de cadastro não mostra produto, valor, frete nem parcelas, e a mensagem pronta pede só a confirmação do cadastro.</p>
+                      </div>
+                      <Switch checked={ssHideOrder} onCheckedChange={setSsHideOrder} aria-label="Tela de cadastro sem produtos" />
                     </div>
                     <div className="flex items-center justify-between rounded-lg border p-3">
                       <div>

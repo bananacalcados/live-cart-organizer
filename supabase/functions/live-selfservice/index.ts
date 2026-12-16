@@ -407,7 +407,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
 
     const { data: ev } = await sb
       .from("events")
-      .select("id, name, operation_mode, whatsapp_number_id, installment_max, installment_min_value, self_service_prize_name, self_service_prize_image_url, self_service_registration_minutes, self_service_product_notice, self_service_lifetime_registration_enabled, capi_advanced_matching, google_rating_text, google_profile_url")
+      .select("id, name, operation_mode, whatsapp_number_id, installment_max, installment_min_value, self_service_prize_name, self_service_prize_image_url, self_service_registration_minutes, self_service_product_notice, self_service_lifetime_registration_enabled, self_service_hide_order_on_registration, capi_advanced_matching, google_rating_text, google_profile_url")
       .eq("self_service_slug", slug)
       .maybeSingle();
     if (!ev || ev.operation_mode !== MODE) return json({ ok: false, error: "not_found" }, 404);
@@ -480,6 +480,18 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
         checkout_installment_config: o.checkout_installment_config || null,
       };
     };
+
+    // Chave por evento "tela de cadastro sem produtos": a tela de cadastro não recebe item,
+    // valor, frete, parcela nem prazo; o id do pedido só vai depois do cadastro confirmado
+    // (botão de pagar). O vínculo pedido↔cadastro segue igual, resolvido aqui no servidor.
+    const hideOrder = (ev as any).self_service_hide_order_on_registration === true;
+    if (hideOrder) (eventInfo as any).hide_order_on_registration = true;
+    const screenOrder = (o: any) => hideOrder
+      ? { id: o.registration_confirmed === true ? o.id : null, created_at: o.created_at, registered_at: o.registered_at ?? null, registration_confirmed: o.registration_confirmed === true }
+      : mapOrder(o);
+    const cleanHandle = (v: unknown) => String(v || "").trim().replace(/^@/, "").toLowerCase().slice(0, 60);
+    const candidateHandle = (o: any) => cleanHandle(orderInstagram([o]));
+    const registrationAsk = "Pode confirmar meu cadastro para a live?";
 
     if (action === "event") return json({ ok: true, event: eventInfo });
     // Link único enviado no direct: só revela o @ do pedido (nenhum dado pessoal).
@@ -618,7 +630,8 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
     const phone = normalizeBrPhone(body.phone);
     if (!phone) return json({ ok: false, error: "Digite o WhatsApp completo com DDD." }, 400);
 
-    let selectedOrderId = String(body.selected_order_id || "") || null;
+    // Com a chave ligada o navegador nunca recebe id de pedido: a escolha vem pelo @.
+    let selectedOrderId = hideOrder ? null : String(body.selected_order_id || "") || null;
 
     // Disparo em massa (?d=): liga o acesso ao destinatário e carimba os pedidos. Best-effort.
     async function linkDispatch(accessId: string | null | undefined) {
@@ -667,7 +680,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
           .eq("id", data.access_id).eq("event_id", ev.id).is("whatsapp_confirmed_at", null).is("registered_at", null);
       }
       await linkDispatch((data as any)?.access_id);
-      return json({ ok: true, ...data, order_ids: resolved.hasCandidates || resolved.ambiguous ? resolved.orders.map((o: any) => o.id) : data?.order_ids });
+      return json({ ok: true, ...data, order_ids: hideOrder ? undefined : resolved.hasCandidates || resolved.ambiguous ? resolved.orders.map((o: any) => o.id) : data?.order_ids });
     }
 
     // Pedidos do @ que recebeu o link único (mesmo sem os 4 últimos dígitos).
@@ -780,9 +793,20 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
 
     if (action === "identify") {
       if (!(await allow(`ss-id-ip:${ip}`, 40, 600))) return json({ ok: false, error: "Muitas tentativas. Aguarde alguns minutos." }, 429);
-      const orders = await openOrders();
-      const resolved = await resolveSuffixOrders();
-      if (String(body.selected_order_id || "") && !orders.length) return json({ ok: false, error: "Esse pedido mudou. Volte e escolha seu pedido novamente." }, 409);
+      let orders = await openOrders();
+      let resolved = await resolveSuffixOrders();
+      const pickedHandle = hideOrder ? cleanHandle(body.selected_instagram) : "";
+      if (pickedHandle && resolved.ambiguous) {
+        const hit = resolved.candidates.find((o: any) => candidateHandle(o) === pickedHandle);
+        if (!hit) return json({ ok: false, error: "Esse cadastro mudou. Volte e escolha novamente." }, 409);
+        selectedOrderId = hit.id; suffixResolution = null;
+        orders = await openOrders();
+        resolved = await resolveSuffixOrders();
+      }
+      if (((!hideOrder && String(body.selected_order_id || "")) || pickedHandle) && !orders.length) return json({ ok: false, error: hideOrder ? "Esse cadastro mudou. Volte e escolha novamente." : "Esse pedido mudou. Volte e escolha seu pedido novamente." }, 409);
+      // Só @ resolve o empate com a chave ligada; faltando @ em algum, ninguém é escolhido
+      // (segue como cadastro sem pedido e a equipe vincula à mão).
+      const chooseByHandle = hideOrder && resolved.ambiguous && resolved.candidates.every((o: any) => candidateHandle(o));
       const igHint = resolved.ambiguous ? null : orderInstagram(orders, String(body.instagram || ""));
       const { data: capture, error: captureError } = await sb.rpc("selfservice_capture_initial", {
         p_event_id: ev.id, p_phone: phone, p_instagram: igHint,
@@ -796,11 +820,13 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
       const selectedId = orders[0]?.id || null;
       const { error: saveError } = await sb.from("live_selfservice_accesses").update({
         instagram: igHint, order_ids: orders.map((o: any) => o.id),
-        metadata: { ...(currentAccess.metadata || {}), order_choice: selectedId ? { order_id: selectedId, instagram: igHint, entered_instagram: String(body.instagram || "").slice(0, 60) } : null },
+        metadata: { ...(currentAccess.metadata || {}), ...(hideOrder ? { hide_order_screen: true } : {}), order_choice: selectedId ? { order_id: selectedId, instagram: igHint, entered_instagram: String(body.instagram || "").slice(0, 60) } : null },
       }).eq("id", acc.id).eq("event_id", ev.id).is("whatsapp_confirmed_at", null);
       if (saveError) return json({ ok: false, error: "Não foi possível guardar sua escolha. Tente novamente." }, 503);
       await linkDispatch(acc.id);
-      if (resolved.ambiguous) return json({ ok: true, event: eventInfo, access_id: acc.id, needs_order_choice: true,
+      if (chooseByHandle) return json({ ok: true, event: eventInfo, access_id: acc.id, needs_order_choice: true,
+        orders: [], candidates: [...new Set(resolved.candidates.map(candidateHandle))].map((instagram) => ({ instagram })) });
+      if (resolved.ambiguous && !hideOrder) return json({ ok: true, event: eventInfo, access_id: acc.id, needs_order_choice: true,
         orders: [], candidates: resolved.candidates.map((o: any) => ({ id: o.id, instagram: orderInstagram([o]),
           products: mapOrder(o).products, total: mapOrder(o).total })) });
       if ((ev as any).self_service_lifetime_registration_enabled === true) {
@@ -813,8 +839,8 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
           return json({ ok: true, event: eventInfo, access_id: acc.id, known: true, details: null, reusable_registration: false,
             lifetime_registration: true, first_name: lifetime.first_name, delivery_address: lifetime.delivery_address,
             auto_send_at: lifetime.auto_send_at || null, auto_seconds: lifetime.auto_seconds || 60,
-            instagram_hint: igHint, selected_order_id: selectedId, draft: null,
-            orders: orders.map((o: any) => mapOrder({ ...o, registration_confirmed: confirmedIds.has(o.id) })) });
+            instagram_hint: igHint, selected_order_id: hideOrder ? null : selectedId, draft: null,
+            orders: orders.map((o: any) => screenOrder({ ...o, registration_confirmed: confirmedIds.has(o.id) })) });
         }
       }
       const { data: reusable } = await sb.rpc("live_registration_reuse_source", { p_event_id: ev.id, p_phone: phone });
@@ -830,7 +856,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
       const { data: confirmedAccess } = await sb.from("live_selfservice_accesses").select("order_ids")
         .eq("event_id", ev.id).eq("confirmed_phone_key", phoneKey(phone)).not("whatsapp_confirmed_at", "is", null).limit(100);
       const confirmedIds = new Set((confirmedAccess || []).flatMap((a: any) => a.order_ids || []));
-      return json({ ok: true, event: eventInfo, access_id: acc?.id || null, known, details, reusable_registration: reuseAvailable, instagram_hint: igHint, selected_order_id: selectedId, draft: (prevDraft as any)?.form_draft || null, orders: orders.map((o: any) => mapOrder({ ...o, registration_confirmed: confirmedIds.has(o.id) })) });
+      return json({ ok: true, event: eventInfo, access_id: acc?.id || null, known, details, reusable_registration: reuseAvailable, instagram_hint: igHint, selected_order_id: hideOrder ? null : selectedId, draft: (prevDraft as any)?.form_draft || null, orders: orders.map((o: any) => screenOrder({ ...o, registration_confirmed: confirmedIds.has(o.id) })) });
     }
 
     // Rascunho do formulário: salvo enquanto a cliente digita (espelhado na ficha do chat).
@@ -890,7 +916,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
         metadata, confirm_code: code, form_draft: null, updated_at: new Date().toISOString() })
         .eq("id", access.id).eq("event_id", ev.id).is("whatsapp_confirmed_at", null);
       if (saveError) throw saveError;
-      const text = `Oii, já fiz meu cadastro nesta live #${code}. Pode confirmar e enviar os links dos meus carrinhos?`;
+      const text = `Oii, já fiz meu cadastro nesta live #${code}. ${hideOrder ? registrationAsk : "Pode confirmar e enviar os links dos meus carrinhos?"}`;
       return json({ ok: true, wa_url: officialPhone ? `https://wa.me/${officialPhone}?text=${encodeURIComponent(text)}` : null });
     }
 
@@ -930,7 +956,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
         applied = { ...data, confirm_code: candidate };
       }
       if (!applied) return json({ ok: false, error: "Não foi possível gerar a confirmação. Tente novamente." }, 503);
-      const text = `Oii, já fiz meu cadastro nesta live #${applied.confirm_code}. Pode confirmar e enviar os links dos meus carrinhos?`;
+      const text = `Oii, já fiz meu cadastro nesta live #${applied.confirm_code}. ${hideOrder ? registrationAsk : "Pode confirmar e enviar os links dos meus carrinhos?"}`;
       return json({ ok: true, wa_url: officialPhone ? `https://wa.me/${officialPhone}?text=${encodeURIComponent(text)}` : null, has_order: (applied.order_ids || []).length > 0 });
     }
 
@@ -971,10 +997,13 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
       selectedOrderId = savedChoice?.order_id || null;
       const orders = await openOrders();
       const resolved = await resolveSuffixOrders();
-      if (resolved.ambiguous || (savedChoice?.order_id && !orders.some((o: any) => o.id === savedChoice.order_id))) {
+      // Chave ligada e empate sem @ para escolher: cadastra sem pedido; a equipe vincula à mão.
+      const manualLink = hideOrder && resolved.ambiguous && !savedChoice?.order_id && resolved.candidates.some((o: any) => !candidateHandle(o));
+      if ((resolved.ambiguous && !manualLink) || (savedChoice?.order_id && !orders.some((o: any) => o.id === savedChoice.order_id))) {
         return json({ ok: false, error: "Os pedidos mudaram. Volte e escolha qual é o seu.", needs_order_choice: true }, 409);
       }
-      const reqIds: string[] = Array.isArray(body.order_ids) ? body.order_ids.map(String) : [];
+      // Chave ligada: a tela não tem os ids; vale o conjunto que o servidor resolve agora (mesmas regras do identify).
+      const reqIds: string[] = hideOrder ? orders.map((o: any) => o.id) : Array.isArray(body.order_ids) ? body.order_ids.map(String) : [];
       const target = orders.filter((o: any) => reqIds.includes(o.id) || (!reqIds.length && o._ig_customer_id));
       if (reqIds.length && (new Set(reqIds).size !== reqIds.length || target.length !== reqIds.length)) return json({ ok: false, error: "Seu pedido mudou. Volte e identifique novamente." }, 409);
       if (orders.length && !target.length) return json({ ok: false, error: "Escolha seu pedido antes de confirmar." }, 409);
@@ -1115,7 +1144,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
       } catch (e) { console.warn("[live-selfservice] lead capi", e); }
 
       const greet = greetName(igReg, fullName);
-      const text = `Oii, aqui é a ${greet}, já preenchi meu cadastro #${code || ""}. ${target.length ? "Pode enviar o link do meu carrinho?" : "Pode confirmar meu cadastro para a live?"}`;
+      const text = `Oii, aqui é a ${greet}, já preenchi meu cadastro #${code || ""}. ${target.length && !hideOrder ? "Pode enviar o link do meu carrinho?" : registrationAsk}`;
       const waUrl = officialPhone ? `https://wa.me/${officialPhone}?text=${encodeURIComponent(text)}` : null;
       return json({ ok: true, code, text, wa_url: waUrl, has_order: target.length > 0 });
     }

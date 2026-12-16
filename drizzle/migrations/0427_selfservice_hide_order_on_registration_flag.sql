@@ -1,0 +1,2 @@
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS self_service_hide_order_on_registration boolean NOT NULL DEFAULT false;
+COMMENT ON COLUMN public.events.self_service_hide_order_on_registration IS 'Cadastro da live — Etapa 2: tela de cadastro sem produtos/valores. Desligada por padrão; só o dono liga, por evento.';

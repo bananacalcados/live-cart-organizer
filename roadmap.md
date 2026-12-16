@@ -359,3 +359,10 @@
 ## Disparo — arquivo de destinatários antigos (item 4)
 - [x] Fase 1 (16/12): arquivo vazio criado, classificação/relatórios/telas/rotinas lendo principal + arquivo, provas sem diferença
 - [ ] Fase 2: mover linhas não pendentes de disparos encerrados há mais de 90 dias — espera o Matthews publicar as telas e o pedido para rodar; antes, decidir as linhas com código de rastreio
+
+## Cadastro da live — Etapa 2: tela sem produtos (16/12)
+- [x] Chave por evento desligada, servidor publicado, tela e testes prontos (docs/live/CADASTRO-SEM-PRODUTOS-2026-12-16.md)
+- [ ] Matthews publica a tela e liga a chave na live que quiser (publicar ANTES de ligar)
+- [ ] Medir em 2 lives com docs/live/sql/medir_cadastro_sem_produtos.sql
+- [ ] Decisão do dono em aberto: a resposta da confirmação continua mandando o link do carrinho?
+

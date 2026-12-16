@@ -14,9 +14,9 @@ const phone = "5533999994550";
 const eventId = "11111111-1111-4111-8111-111111111111";
 const accessId = "22222222-2222-4222-8222-222222222222";
 type Row = Record<string, any>;
-function fixture(ids = ["x", "y"]) {
+function fixture(ids = ["x", "y"], eventExtra: Record<string, any> = {}) {
   const tables: Record<string, Row[]> = {
-    events: [{ id: eventId, self_service_slug: "teste", name: "Live teste", operation_mode: "whatsapp_autoatendimento" }],
+    events: [{ id: eventId, self_service_slug: "teste", name: "Live teste", operation_mode: "whatsapp_autoatendimento", ...eventExtra }],
     orders: ids.map((id) => ({ id, event_id: eventId, customer_id: id, phone_last4: "4550", stage: "incomplete_order", is_paid: false,
       paid_externally: false, merged_into_order_id: null, created_at: new Date().toISOString(),
       products: [{ title: `Produto ${id}`, price: 159.99, quantity: 1, image: null }] })),
@@ -39,6 +39,7 @@ function fixture(ids = ["x", "y"]) {
     overlaps(k: string, v: any) { this.filters.push(["overlaps", k, v]); return this; }
     ilike(k: string, v: string) { this.filters.push(["ilike", k, v]); return this; }
     or() { this.filters.push(["blank_phone", "whatsapp", null]); return this; }
+    gt(k: string, v: any) { this.filters.push(["gt", k, v]); return this; }
     order() { return this; }
     limit(n: number) { this.cap = n; return this; }
     maybeSingle() { this.single = true; return this; }
@@ -54,6 +55,7 @@ function fixture(ids = ["x", "y"]) {
         if (op === "overlaps") return (r[k] || []).some((id: string) => v.includes(id));
         if (op === "ilike") return String(r[k] || "").endsWith(v.replace(/^%/, ""));
         if (op === "blank_phone") return !r[k];
+        if (op === "gt") return Number(r[k] || 0) > v;
         return true;
       });
       if (this.mode === "read") queries.push({ table: this.table, filters: [...this.filters] });
@@ -99,7 +101,7 @@ function fixture(ids = ["x", "y"]) {
     orderInstagram, selfservicePhoneKey, resolveOrderChoice, choiceIdentity, registrationCustomerIds,
     registrationAddressFieldError: () => null,
     Request, Response, Headers, URL, TextEncoder, crypto: webcrypto, fetch: forbiddenFetch,
-    console: { error: () => {}, warn: () => {} },
+    console: { error: (...a: any[]) => { if (process.env.SS_DEBUG) console.log(...a); }, warn: () => {} },
   });
   const request = async (body: Row) => {
     if (!handler) throw new Error("Missing handler");
@@ -166,5 +168,90 @@ describe("cadastro real da live com serviços simulados", () => {
     expect(reads[0].filters).toContainEqual(["eq", "event_id", eventId]);
     expect(reads[0].filters).toContainEqual(["eq", "phone_last4", "4550"]);
     expect(f.queries.filter((q) => q.filters.some((r) => r[0] === "overlaps"))).toHaveLength(1);
+  });
+});
+// Etapa 2 do cadastro da live: chave por evento "tela de cadastro sem produtos".
+const KEY = "self_service_hide_order_on_registration";
+const leaks = (value: unknown) => /Produto|159|products|pix_total|shipping|installment|payment_window/.test(JSON.stringify(value));
+describe("tela de cadastro sem produtos (chave por evento)", () => {
+  it("chave desligada: respostas idênticas às de um evento sem a chave", async () => {
+    for (const ids of [["x"], ["x", "y"]]) {
+      const before = fixture(ids); const off = fixture(ids, { [KEY]: false });
+      for (const body of [{ action: "event" }, { action: "capture" }, { action: "identify" }]) {
+        const a = await before.request(body); const b = await off.request(body);
+        const strip = (d: Row) => JSON.parse(JSON.stringify(d, (k, v) => k === "created_at" ? "t" : v));
+        expect(strip(b.data)).toEqual(strip(a.data)); expect(b.status).toBe(a.status);
+      }
+      expect(off.tables.live_selfservice_accesses[0].metadata.hide_order_screen).toBeUndefined();
+    }
+    const off = fixture(["x"], { [KEY]: false }); await off.request({ action: "identify" });
+    const { data } = await off.request({ action: "register", access_id: accessId, selected_order_id: "x", order_ids: ["x"], details });
+    expect(data.text).toMatch(/Pode enviar o link do meu carrinho\?$/);
+  });
+  it("chave ligada: identify não devolve produto, valor nem id do pedido, mas guarda o vínculo", async () => {
+    const f = fixture(["x"], { [KEY]: true });
+    const event = await f.request({ action: "event" });
+    expect(event.data.event.hide_order_on_registration).toBe(true);
+    const capture = await f.request({ action: "capture" });
+    expect(capture.data.order_ids).toBeUndefined();
+    const { data } = await f.request({ action: "identify" });
+    expect(data.orders).toHaveLength(1);
+    expect(Object.keys(data.orders[0]).sort()).toEqual(["created_at", "id", "registered_at", "registration_confirmed"]);
+    expect(data.orders[0].id).toBeNull(); expect(data.selected_order_id).toBeNull();
+    expect(leaks(data)).toBe(false); expect(JSON.stringify(data)).not.toContain('"x"');
+    expect(f.tables.live_selfservice_accesses[0].order_ids).toEqual(["x"]);
+    expect(f.tables.live_selfservice_accesses[0].metadata.hide_order_screen).toBe(true);
+  });
+  it("chave ligada: cadastro vincula o pedido, mantém o #código e usa a mensagem de cadastro", async () => {
+    const f = fixture(["x"], { [KEY]: true }); await f.request({ action: "identify" });
+    const { data, status } = await f.request({ action: "register", access_id: accessId, order_ids: [], details });
+    expect(status).toBe(200);
+    expect(data.text).toMatch(/^Oii, aqui é a @pessoa_x, já preenchi meu cadastro #[A-Z0-9]{5}\. Pode confirmar meu cadastro para a live\?$/);
+    expect(data.text).not.toMatch(/carrinho/i);
+    const access = f.tables.live_selfservice_accesses[0];
+    expect(access.order_ids).toEqual(["x"]); expect(access.confirm_code).toBe(data.code); expect(access.whatsapp_confirmed_at).toBeNull();
+    expect(f.tables.customer_registrations.map((r) => r.order_id)).toEqual(["x"]);
+    expect(f.forbiddenFetch).not.toHaveBeenCalled();
+  });
+  it("chave ligada: pedido só mostra o id depois do cadastro confirmado (botão de pagar)", async () => {
+    const f = fixture(["x"], { [KEY]: true });
+    f.tables.live_selfservice_accesses.push({ id: "old", event_id: eventId, entered_phone: phone, confirmed_phone_key: selfservicePhoneKey(phone), whatsapp_confirmed_at: "2026-12-15T00:00:00Z", order_ids: ["x"], metadata: {} });
+    const { data } = await f.request({ action: "identify" });
+    expect(data.orders[0]).toMatchObject({ id: "x", registration_confirmed: true }); expect(leaks(data)).toBe(false);
+  });
+  it("chave ligada: mesmo final com @ em todos escolhe só pelo @, sem produto nem valor", async () => {
+    const f = fixture(["x", "y"], { [KEY]: true });
+    const first = await f.request({ action: "identify" });
+    expect(first.data.needs_order_choice).toBe(true);
+    expect(first.data.candidates).toEqual([{ instagram: "pessoa_x" }, { instagram: "pessoa_y" }]);
+    expect(leaks(first.data)).toBe(false);
+    const wrong = await f.request({ action: "identify", selected_instagram: "@outra" });
+    expect(wrong.status).toBe(409);
+    const pick = await f.request({ action: "identify", selected_instagram: "@Pessoa_Y" });
+    expect(pick.data.needs_order_choice).toBeUndefined(); expect(pick.data.orders).toHaveLength(1); expect(leaks(pick.data)).toBe(false);
+    const { data, status } = await f.request({ action: "register", access_id: accessId, order_ids: [], details });
+    expect(status).toBe(200); expect(data.text).toContain("@pessoa_y");
+    expect(f.tables.customer_registrations.map((r) => r.order_id)).toEqual(["y"]);
+    expect(f.tables.live_selfservice_accesses[0].order_ids).toEqual(["y"]);
+  });
+  it("chave ligada: id escondido enviado pelo navegador não escolhe pedido", async () => {
+    const f = fixture(["x", "y"], { [KEY]: true });
+    const { data } = await f.request({ action: "identify", selected_order_id: "y" });
+    expect(data.needs_order_choice).toBe(true); expect(f.tables.live_selfservice_accesses[0].order_ids).toEqual([]);
+  });
+  it("chave ligada: empate sem @ não chuta — cadastra sem pedido e deixa para a equipe", async () => {
+    const f = fixture(["x", "y"], { [KEY]: true }); f.tables.customers[1].instagram_handle = "";
+    const { data } = await f.request({ action: "identify" });
+    expect(data.needs_order_choice).toBeUndefined(); expect(data.orders).toEqual([]); expect(leaks(data)).toBe(false);
+    const reg = await f.request({ action: "register", access_id: accessId, order_ids: [], details });
+    expect(reg.status).toBe(200); expect(reg.data.text).toMatch(/Pode confirmar meu cadastro para a live\?$/);
+    expect(f.tables.customer_registrations).toEqual([]);
+    expect(f.tables.live_selfservice_accesses[0].order_ids).toEqual([]);
+    expect(f.tables.customers.map((c) => c.whatsapp)).toEqual(["", ""]);
+  });
+  it("a confirmação por código e o envio do link do carrinho não leem a chave", () => {
+    const start = source.indexOf('if (action === "confirmed" || action === "send_cart"'); const end = source.indexOf('const slug = String(body.slug');
+    expect(start).toBeGreaterThan(0); expect(end).toBeGreaterThan(start);
+    expect(source.slice(0, end)).not.toMatch(/hideOrder|hide_order/);
   });
 });

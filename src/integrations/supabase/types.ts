@@ -9034,6 +9034,7 @@ export type Database = {
           payment_window_on_assembly: boolean
           public_catalog_enabled: boolean
           public_catalog_until: string | null
+          self_service_hide_order_on_registration: boolean
           self_service_lifetime_registration_enabled: boolean
           self_service_prize_image_url: string | null
           self_service_prize_name: string | null
@@ -9108,6 +9109,7 @@ export type Database = {
           payment_window_on_assembly?: boolean
           public_catalog_enabled?: boolean
           public_catalog_until?: string | null
+          self_service_hide_order_on_registration?: boolean
           self_service_lifetime_registration_enabled?: boolean
           self_service_prize_image_url?: string | null
           self_service_prize_name?: string | null
@@ -9181,6 +9183,7 @@ export type Database = {
           payment_window_on_assembly?: boolean
           public_catalog_enabled?: boolean
           public_catalog_until?: string | null
+          self_service_hide_order_on_registration?: boolean
           self_service_lifetime_registration_enabled?: boolean
           self_service_prize_image_url?: string | null
           self_service_prize_name?: string | null

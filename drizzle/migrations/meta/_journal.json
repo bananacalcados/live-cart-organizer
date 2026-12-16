@@ -2990,6 +2990,13 @@
       "when": 1797391112224,
       "tag": "0426_disparo_item4_fase1_provas",
       "breakpoints": true
+    },
+    {
+      "idx": 427,
+      "version": "7",
+      "when": 1797392053505,
+      "tag": "0427_selfservice_hide_order_on_registration_flag",
+      "breakpoints": true
     }
   ]
 }

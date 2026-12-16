@@ -23,13 +23,17 @@ type Ev = {
   registration_minutes: number; product_notice: string | null; official_phone: string | null;
   official_last4: string | null; installment_max: number | null; installment_min_value: number | null;
   pix_discount_percent: number;
+  /** Chave do evento: tela só de cadastro (o servidor não envia produtos nem valores). */
+  hide_order_on_registration?: boolean;
 };
 type Ord = {
-  id: string; products: { title: string; variant?: string; price: number; quantity: number; image?: string | null; full_price?: number; final_price?: number }[];
+  /** Com a tela sem produtos, o id só chega depois do cadastro confirmado. */
+  id: string | null; products: { title: string; variant?: string; price: number; quantity: number; image?: string | null; full_price?: number; final_price?: number }[];
   total: number; pix_total: number; created_at: string; payment_window_expires_at: string | null; registered_at: string | null;
   registration_confirmed: boolean; shipping_cost: number; free_shipping: boolean; checkout_installment_config?: unknown;
 };
-type OrderCandidate = Pick<Ord, "id" | "products" | "total"> & { instagram: string | null };
+type OrderCandidate = Partial<Pick<Ord, "id" | "products" | "total">> & { instagram: string | null };
+const NO_CHARGE_NOTICE = "Cadastrar não gera cobrança. Seu pedido você confere e paga depois, pelo link que enviamos no WhatsApp.";
 type LifetimeRegistration = { first_name: string; delivery_address: string; auto_send_at: string | null; auto_seconds: number };
 type Screen = "identify" | "choose_order" | "product" | "no_order" | "code" | "register" | "confirm_wa";
 
@@ -137,6 +141,7 @@ export default function SelfServiceOrderPage() {
     return () => clearInterval(t);
   }, []);
 
+  const hide = ev?.hide_order_on_registration === true;
   const primary = orders[0] || null;
   const registrationConfirmed = orders.length > 0 && orders.every(canPayRegisteredOrder);
   const reserveLeft = primary?.payment_window_expires_at ? new Date(primary.payment_window_expires_at).getTime() - now : null;
@@ -152,7 +157,7 @@ export default function SelfServiceOrderPage() {
   const waLink = ev?.official_phone ? `https://wa.me/${ev.official_phone}` : null;
 
   useEffect(() => {
-    if (!ev || !primary) return;
+    if (!ev || !primary || hide) return;
     let cancelled = false;
     (async () => {
       const { data, error } = await supabase.from("app_settings").select("value").eq("key", "installment_config").maybeSingle();
@@ -160,13 +165,13 @@ export default function SelfServiceOrderPage() {
       if (!cancelled) setInstallmentConfig(base);
     })();
     return () => { cancelled = true; };
-  }, [ev, primary?.id, primary?.total]);
+  }, [ev, primary?.id, primary?.total, hide]);
 
-  const identify = async (selectedId?: string) => {
+  const identify = async (selectedId?: string | null, selectedInstagram?: string | null) => {
     const d = digitsOnly(phone);
     if (d.length < 10 || d.length > 13) { toast.error("Digite o WhatsApp completo com DDD."); return; }
     setBusy(true);
-    const r = await call({ action: "identify", slug, phone: d, instagram, invite, selected_order_id: selectedId || null, access_id: captured.current?.phone === completeInitialPhone(d) ? captured.current.accessId : accessId });
+    const r = await call({ action: "identify", slug, phone: d, instagram, invite, selected_order_id: selectedId || null, ...(selectedInstagram ? { selected_instagram: selectedInstagram } : {}), access_id: captured.current?.phone === completeInitialPhone(d) ? captured.current.accessId : accessId });
     setBusy(false);
     if (!r?.ok) { toast.error(r?.error || "Não foi possível buscar agora."); return; }
     setAccessId(r.access_id); setKnown(!!r.known); setOrders(r.orders || []);
@@ -310,7 +315,7 @@ export default function SelfServiceOrderPage() {
     const r = await call({
       action: "register", slug, phone: digitsOnly(phone), code, access_id: accessId, instagram: instagram || null, invite,
       selected_order_id: selectedOrderId,
-      order_ids: orders.map((o) => o.id), signals: advertisingSignals(), details: form, alt_address: useAlt ? alt : null,
+      order_ids: hide ? [] : orders.map((o) => o.id), signals: advertisingSignals(), details: form, alt_address: useAlt ? alt : null,
     });
     setBusy(false);
     if (!r?.ok) {
@@ -384,11 +389,11 @@ export default function SelfServiceOrderPage() {
         {lifetime.first_name && <p className="mt-1 text-sm font-semibold">{lifetime.first_name}, confira a entrega antes de confirmar.</p>}
       </div>
       <p className="rounded-xl bg-background p-3 text-sm"><strong>Entrega em:</strong> {lifetime.delivery_address}</p>
-      {ev.product_notice && <p className="text-sm font-medium">{ev.product_notice}</p>}
-      {lifetime.auto_send_at && orders.length > 0 && <p className="text-xs text-muted-foreground">Se você não confirmar em até {lifetime.auto_seconds} segundos, o link do carrinho chega automaticamente no WhatsApp já confirmado.</p>}
+      {hide ? <p className="text-sm font-semibold">{NO_CHARGE_NOTICE}</p> : ev.product_notice && <p className="text-sm font-medium">{ev.product_notice}</p>}
+      {lifetime.auto_send_at && orders.length > 0 && <p className="text-xs text-muted-foreground">{hide ? `Se você não confirmar em até ${lifetime.auto_seconds} segundos, seu cadastro segue automaticamente pelo WhatsApp já confirmado.` : `Se você não confirmar em até ${lifetime.auto_seconds} segundos, o link do carrinho chega automaticamente no WhatsApp já confirmado.`}</p>}
       {useAlt && (
         <div className="space-y-3 rounded-xl border border-primary/40 bg-background p-3">
-          <p className="text-xs font-semibold text-muted-foreground">Endereço de entrega deste pedido (seu endereço principal continua salvo)</p>
+          <p className="text-xs font-semibold text-muted-foreground">{hide ? "Endereço de entrega (seu endereço principal continua salvo)" : "Endereço de entrega deste pedido (seu endereço principal continua salvo)"}</p>
           <div className="space-y-1"><Label>CEP de entrega</Label><Input {...fieldProps("alt_cep")} inputMode="numeric" autoComplete="section-alt postal-code" value={alt.cep} onChange={(e) => { const v = maskCep(e.target.value); setAlt((a) => ({ ...a, cep: v })); lookupAltCep(v); }} />{fieldError("alt_cep")}</div>
           <div className="space-y-1"><Label>Rua</Label><Input {...fieldProps("alt_address")} autoComplete="section-alt address-line1" value={alt.address} onChange={(e) => setAlt((a) => ({ ...a, address: e.target.value }))} />{fieldError("alt_address")}</div>
           <div className="grid grid-cols-2 gap-2">
@@ -403,7 +408,7 @@ export default function SelfServiceOrderPage() {
         </div>
       )}
       <Button className="h-14 w-full whitespace-normal text-base font-bold" onClick={confirmLifetime} disabled={busy}>
-        {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <><MessageCircle className="mr-2 h-5 w-5" />{orders.length ? "CONFIRMAR PEDIDO NO WHATSAPP" : "CONFIRMAR MEUS DADOS NO WHATSAPP"}</>}
+        {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <><MessageCircle className="mr-2 h-5 w-5" />{hide ? "CONFIRMAR MEU CADASTRO NO WHATSAPP" : orders.length ? "CONFIRMAR PEDIDO NO WHATSAPP" : "CONFIRMAR MEUS DADOS NO WHATSAPP"}</>}
       </Button>
       <div className="flex flex-col items-center gap-2">
         <button type="button" className="text-sm font-semibold text-primary underline" disabled={busy} onClick={() => beginLifetimeEdit("address")}>Enviar para outro endereço</button>
@@ -416,7 +421,7 @@ export default function SelfServiceOrderPage() {
     <div className="min-h-screen bg-background">
       <div className="mx-auto max-w-md p-4">
         <h1 className="mb-1 text-center text-xl font-bold">{ev.name}</h1>
-        <p className="mb-1 text-center text-sm text-muted-foreground">Banana Calçados · pedido da live</p>
+        <p className="mb-1 text-center text-sm text-muted-foreground">Banana Calçados · {hide ? "cadastro da live" : "pedido da live"}</p>
         {screen !== "confirm_wa" && <OfficialWhatsAppBanner eventId={ev.id} slug={slug} />}
 
         {screen === "identify" && (
@@ -436,7 +441,22 @@ export default function SelfServiceOrderPage() {
           </div>
         )}
 
-        {screen === "choose_order" && (
+        {screen === "choose_order" && hide && (
+          <section className="space-y-4 py-4" aria-label="Escolha seu Instagram">
+            <div className="space-y-2">
+              <h2 className="text-xl font-bold">Qual destes é o seu Instagram?</h2>
+              <p className="text-sm">Mais de uma pessoa informou o final <strong>{digitsOnly(phone).slice(-4)}</strong> nesta live. Toque no seu @ para continuar o cadastro.</p>
+            </div>
+            {candidates.filter((c) => c.instagram).map((candidate) => (
+              <Button key={candidate.instagram} variant="outline" className="min-h-14 w-full whitespace-normal break-words text-lg font-bold" disabled={busy} onClick={() => identify(null, candidate.instagram)}>
+                {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : `@${candidate.instagram}`}
+              </Button>
+            ))}
+            <Button variant="ghost" className="min-h-12 w-full" disabled={busy} onClick={() => { setCandidates([]); setSelectedOrderId(null); setScreen("identify"); }}>Voltar e conferir meu WhatsApp</Button>
+          </section>
+        )}
+
+        {screen === "choose_order" && !hide && (
           <section className="space-y-4 py-4" aria-label="Escolha seu pedido">
             <div className="space-y-2">
               <h2 className="text-xl font-bold">Qual destes pedidos é o seu?</h2>
@@ -445,7 +465,7 @@ export default function SelfServiceOrderPage() {
             {candidates.map((candidate) => (
               <article key={candidate.id} className="space-y-3 rounded-lg border p-4">
                 <h3 className="break-words text-xl font-bold text-primary">{candidate.instagram ? `@${candidate.instagram}` : "Pedido sem @ informado"}</h3>
-                {candidate.products.map((p, i) => (
+                {(candidate.products || []).map((p, i) => (
                   <div key={i} className="flex gap-3">
                     {p.image && <img src={p.image} alt={p.title} className="h-20 w-20 shrink-0 rounded-md object-cover" />}
                     <div className="min-w-0 flex-1">
@@ -455,7 +475,7 @@ export default function SelfServiceOrderPage() {
                     </div>
                   </div>
                 ))}
-                <p className="text-lg font-bold">Total: {brl(candidate.total)}</p>
+                <p className="text-lg font-bold">Total: {brl(candidate.total || 0)}</p>
                 <Button className="min-h-12 w-full whitespace-normal text-base font-bold" disabled={busy} onClick={() => identify(candidate.id)}>
                   {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : "Este é meu pedido"}
                 </Button>
@@ -467,7 +487,7 @@ export default function SelfServiceOrderPage() {
 
         {screen === "product" && primary && (
           <div className="space-y-4">
-            {items.map((p, i) => (
+            {!hide && items.map((p, i) => (
               <div key={i} className="flex gap-3 rounded-2xl border p-3">
                 {p.image && <img src={p.image} alt={p.title} className="h-24 w-24 rounded-lg object-cover" />}
                 <div className="flex-1">
@@ -477,7 +497,7 @@ export default function SelfServiceOrderPage() {
                 </div>
               </div>
             ))}
-            <div className="rounded-2xl border p-3 text-sm">
+            {!hide && <div className="rounded-2xl border p-3 text-sm">
               <p className="mb-2 flex justify-between"><span>Frete{orders.length > 1 ? " dos pedidos" : ""}</span><strong>{orders.every((o) => o.free_shipping) ? "Grátis" : brl(orders.reduce((sum, o) => sum + selfServiceShipping(o), 0))}</strong></p>
               <p className="text-lg font-bold">{brl(pixAll)} no Pix</p>
               <p className="text-muted-foreground">ou {brl(totalAll)} no cartão</p>
@@ -485,8 +505,8 @@ export default function SelfServiceOrderPage() {
               {interestCount > 0 && <p className="text-muted-foreground">Ou até {interestCount}x com juros — parcelas e total apresentados antes de pagar.</p>}
               {orders.length > 1 && <p className="text-xs text-muted-foreground">As condições são calculadas pelo valor de cada pedido.</p>}
               {ev.product_notice && !lifetime && <p className="mt-2 text-xs text-muted-foreground">{ev.product_notice}</p>}
-            </div>
-            {reserveLeft !== null && !reserveExpired && (
+            </div>}
+            {!hide && reserveLeft !== null && !reserveExpired && (
               <div className="flex items-center gap-2 rounded-2xl bg-muted p-3 text-sm">
                 <Clock className="h-4 w-4" /> Reservado pra você por <strong>{formatMmSs(reserveLeft)}</strong>
               </div>
@@ -497,7 +517,7 @@ export default function SelfServiceOrderPage() {
             {registrationConfirmed ? (
               <div className="grid gap-2">
                 <p className="text-center text-sm font-semibold text-primary">Cadastro confirmado ✅</p>
-                {orders.map((o, i) => <Button key={o.id} asChild className="h-14 w-full text-base font-bold"><a href={`/pedido/${slug}/carrinho/${o.id}`}>Pagar meu pedido{orders.length > 1 ? ` ${i + 1}` : ""}</a></Button>)}
+                {orders.filter((o) => o.id).map((o, i) => <Button key={o.id} asChild className="h-14 w-full text-base font-bold"><a href={`/pedido/${slug}/carrinho/${o.id}`}>Pagar meu pedido{orders.length > 1 ? ` ${i + 1}` : ""}</a></Button>)}
               </div>
             ) : reserveExpired ? (
               <div className="space-y-3 rounded-2xl border border-destructive/40 p-4 text-center">
@@ -511,7 +531,7 @@ export default function SelfServiceOrderPage() {
 
         {screen === "no_order" && (
           <div className="space-y-4 py-4 text-center">
-            <p>{known ? "Ainda não encontrei um pedido seu nesta live, mas você já tem cadastro." : "Ainda não encontrei um pedido seu nesta live. Preencha seus dados abaixo e confirme no WhatsApp."}</p>
+            {!hide && <p>{known ? "Ainda não encontrei um pedido seu nesta live, mas você já tem cadastro." : "Ainda não encontrei um pedido seu nesta live. Preencha seus dados abaixo e confirme no WhatsApp."}</p>}
             {lifetimeCard}
           </div>
         )}
@@ -536,11 +556,12 @@ export default function SelfServiceOrderPage() {
             {screen === "register" && prizeTimer && (
               <SelfServicePrizeBanner name={ev.prize_name || ""} image={ev.prize_image_url} left={prizeLeft} active={prizeTimer} description="Conclua seu cadastro antes do tempo acabar para concorrer ao sorteio." />
             )}
+            {hide && <p className="rounded-xl border border-primary/40 bg-primary/5 p-3 text-sm font-semibold">{NO_CHARGE_NOTICE}</p>}
             {known ? (
               <div className="space-y-1 rounded-xl border border-primary/40 bg-primary/5 p-3">
                 <h2 className="text-lg font-bold">Você já tem cadastro ✅</h2>
-                <p className="text-sm font-semibold">{orders.length ? "Só confira se seus dados estão corretos e confirme seu pedido." : "Só confirme aqui se seus dados estão corretos."}</p>
-                <p className="text-xs text-muted-foreground">{orders.length ? "Ao confirmar, o WhatsApp abre com a mensagem do seu pedido. Envie para receber o link do seu carrinho." : "Ao confirmar, o WhatsApp abre com a mensagem pronta. Envie para concluir."}</p>
+                <p className="text-sm font-semibold">{hide ? "Só confira se seus dados estão corretos e confirme seu cadastro." : orders.length ? "Só confira se seus dados estão corretos e confirme seu pedido." : "Só confirme aqui se seus dados estão corretos."}</p>
+                <p className="text-xs text-muted-foreground">{hide ? "Ao confirmar, o WhatsApp abre com a mensagem pronta. Envie para concluir seu cadastro." : orders.length ? "Ao confirmar, o WhatsApp abre com a mensagem do seu pedido. Envie para receber o link do seu carrinho." : "Ao confirmar, o WhatsApp abre com a mensagem pronta. Envie para concluir."}</p>
               </div>
             ) : (<>
               <h2 className="text-lg font-bold">Preencha seus dados</h2>
@@ -563,7 +584,7 @@ export default function SelfServiceOrderPage() {
             </button>
             {useAlt && (
               <div className="space-y-3 rounded-xl border border-primary/40 p-3">
-                <p className="text-xs font-semibold text-muted-foreground">Endereço de entrega deste pedido (seu endereço principal continua salvo)</p>
+                <p className="text-xs font-semibold text-muted-foreground">{hide ? "Endereço de entrega (seu endereço principal continua salvo)" : "Endereço de entrega deste pedido (seu endereço principal continua salvo)"}</p>
                 <div className="space-y-1"><Label>CEP de entrega</Label><Input {...fieldProps("alt_cep")} inputMode="numeric" autoComplete="section-alt postal-code" value={alt.cep} onChange={(e) => { const v = maskCep(e.target.value); setAlt((a) => ({ ...a, cep: v })); lookupAltCep(v); }} />{fieldError("alt_cep")}</div>
                 <div className="space-y-1"><Label>Rua</Label><Input {...fieldProps("alt_address")} autoComplete="section-alt address-line1" value={alt.address} onChange={(e) => setAlt((a) => ({ ...a, address: e.target.value }))} />{fieldError("alt_address")}</div>
                 <div className="grid grid-cols-2 gap-2">
@@ -585,7 +606,7 @@ export default function SelfServiceOrderPage() {
             {attemptedSubmit && Object.keys(errors).length > 0 && <p role="alert" className="text-sm font-semibold text-destructive">Corrija os campos destacados acima para confirmar seu cadastro.</p>}
             <p className="text-sm text-muted-foreground">Ao tocar abaixo, o WhatsApp vai abrir. Envie a mensagem pronta para concluir a confirmação — só abrir o WhatsApp não confirma.</p>
             <Button className="h-14 w-full text-base font-bold" onClick={submit} disabled={busy}>
-              {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <><MessageCircle className="mr-2 h-5 w-5" />{known ? (orders.length ? "CONFIRMAR MEU PEDIDO NO WHATSAPP" : "CONFIRMAR MEUS DADOS NO WHATSAPP") : "CONFIRMAR CADASTRO NO WHATSAPP"}</>}
+              {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <><MessageCircle className="mr-2 h-5 w-5" />{hide ? "CONFIRMAR MEU CADASTRO NO WHATSAPP" : known ? (orders.length ? "CONFIRMAR MEU PEDIDO NO WHATSAPP" : "CONFIRMAR MEUS DADOS NO WHATSAPP") : "CONFIRMAR CADASTRO NO WHATSAPP"}</>}
             </Button>
           </div>
         )}
@@ -596,9 +617,9 @@ export default function SelfServiceOrderPage() {
             <p className="font-semibold">Falta só um passo: envie a mensagem que abriu no WhatsApp</p>
             <OfficialWhatsAppBanner eventId={ev.id} slug={slug} />
             <ConfirmStepsCard />
-            <p className="text-sm font-semibold">{known && orders.length ? "Seu pedido só fica confirmado depois que essa mensagem chegar para nós." : "Seu cadastro só fica confirmado depois que essa mensagem chegar para nós."}</p>
+            <p className="text-sm font-semibold">{!hide && known && orders.length ? "Seu pedido só fica confirmado depois que essa mensagem chegar para nós." : "Seu cadastro só fica confirmado depois que essa mensagem chegar para nós."}</p>
             <p className="text-sm text-muted-foreground">
-              {orders.length ? "Assim que ela chegar, a gente te responde com o link do seu carrinho." : "Assim que ela chegar, seu cadastro fica confirmado."}
+              {hide ? "Assim que ela chegar, seu cadastro fica confirmado e a gente te responde por lá." : orders.length ? "Assim que ela chegar, a gente te responde com o link do seu carrinho." : "Assim que ela chegar, seu cadastro fica confirmado."}
             </p>
             {confirmUrl && (
               <Button asChild className="h-14 w-full text-base font-bold">
