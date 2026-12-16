@@ -145,3 +145,14 @@ Ordem sugerida: 0 e 5 em paralelo → 4 → 1+2 → 3 → 6. Com o atalho: 0 →
 7. **Validade do preço no carrinho:** o preço fica o do dia em que ela colocou no carrinho até o lote acabar, ou é refeito a cada foto?
 8. **Evento da campanha:** frete, parcelas e por qual número de WhatsApp sai (Meta Pérola?).
 9. **Template:** texto e imagem do template com botão (eu sugiro o texto; quem cria e envia para aprovação é ele).
+
+## 6. Respostas do Matthews (16/12/2026, 14:11)
+1. **Caminho:** vitrine **automática** lendo a foto do dia, com a equipe podendo **alterar e acrescentar itens à mão**. (O atalho só-manual fica descartado como caminho principal.)
+2. **Só lotes da Pérola** no primeiro teste: sim.
+3. **Pix sobre a oferta:** oferta de **até 10%** soma com o desconto do Pix; oferta **acima de 10%** leva só o desconto da oferta, **sem** o desconto do Pix. Vale por item e precisa ser respeitado em todo ponto que calcula valor de Pix (mesma lista da regra do cashback). Cashback sobre item de oferta: não respondido — fica como está hoje (item de oferta não gera cashback).
+4. **Trava do lote:** quando o lote acaba, **o Pix já gerado tem de ser cancelado**. Isso vai além do caminho B: exige cancelar a cobrança pendente no provedor para os carrinhos que perderam o lote. É peça nova (não é correção de pagamento duplicado), mas encosta nas funções de pagamento — construir só com o ok dele na hora, isolada e por chave.
+5. **Número, tamanho e controle:** ele não entendeu a pergunta — reexplicada no chat; aguardando.
+6. **Lote de 1 par entra** na vitrine.
+7. **Validade do preço no carrinho:** ele pediu exemplo; indicou que deve **acompanhar a foto** (preço refeito a cada foto). Aguardando confirmação depois do exemplo.
+8. **Por onde sai:** instâncias da **API oficial do WhatsApp** que tenham template de **utilidade** adaptável ao texto, com **botões para a cliente dizer se quer receber ou não**. Consequência: o "não quero" precisa gravar o descadastro que já existe (mesma supressão do PARAR); o "quero" leva à vitrine do número dela.
+9. **Template:** ele já está tentando criar templates de utilidade adaptáveis na Meta. Risco a acompanhar: template de utilidade usado para oferta pode ser reclassificado/recusado pela Meta.
