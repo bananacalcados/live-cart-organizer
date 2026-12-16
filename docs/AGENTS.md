@@ -9,3 +9,9 @@
 # Shoe-size estimate (docs/live)
 - Purchase-based shoe size comes only from shoe_size_estimate_from_purchases and is written only by shoe_size_fill_from_purchases (service-only, small batches, logged in _backup_shoe_size_estimate_fill): it fills empty fichas and never overwrites a number from the customer, the team or legacy data, so undo can clear exactly what a load wrote.
 - Shoe-size weekly fill runs as a procedure committing per batch (no EXCEPTION block around COMMIT, no SET clause) and only fills empty fichas; it re-checks running dispatches before each batch so it never competes with sending.
+
+# Size-offer campaign
+- Size offers use event gates, snapshot reads and server-owned item prices/ledger; manual adjustments never mutate product prices, so unrelated lives remain unchanged.
+- Size-offer cohort tests use a persistent individual token and never enter real exposure metrics; scale dispatch association is explicit, never inferred from the latest unrelated message.
+- Offer lot invalidation only marks indexed open-cart ledger rows; cart reads materialize removals and paid observations never fail, because payment functions remain frozen.
+- Reusable offer integration proofs run in a disposable socket-only database with synthetic fixtures, because live inventory must never be required for routine tests.

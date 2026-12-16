@@ -1,7 +1,11 @@
 # Ofertas por tamanho — primeiro teste (16/12)
 - [x] Rotina semanal do número que calça agendada (domingo 03:55 de Brasília) e provada com uma execução.
 - [x] Plano do primeiro teste em docs/campanhas/PLANO-PRIMEIRO-TESTE-2026-12-16.md (só leitura; nada construído, nenhum template, nenhum disparo).
-- [ ] Matthews responder as decisões do plano (caminho rápido, só Pérola, Pix/cashback sobre a oferta, trava do lote, número e tamanho do teste, texto do template).
+- [x] Primeira construção: vitrine editável por número, preço/marca no item, público/teste individual, rastreio, botões e caminho B do lote; chaves desligadas.
+- [x] Testes Vitest, SQL descartável e navegador fictício; nenhum disparo/template/pagamento real.
+- [x] Desenho de Pix e cancelamento em CONSTRUCAO-OFERTAS-TAMANHO-2026-12-16.md, não construídos.
+- [ ] Publicar telas e teste individual pelo Matthews (aguarda publicação, telefone e template aprovado).
+- [ ] Pix adicional/cancelamento e escala: aguardam autorização explícita e decisões do Matthews.
 - [ ] 17/12 cedo: conferir a primeira foto e rodar a consulta de cobertura por número (está no plano).
 
 # Agendamentos visíveis na conversa (16/12)

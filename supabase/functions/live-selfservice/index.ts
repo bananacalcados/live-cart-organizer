@@ -472,7 +472,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
         created_at: o.created_at,
         payment_window_expires_at: o.payment_window_expires_at,
         registered_at: o.registered_at,
-        cashback_deadline: o.selfservice_cart_sent_at ? new Date(Date.parse(o.selfservice_cart_sent_at) + 20 * 60 * 1000).toISOString() : null,
+        cashback_deadline: ((ev as any).size_offer_enabled && Array.isArray(o.products) && o.products.length > 0 && o.products.every((p:any)=>p.size_offer)) ? null : o.selfservice_cart_sent_at ? new Date(Date.parse(o.selfservice_cart_sent_at) + 20 * 60 * 1000).toISOString() : null,
         voucher_id: o.voucher_id || null,
         voucher_amount: Number(o.voucher_amount || 0),
         free_shipping: !!o.free_shipping,
@@ -481,6 +481,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
         discount_type: o.discount_type,
         discount_value: o.discount_value,
         checkout_installment_config: o.checkout_installment_config || null,
+        ...((ev as any).size_offer_enabled && o.attribution?.size_offer_test ? {is_test:true}:{}),
       };
     };
 
@@ -530,7 +531,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
 
 
     // ───── Página do link do carrinho (pedido deste modo) ─────
-    const cartOrderColumns = "id, event_id, customer_id, products, stage, is_paid, paid_externally, created_at, payment_window_expires_at, registered_at, discount_type, discount_value, voucher_id, voucher_amount, free_shipping, shipping_cost, checkout_installment_config, cashback_id, cashback_amount, merged_into_order_id, selfservice_cart_sent_at, selfservice_cashback_receipt";
+    const cartOrderColumns = "id, event_id, customer_id, products, stage, is_paid, paid_externally, created_at, payment_window_expires_at, registered_at, discount_type, discount_value, voucher_id, voucher_amount, free_shipping, shipping_cost, checkout_installment_config, cashback_id, cashback_amount, merged_into_order_id, selfservice_cart_sent_at, selfservice_cashback_receipt, attribution";
     const loadVouchers = async (orderId: string) => {
       const { data, error } = await sb.rpc("available_vouchers_for_target", { p_order_id: orderId, p_limit: 20, p_offset: 0 });
       if (error) { console.error("[live-selfservice] vouchers", error); return []; }
@@ -554,10 +555,10 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
       // Ofertas por tamanho (chave do evento): confere o lote e o preço do dia antes de mostrar ou gerar pagamento.
       // Não toca em nenhuma função de pagamento; sem a chave ou sem item de oferta, nada muda.
       let offerSync: any = null;
-      if (sizeOfferOn && !paid && (action === "cart" || action === "pix")
+      if (sizeOfferOn && !paid && (action === "cart" || action === "pix" || action === "status")
         && Array.isArray((o as any).products) && (o as any).products.some((p: any) => p?.size_offer)) {
         const { data: sync, error: syncError } = await sb.rpc("campanha_oferta_cart_sync", { p_order_id: orderId });
-        if (syncError) console.error("[live-selfservice] conferência da oferta", syncError);
+        if (syncError) { console.error("[live-selfservice] conferência da oferta", syncError); return json({ ok: false, error: "Não foi possível conferir a oferta. Tente de novo." }, 503); }
         else if ((sync as any)?.changed) {
           offerSync = sync;
           if ((sync as any).cancelled) return json({ ok: false, error: "offer_ended", offer_ended: true, offer: sync, vitrine_path: vitrinePath });
@@ -571,7 +572,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
         await sb.from("live_selfservice_accesses").update({ paid_at: new Date().toISOString(), updated_at: new Date().toISOString() })
           .eq("event_id", ev.id).contains("order_ids", [orderId]).is("paid_at", null);
       }
-      if (action === "status") return json({ ok: true, paid, amount_paid: (o as any).selfservice_cashback_receipt?.amount_paid || null });
+      if (action === "status") return json({ ok: true, paid, amount_paid: (o as any).selfservice_cashback_receipt?.amount_paid || null, ...(offerSync ? {offer:offerSync,order:mapOrder(o)}:{}) });
       if (action === "apply_voucher" || action === "remove_voucher") {
         if (paid) return json({ ok: false, error: "Este pedido já está pago." }, 409);
         if (!(await allow(`ss-voucher:${orderId}`, 12, 600))) return json({ ok: false, error: "Aguarde um pouco antes de alterar o voucher novamente." }, 429);

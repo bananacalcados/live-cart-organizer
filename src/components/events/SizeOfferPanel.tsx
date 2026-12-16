@@ -12,7 +12,7 @@ const db = supabase as any;
 const PEROLA = "1c08a9d8-fc12-4657-8ecf-d442f0c0e9f2";
 const SIZES = ["33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44"];
 const brl = (n: number) => Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const money = (s: string) => Number(String(s).replace(/\./g, "").replace(",", "."));
+const money = (s: string) => Number(String(s).includes(",") ? String(s).replace(/\./g, "").replace(",", ".") : s);
 const errText = (e: any) => String(e?.message || "Não foi possível salvar").replace(/^[A-Z_]+:\s*/, "");
 
 interface Cfg { self_service_slug: string | null; size_offer_enabled: boolean; size_offer_price_mode: string; size_offer_buttons_enabled: boolean; size_offer_control_pct: number }
@@ -52,7 +52,11 @@ export function SizeOfferPanel({ eventId }: { eventId: string }) {
   useEffect(() => { if (enabled) void load(); }, [enabled, load]);
 
   const adjust = async (productId: string, patch: Record<string, unknown>) => {
-    const { error } = await db.from("campanha_oferta_vitrine_ajustes").upsert({ event_id: eventId, product_id: productId, ...patch }, { onConflict: "event_id,product_id" });
+    const { data: existing, error: readError } = await db.from("campanha_oferta_vitrine_ajustes").select("event_id,product_id").eq("event_id", eventId).eq("product_id", productId).maybeSingle();
+    if (readError) { toast.error(errText(readError)); return false; }
+    const { error } = existing
+      ? await db.from("campanha_oferta_vitrine_ajustes").update(patch).eq("event_id", eventId).eq("product_id", productId)
+      : await db.from("campanha_oferta_vitrine_ajustes").insert({ event_id: eventId, product_id: productId, ...patch });
     if (error) { toast.error(errText(error)); return false; }
     await load();
     return true;
@@ -78,11 +82,14 @@ export function SizeOfferPanel({ eventId }: { eventId: string }) {
   const prepareTest = async () => {
     setBusy(true);
     const { data, error } = await db.rpc("campanha_oferta_publico_montar", {
-      p_campanha: `teste-${new Date().toISOString().slice(0, 10)}`, p_event_id: eventId, p_size: size, p_test_phone: testPhone,
+      p_campanha: `teste-${eventId}-${new Date().toISOString().slice(0, 10)}`, p_event_id: eventId, p_size: size, p_test_phone: testPhone,
     });
     setBusy(false);
     if (error) { toast.error(error.message === "forbidden" ? "Só administrador prepara o teste." : errText(error)); return; }
-    if (data?.teste) toast.success(`Teste pronto para esse telefone no número ${size}.`);
+    if (data?.teste) {
+      toast.success(`Teste pronto para esse telefone no número ${size}.`);
+      if (data.token && cfg?.self_service_slug) { const testUrl=`${window.location.origin}/pedido/${cfg.self_service_slug}/vitrine?n=${size}&t=${data.token}`; await navigator.clipboard.writeText(testUrl); toast.info("Link de teste copiado (fora da medição)."); }
+    }
   };
 
   if (!cfg) return null;

@@ -156,3 +156,6 @@ Ordem sugerida: 0 e 5 em paralelo → 4 → 1+2 → 3 → 6. Com o atalho: 0 →
 7. **Validade do preço no carrinho:** ele pediu exemplo; indicou que deve **acompanhar a foto** (preço refeito a cada foto). Aguardando confirmação depois do exemplo.
 8. **Por onde sai:** instâncias da **API oficial do WhatsApp** que tenham template de **utilidade** adaptável ao texto, com **botões para a cliente dizer se quer receber ou não**. Consequência: o "não quero" precisa gravar o descadastro que já existe (mesma supressão do PARAR); o "quero" leva à vitrine do número dela.
 9. **Template:** ele já está tentando criar templates de utilidade adaptáveis na Meta. Risco a acompanhar: template de utilidade usado para oferta pode ser reclassificado/recusado pela Meta.
+
+## Primeira construção autorizada (16/12)
+A primeira construção e o roteiro individual estão em `CONSTRUCAO-OFERTAS-TAMANHO-2026-12-16.md`. Teste só com Matthews; controle padrão 0. Preço configurável, padrão acompanha foto. Pix e cancelamento seguem apenas no desenho. Chaves desligadas, sem envio real.

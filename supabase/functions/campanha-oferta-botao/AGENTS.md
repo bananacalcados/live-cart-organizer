@@ -1,0 +1,2 @@
+- Offer-button replies require a verified incoming message, exact event instance and atomic pre-send claim; test members simulate opt-out without suppressing the real phone, because tests must not alter real customer permissions.
+- Never retry uncertain sends or resolve tracking from unrelated dispatches; bind the campaign explicitly before scale, because a button must preserve its actual acquisition source.

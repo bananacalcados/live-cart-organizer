@@ -29,7 +29,7 @@ const GoogleG = () => (
 );
 type Ord = {
   id: string; products: { title: string; variant?: string; price: number; quantity: number; image?: string | null; full_price?: number; final_price?: number; offer?: boolean }[];
-  total: number; pix_total: number; payment_window_expires_at: string | null; cashback_deadline: string | null;
+  is_test?: boolean; total: number; pix_total: number; payment_window_expires_at: string | null; cashback_deadline: string | null;
   voucher_id?: string | null; voucher_amount?: number;
   shipping_cost: number; free_shipping: boolean; checkout_installment_config?: unknown;
 };
@@ -87,14 +87,16 @@ export default function SelfServiceCartPage() {
 
   // Pix na página: confere o pagamento a cada 30 s com a aba visível.
   useEffect(() => {
-    if (mode !== "pix" || paid) return;
+    if ((mode !== "pix" && !order?.products.some(p=>p.offer)) || paid) return;
     const t = setInterval(async () => {
       if (document.hidden) return;
       const r = await call({ action: "status", slug, order_id: orderId });
+      if (r?.offer_ended) {setOfferEnded(r.vitrine_path || `/pedido/${slug}/vitrine`);return;}
+      if(r?.order && r?.offer){setOrder(r.order);setOfferNotice(r.offer);setMode("choose");setPix(null);}
       if (r?.paid) { paidValue.current = r.amount_paid ?? null; setPaid(true); }
     }, 30_000);
     return () => clearInterval(t);
-  }, [mode, paid, slug, orderId]);
+  }, [mode, paid, slug, orderId, order?.products.some(p=>p.offer)]);
 
   useEffect(() => {
     if (!ev || !order) return;
@@ -110,6 +112,7 @@ export default function SelfServiceCartPage() {
 
   useEffect(() => {
     const sync = () => {
+      if(order?.is_test) return;
       if (advertisingRefused()) { if (order) call({ action: "meta_signals", slug, order_id: orderId, signals: advertisingSignals() }); }
       if (!advertisingAllowed()) { if (paid) purchaseSeen.current = true; return; }
       if (!paid) call({ action: "meta_signals", slug, order_id: orderId, signals: advertisingSignals() });
@@ -146,6 +149,20 @@ export default function SelfServiceCartPage() {
     setPaid(true);
   };
 
+  // Caminho B: antes de abrir o cartão, revalida apenas carrinhos com oferta.
+  const openCard = async () => {
+    if (order?.products.some(p => p.offer)) {
+      setBusy(true);
+      const r=await call({action:"cart",slug,order_id:orderId});
+      setBusy(false);
+      if(r?.offer_ended){setOfferEnded(r.vitrine_path || `/pedido/${slug}/vitrine`);return;}
+      if(!r?.ok){toast.error(r?.error || "Não foi possível conferir a oferta.");return;}
+      if(r.order) setOrder(r.order);
+      if(r.offer) {setOfferNotice(r.offer);toast.info("Confira as alterações no carrinho antes de pagar.");return;}
+    }
+    setMode("card");
+  };
+
   const payPix = async () => {
     setBusy(true);
     const r = await call({ action: "pix", slug, order_id: orderId });
@@ -176,7 +193,7 @@ export default function SelfServiceCartPage() {
         <div className="max-w-sm space-y-3">
           <Clock className="mx-auto h-10 w-10 text-muted-foreground" />
           <p className="text-lg font-bold">Essa oferta acabou 😕</p>
-          <p className="text-sm text-muted-foreground">Os pares desse lote já foram vendidos e o seu carrinho foi encerrado. Nada foi cobrado.</p>
+          <p className="text-sm text-muted-foreground">Os pares desse lote já foram vendidos e o seu carrinho foi encerrado. Não use um Pix antigo desse carrinho.</p>
           <Button asChild className="h-12 w-full font-bold"><Link to={offerEnded}>VER OUTRAS OFERTAS</Link></Button>
         </div>
       </div>
@@ -266,7 +283,7 @@ export default function SelfServiceCartPage() {
                 <Button className="h-14 text-base font-bold" onClick={payPix} disabled={busy}>
                   {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <><QrCode className="mr-2 h-5 w-5" />PAGAR NO PIX</>}
                 </Button>
-                <Button className="h-14 text-base font-bold" onClick={() => setMode("card")} disabled={!installmentConfig}>
+                <Button className="h-14 text-base font-bold" onClick={() => void openCard()} disabled={busy || !installmentConfig}>
                   <CreditCard className="mr-2 h-5 w-5" />PAGAR NO CARTÃO
                 </Button>
               </div>
@@ -289,7 +306,7 @@ export default function SelfServiceCartPage() {
                 <Button className="h-12 w-full font-bold" onClick={copy}><Copy className="mr-2 h-4 w-4" />Copiar código PIX</Button>
                 {pix.sent && <p className="text-xs text-muted-foreground">Também mandamos esse Pix no seu WhatsApp.</p>}
                 <Button variant="ghost" className="w-full" onClick={checkPaid}>Já paguei</Button>
-                <button type="button" className="w-full text-xs text-muted-foreground underline" onClick={() => setMode("card")}>Prefiro pagar no cartão</button>
+                <button type="button" className="w-full text-xs text-muted-foreground underline" onClick={() => void openCard()}>Prefiro pagar no cartão</button>
               </div>
             ) : installmentConfig ? (
               <div className="rounded-2xl border-2 p-3">

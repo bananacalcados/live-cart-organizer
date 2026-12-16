@@ -83,8 +83,9 @@ export default function LiveCatalogPublicPage() {
   // Produtos já vistos em outros números: a sacola continua valendo ao trocar de número.
   const [seen, setSeen] = useState<Record<string, Product>>({});
   const attribution = useRef({
-    utm_source: params.get("utm_source"), utm_campaign: params.get("utm_campaign"), g: params.get("g"), d: params.get("d"),
+    utm_source: params.get("utm_source"), utm_campaign: params.get("utm_campaign"), g: params.get("g"), d: params.get("d"), t: params.get("t"),
   });
+  const testVisit = useRef(false);
   const focusId = params.get("p");
   const focusColor = params.get("cor");
   const autoOpened = useRef(false);
@@ -113,7 +114,7 @@ export default function LiveCatalogPublicPage() {
     captureAttribution();
     call({ action: "open", slug, attribution: attribution.current, ...(sizeParam ? { size: sizeParam } : {}) }).then((d) => {
       if (!d?.ok) { setError(d?.error === "expired" ? "expired" : "invalid"); return; }
-      setEv(d.event); setCatalog(d.catalog || []); setSizeOffer(d.size_offer || null);
+      setEv(d.event); setCatalog(d.catalog || []); setSizeOffer(d.size_offer || null); testVisit.current=!!d.is_test;
       if (d.size_offer) setSeen((s) => ({ ...s, ...Object.fromEntries(((d.catalog || []) as Product[]).map((p) => [p.id, p])) }));
     }).catch(() => setError("invalid"));
   }, [slug, sizeParam]);
@@ -133,7 +134,7 @@ export default function LiveCatalogPublicPage() {
     const avail = p.variants.filter((v) => v.available);
     setVariant(p.variants.length === 1 && avail.length === 1 ? avail[0].variant_id : null);
     call({ action: "view", slug, catalog_product_id: p.id, attribution: attribution.current }).catch(() => {});
-    trackSelfservice("ViewContent", { content_ids: [p.shopify_product_id], content_type: "product", value: p.offer_price ?? p.original_price, currency: "BRL" });
+    if(!testVisit.current) trackSelfservice("ViewContent", { content_ids: [p.shopify_product_id], content_type: "product", value: p.offer_price ?? p.original_price, currency: "BRL" });
   }, [slug]);
 
   useEffect(() => {
@@ -163,7 +164,7 @@ export default function LiveCatalogPublicPage() {
     toast.success("Adicionado à sacola");
   };
 
-  const goCheckout = () => { setStep("phone"); setCartOpen(true); trackSelfservice("InitiateCheckout", { value: subtotal, currency: "BRL" }); };
+  const goCheckout = () => { setStep("phone"); setCartOpen(true); if(!testVisit.current) trackSelfservice("InitiateCheckout", { value: subtotal, currency: "BRL" }); };
 
   const identify = async () => {
     if (onlyDigits(phone).length < 10) { setErrors({ phone: "Digite o WhatsApp com DDD." }); return; }

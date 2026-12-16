@@ -3118,6 +3118,7 @@ export type Database = {
           desconto_pct: number | null
           event_id: string
           full_price: number | null
+          invalidated_at: string | null
           manual: boolean
           order_id: string
           product_id: string
@@ -3135,6 +3136,7 @@ export type Database = {
           desconto_pct?: number | null
           event_id: string
           full_price?: number | null
+          invalidated_at?: string | null
           manual?: boolean
           order_id: string
           product_id: string
@@ -3151,6 +3153,7 @@ export type Database = {
           desconto_pct?: number | null
           event_id?: string
           full_price?: number | null
+          invalidated_at?: string | null
           manual?: boolean
           order_id?: string
           product_id?: string
@@ -3178,6 +3181,7 @@ export type Database = {
           classificacao: string | null
           created_at: string
           customer_id: string | null
+          dispatch_id: string | null
           event_id: string
           grupo: string
           id: string
@@ -3197,6 +3201,7 @@ export type Database = {
           classificacao?: string | null
           created_at?: string
           customer_id?: string | null
+          dispatch_id?: string | null
           event_id: string
           grupo: string
           id?: string
@@ -3215,6 +3220,7 @@ export type Database = {
           classificacao?: string | null
           created_at?: string
           customer_id?: string | null
+          dispatch_id?: string | null
           event_id?: string
           grupo?: string
           id?: string
@@ -34924,6 +34930,18 @@ export type Database = {
         Returns: Json
       }
       campanha_oferta_cart_sync: { Args: { p_order_id: string }; Returns: Json }
+      campanha_oferta_cart_write: {
+        Args: {
+          p_expected_products: Json
+          p_order_id: string
+          p_products: Json
+        }
+        Returns: Json
+      }
+      campanha_oferta_cashback_base: {
+        Args: { p_order_id: string; p_paid: number }
+        Returns: number
+      }
       campanha_oferta_publico_montar: {
         Args: {
           p_campanha: string
@@ -34935,6 +34953,10 @@ export type Database = {
           p_test_phone?: string
         }
         Returns: Json
+      }
+      campanha_oferta_publico_vincular: {
+        Args: { p_campanha: string; p_dispatch_id: string }
+        Returns: number
       }
       campanha_oferta_resultado: {
         Args: { p_campanha: string; p_days?: number }

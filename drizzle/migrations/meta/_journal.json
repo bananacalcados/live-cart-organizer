@@ -3095,6 +3095,48 @@
       "when": 1797443745981,
       "tag": "0441_ofertas_por_tamanho_permissoes",
       "breakpoints": true
+    },
+    {
+      "idx": 442,
+      "version": "7",
+      "when": 1797449631348,
+      "tag": "0442_ofertas_por_tamanho_prova",
+      "breakpoints": true
+    },
+    {
+      "idx": 443,
+      "version": "7",
+      "when": 1797449778180,
+      "tag": "0443_ofertas_por_tamanho_lote_ajustes",
+      "breakpoints": true
+    },
+    {
+      "idx": 444,
+      "version": "7",
+      "when": 1797449819398,
+      "tag": "0444_ofertas_por_tamanho_escrita_atomica",
+      "breakpoints": true
+    },
+    {
+      "idx": 445,
+      "version": "7",
+      "when": 1797449998833,
+      "tag": "0445_ofertas_por_tamanho_cashback_isolado",
+      "breakpoints": true
+    },
+    {
+      "idx": 446,
+      "version": "7",
+      "when": 1797450047380,
+      "tag": "0446_ofertas_por_tamanho_medicao_envio",
+      "breakpoints": true
+    },
+    {
+      "idx": 447,
+      "version": "7",
+      "when": 1797450225015,
+      "tag": "0447_ofertas_por_tamanho_teste_unico",
+      "breakpoints": true
     }
   ]
 }
