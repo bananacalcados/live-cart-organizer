@@ -3039,6 +3039,27 @@
       "when": 1797427881816,
       "tag": "0433_campanha_oferta_snapshot_proof",
       "breakpoints": true
+    },
+    {
+      "idx": 434,
+      "version": "7",
+      "when": 1797428863257,
+      "tag": "0434_numero_que_calca_estimativa_compras",
+      "breakpoints": true
+    },
+    {
+      "idx": 435,
+      "version": "7",
+      "when": 1797429016225,
+      "tag": "0435_numero_que_calca_estimativa_carga_restrita",
+      "breakpoints": true
+    },
+    {
+      "idx": 436,
+      "version": "7",
+      "when": 1797429048464,
+      "tag": "0436_numero_que_calca_estimativa_prova",
+      "breakpoints": true
     }
   ]
 }

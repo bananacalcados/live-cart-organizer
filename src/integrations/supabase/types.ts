@@ -83,6 +83,31 @@ export type Database = {
         }
         Relationships: []
       }
+      _backup_shoe_size_estimate_fill: {
+        Row: {
+          customer_id: string
+          filled_at: string
+          grupo: string
+          run_label: string
+          shoe_size: string
+        }
+        ComputedFields: never
+        Insert: {
+          customer_id: string
+          filled_at?: string
+          grupo: string
+          run_label: string
+          shoe_size: string
+        }
+        Update: {
+          customer_id?: string
+          filled_at?: string
+          grupo?: string
+          run_label?: string
+          shoe_size?: string
+        }
+        Relationships: []
+      }
       _legacy_livete_followups: {
         Row: {
           completed_at: string | null
@@ -39235,6 +39260,21 @@ export type Database = {
         Returns: Record<string, unknown>
       }
       shipment_real_post_base: { Args: { p_events: Json }; Returns: string }
+      shoe_size_estimate_from_purchases: {
+        Args: { p_months?: number }
+        Returns: {
+          customer_id: string
+          grupo: string
+          numeracoes: number
+          pares: number
+          pares_no_numero: number
+          shoe_size: number
+        }[]
+      }
+      shoe_size_fill_from_purchases: {
+        Args: { p_limit?: number; p_only_ids?: string[]; p_run_label?: string }
+        Returns: number
+      }
       shopify_missing_colors: {
         Args: { p_limit?: number; p_offset?: number; p_search?: string }
         Returns: {

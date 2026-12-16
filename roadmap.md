@@ -373,4 +373,5 @@
 - [ ] Conferir a primeira foto na manhã de 17/12 (consulta no registro) e o efeito nas 19 variações que tinham o relógio reiniciado
 - [x] Campo "número que calça": origem e data na ficha, chave por evento desligada, pergunta opcional no cadastro (docs/live/NUMERO-QUE-CALCA-2026-12-16.md)
 - [ ] Matthews publica a tela e liga "Perguntar o número que calça" no evento que quiser
-- [ ] Ok do Matthews para gravar a estimativa pelas compras (1.295 fichas seriam preenchidas como "inferido")
+- [x] Estimativa pelas compras gravada em 16/12 com a regra do Matthews: 4.978 fichas (1 par 3.305; mais comprado 1.376; desempate 297); desfazer em docs/live/backup/numero_que_calca_estimativa_DESFAZER.sql
+- [ ] Matthews decide: 277 fichas com empate na mesma compra ficam sem número ou recebem algum critério; e se quer a atualização semanal da estimativa (não agendada)

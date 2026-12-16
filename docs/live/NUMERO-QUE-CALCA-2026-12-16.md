@@ -20,7 +20,7 @@ Decisão do Matthews ("ok, concordo"). Migração 0431; SQL em `sql/numero_que_c
 - `src/test/selfServiceHideOrderPage.test.tsx`: sem a chave a pergunta não aparece; com a chave, em branco confirma normalmente; junto com a tela sem produtos.
 - `sql/numero_que_calca_PROVA.sql` (banco, dados fictícios desfeitos): 7 grupos.
 
-## Estimativa pelas compras (NÃO gravada; aguarda ok do Matthews)
+## Estimativa pelas compras — primeira proposta (substituída; ver "Carga da estimativa" abaixo)
 Consulta: `sql/estimar_numero_que_calca.sql`. Leitura de 16/12, vendas pagas dos últimos 24 meses:
 
 | Grupo | Clientes |
@@ -36,6 +36,37 @@ Consulta: `sql/estimar_numero_que_calca.sql`. Leitura de 16/12, vendas pagas dos
 | Só numeração infantil (ficam de fora) | 81 |
 
 Regra proposta: só numeração adulta 33 a 46; pelo menos 2 pares; o número mais comprado com 2 ou mais pares e 60% ou mais dos pares, sem empate e com no máximo 3 numerações diferentes; grava como "inferido" e nunca por cima de número informado pela cliente ou pela equipe. 1.078 itens vendidos não têm cliente vinculado e não entram.
+
+## Carga da estimativa — gravada em 16/12/2026 (ok do Matthews)
+Palavras dele: "Clientes que compraram somente 1 par devem sim ter o tamanho cadastrado desse par no cadastro dela. Até porque se ela disser que é outro tamanho, a equipe pode gerar pra ela outra lista de produtos naquele tamanho manualmente. O importante é ativar o cliente com o disparo."
+
+**Regra** (função `shoe_size_estimate_from_purchases`, migrações 0434/0435; SQL em `sql/numero_que_calca_estimativa.sql`):
+- Pares que ficaram com a cliente nos últimos 24 meses, vendas pagas/concluídas e não canceladas, só numeração adulta 33 a 46 (um número só; "37/38" e infantil ficam de fora).
+- 1 par só → o número desse par. 2 ou mais → o mais comprado. Empate → o da compra mais recente.
+- Empate em que os números empatados têm a mesma data (mesma compra) **não é decidido**: a ficha fica sem número.
+- Troca/devolução (registro não cancelado em `trocas_devolucoes`): o par devolvido sai da conta quando a venda original ainda conta; o par de reposição entra com a data da troca; a venda-espelho da reposição não conta em dobro. Venda original cancelada por troca/devolução já não entrava. As 119 trocas antigas do PDV (`pos_exchanges`) não têm ligação com a venda original: ali o par devolvido não pôde ser descontado; a venda de reposição conta normalmente.
+- Venda ligada a ficha mesclada conta para a ficha que ficou.
+
+**Gravação** (função `shoe_size_fill_from_purchases`, só servidor): só ficha sem número e sem origem; origem `inferido` (na tela: "Estimado pelas compras") e data. Nunca por cima de número antigo, da cliente ou da equipe. 10 lotes de até 500, sem live nem disparo no ar.
+
+| Grupo | Fichas preenchidas |
+| --- | --- |
+| 1 par só | 3.305 |
+| 2 ou mais, com um número mais comprado | 1.376 |
+| 2 ou mais, decidido pela compra mais recente | 297 |
+| **Total** | **4.978** |
+
+Por número: 33 = 21 · 34 = 326 · 35 = 719 · 36 = 1.165 · 37 = 1.142 · 38 = 800 · 39 = 488 · 40 = 160 · 41 = 72 · 42 = 53 · 43 = 29 · 44 = 3.
+
+Não alteradas: 277 sem número com empate sem desempate; 386 que já tinham o mesmo número; 272 com número diferente do estimado. Depois da carga: 5.796 fichas com número (4.978 estimadas + 818 antigas); 55.773 fichas ativas seguem sem número, quase todas por não terem compra paga com numeração adulta nos últimos 24 meses.
+
+Efeito colateral: a data de "última alteração" dessas 4.978 fichas mudou para 16/12.
+
+**Backup:** `_backup_shoe_size_estimate_fill` (ficha, número, grupo, rótulo `carga_2026-12-16`), só servidor.
+**Desfazer:** `backup/numero_que_calca_estimativa_DESFAZER.sql` — limpa só o que a carga gravou e ninguém alterou depois.
+**Provas:** `sql/numero_que_calca_estimativa_PROVA.sql` (migração 0436, 11 grupos, dados fictícios desfeitos).
+
+**Atualização periódica (NÃO agendada):** bastaria uma rotina de madrugada, uma vez por semana (ex.: domingo 03:55 de Brasília, depois da fotografia das ofertas), chamando `shoe_size_fill_from_purchases(500, 'rotina_AAAA-MM-DD')`. Ela só preenche fichas ainda sem número; quem já tem número (estimado, da cliente ou da equipe) não é recalculado.
 
 ## Desfazer
 `sql/numero_que_calca_DESFAZER.sql` (desligar a chave) + reverter o commit e publicar de novo a função.
