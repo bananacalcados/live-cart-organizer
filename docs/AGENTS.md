@@ -4,3 +4,4 @@
 
 # Campaign reads (docs/campanhas)
 - Size-campaign maths live only in read-only campanha_oferta_tamanho (campanha_lote_parado is a compatible shell); rules change there and in its rollback-only proof, never in callers, so reports and future offers cannot diverge. Full read is heavy: run once, outside lives/dispatches.
+- Internal stock moves booked as transfer (system-made, no T-number, Site/Live or duplicate-cadastro origin) are neither arrivals nor clock restarts; real store transfers still count. Daily photo campanha_oferta_snapshot is written only by campanha_oferta_snapshot_run (night cron, skips during dispatches); future screens read the photo, never the heavy function.

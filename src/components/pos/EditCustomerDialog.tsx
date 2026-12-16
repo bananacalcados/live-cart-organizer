@@ -9,6 +9,7 @@ import { Loader2, Save } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { propagateCustomerEdit, CustomerEditValues } from "@/lib/posCustomerEdit";
+import { parseShoeSize, shoeSizeSourceLabel, SHOE_SIZE_MAX, SHOE_SIZE_MIN } from "@/lib/customers/shoeSize";
 
 interface Props {
   open: boolean;
@@ -28,6 +29,8 @@ export function EditCustomerDialog({ open, onOpenChange, unifiedId, onSaved }: P
   const [form, setForm] = useState<CustomerEditValues>(EMPTY);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [shoeLoaded, setShoeLoaded] = useState("");
+  const [shoeOrigin, setShoeOrigin] = useState("");
 
   useEffect(() => {
     if (!open || !unifiedId) return;
@@ -37,7 +40,7 @@ export function EditCustomerDialog({ open, onOpenChange, unifiedId, onSaved }: P
         const { data, error } = await supabase
           .from("customers_unified")
           .select(
-            "name, cpf, email, phone_e164, birth_date, gender, age_range, shoe_size, preferred_style, cep, address, address_number, complement, neighborhood, city, state, merged_into_id",
+            "name, cpf, email, phone_e164, birth_date, gender, age_range, shoe_size, shoe_size_source, shoe_size_updated_at, preferred_style, cep, address, address_number, complement, neighborhood, city, state, merged_into_id",
           )
           .eq("id", unifiedId)
           .maybeSingle();
@@ -46,6 +49,8 @@ export function EditCustomerDialog({ open, onOpenChange, unifiedId, onSaved }: P
         }
         if (error) throw error;
         const d = (data || {}) as any;
+        setShoeLoaded(d.shoe_size || "");
+        setShoeOrigin(shoeSizeSourceLabel(d.shoe_size_source, d.shoe_size_updated_at));
         setForm({
           name: d.name || "",
           cpf: d.cpf || "",
@@ -79,6 +84,10 @@ export function EditCustomerDialog({ open, onOpenChange, unifiedId, onSaved }: P
     if (!unifiedId) return;
     if (!form.name.trim()) {
       toast.error("Informe o nome do cliente");
+      return;
+    }
+    if (form.shoe_size.trim() && form.shoe_size.trim() !== shoeLoaded && !parseShoeSize(form.shoe_size)) {
+      toast.error(`Número que calça: use um número de ${SHOE_SIZE_MIN} a ${SHOE_SIZE_MAX}, ou deixe em branco`);
       return;
     }
     setSaving(true);
@@ -141,8 +150,9 @@ export function EditCustomerDialog({ open, onOpenChange, unifiedId, onSaved }: P
               <Input value={form.gender} onChange={set("gender")} />
             </div>
             <div>
-              <Label>Numeração (calçado)</Label>
-              <Input value={form.shoe_size} onChange={set("shoe_size")} />
+              <Label>Número que calça</Label>
+              <Input inputMode="numeric" maxLength={2} placeholder={`${SHOE_SIZE_MIN} a ${SHOE_SIZE_MAX}`} value={form.shoe_size} onChange={set("shoe_size")} />
+              {shoeOrigin && form.shoe_size === shoeLoaded && <p className="mt-1 text-xs text-muted-foreground">{shoeOrigin}</p>}
             </div>
             <div className="md:col-span-2">
               <Label>Estilo preferido</Label>

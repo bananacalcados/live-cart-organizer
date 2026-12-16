@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
+import { parseShoeSize } from "@/lib/customers/shoeSize";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,6 +26,8 @@ type Ev = {
   pix_discount_percent: number;
   /** Chave do evento: tela só de cadastro (o servidor não envia produtos nem valores). */
   hide_order_on_registration?: boolean;
+  /** Chave do evento: pergunta opcional "Qual número você calça?". */
+  ask_shoe_size?: boolean;
 };
 type Ord = {
   /** Com a tela sem produtos, o id só chega depois do cadastro confirmado. */
@@ -91,6 +94,7 @@ export default function SelfServiceOrderPage() {
   const [code, setCode] = useState("");
   const [now, setNow] = useState(Date.now());
   const [form, setForm] = useState({ full_name: "", cep: "", address: "", address_number: "", complement: "", neighborhood: "", city: "", state: "", cpf: "", email: "" });
+  const [shoeSize, setShoeSize] = useState("");
   const [attemptedSubmit, setAttemptedSubmit] = useState(false);
   const [touched, setTouched] = useState<Partial<Record<RegistrationErrorKey, boolean>>>({});
   const [useAlt, setUseAlt] = useState(false);
@@ -142,6 +146,7 @@ export default function SelfServiceOrderPage() {
   }, []);
 
   const hide = ev?.hide_order_on_registration === true;
+  const askShoe = ev?.ask_shoe_size === true;
   const primary = orders[0] || null;
   const registrationConfirmed = orders.length > 0 && orders.every(canPayRegisteredOrder);
   const reserveLeft = primary?.payment_window_expires_at ? new Date(primary.payment_window_expires_at).getTime() - now : null;
@@ -316,6 +321,8 @@ export default function SelfServiceOrderPage() {
       action: "register", slug, phone: digitsOnly(phone), code, access_id: accessId, instagram: instagram || null, invite,
       selected_order_id: selectedOrderId,
       order_ids: hide ? [] : orders.map((o) => o.id), signals: advertisingSignals(), details: form, alt_address: useAlt ? alt : null,
+      // Opcional: só vai quando a chave do evento está ligada e o número é válido; nunca trava o envio.
+      ...(askShoe && parseShoeSize(shoeSize) ? { shoe_size: parseShoeSize(shoeSize) } : {}),
     });
     setBusy(false);
     if (!r?.ok) {
@@ -603,6 +610,12 @@ export default function SelfServiceOrderPage() {
               <Input {...fieldProps("cpf")} inputMode="numeric" autoComplete="off" value={form.cpf} onChange={(e) => setForm((f) => ({ ...f, cpf: maskCpf(e.target.value) }))} />{fieldError("cpf")}
             </div>
             <div className="space-y-1"><Label>E-mail</Label><Input {...fieldProps("email")} type="email" autoComplete="section-main email" value={form.email} onChange={set("email")} />{fieldError("email")}</div>
+            {askShoe && (
+              <div className="space-y-1">
+                <Label htmlFor="registration-shoe-size">Qual número você calça? <span className="font-normal text-muted-foreground">(opcional)</span></Label>
+                <Input id="registration-shoe-size" inputMode="numeric" autoComplete="off" maxLength={2} placeholder="Ex.: 37" value={shoeSize} onChange={(e) => setShoeSize(e.target.value.replace(/\D/g, "").slice(0, 2))} />
+              </div>
+            )}
             {attemptedSubmit && Object.keys(errors).length > 0 && <p role="alert" className="text-sm font-semibold text-destructive">Corrija os campos destacados acima para confirmar seu cadastro.</p>}
             <p className="text-sm text-muted-foreground">Ao tocar abaixo, o WhatsApp vai abrir. Envie a mensagem pronta para concluir a confirmação — só abrir o WhatsApp não confirma.</p>
             <Button className="h-14 w-full text-base font-bold" onClick={submit} disabled={busy}>

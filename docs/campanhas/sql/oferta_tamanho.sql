@@ -10,8 +10,27 @@
 --  3) Lote antigo todo vendido + saldo que continuou + 30 dias sem venda = LOTE NOVO
 --     (quantidade = saldo quando completou os 30 dias; relógio a partir da última venda).
 --  4) Ajuste sem classificação e estorno continuam contando como entrada nova (lado cauteloso).
+--
+-- Decisão de 16/12/2026 (Matthews: "ok, concordo"):
+--  5) Movimentação INTERNA gravada como transferência (redirecionamento da Site/Live para a Pérola,
+--     reserva/saldo movido da Site/Live, unificação/redirecionamento de cadastro duplicado) deixa de
+--     contar como chegada no excesso e de reiniciar o relógio do lote parado. Passa a ser tratada
+--     como a devolução: par antigo que mudou de cadastro. Transferência REAL entre lojas continua contando.
+--     Critério: tipo 'transferencia' + lançada pelo sistema (sem usuário) + sem número oficial de
+--     transferência (T-nnn) + origem Site/Live ou cadastro duplicado.
 
--- O retorno ganhou a coluna lote_origem, por isso a função é recriada.
+-- Guarda a definição que está no ar antes de recriar (para desfazer). Não duplica se já guardou hoje.
+INSERT INTO public._backup_function_defs (name, saved_at, def)
+SELECT p.proname || '@' || to_char(now(), 'YYYY-MM-DD') || '-oferta-tamanho', now(), pg_get_functiondef(p.oid)
+FROM pg_proc p
+WHERE p.pronamespace = 'public'::regnamespace
+  AND p.proname IN ('campanha_oferta_tamanho', 'campanha_lote_parado')
+  AND NOT EXISTS (
+    SELECT 1 FROM public._backup_function_defs b
+    WHERE b.name = p.proname || '@' || to_char(now(), 'YYYY-MM-DD') || '-oferta-tamanho'
+  );
+
+-- O retorno ganhou a coluna entradas_internas_30d (16/12), por isso a função é recriada.
 DROP FUNCTION IF EXISTS public.campanha_oferta_tamanho(timestamptz, uuid);
 
 DROP FUNCTION IF EXISTS public.campanha_excesso_cobertura(timestamptz);
@@ -65,7 +84,8 @@ RETURNS TABLE (
   motivo_exclusao text,
   quantidade_ofertada_no_calculo integer,
   calculado_em timestamptz,
-  lote_origem text
+  lote_origem text,
+  entradas_internas_30d numeric
 )
 LANGUAGE plpgsql
 STABLE
@@ -131,6 +151,13 @@ BEGIN
         COALESCE(a.movement_type, '') = 'balanco'
         OR (a.movement_type IS NULL AND COALESCE(a.reason, '') ILIKE 'Balanço%')
       ) AS is_balance,
+      -- Decisão 5: movimentação interna (não é mercadoria chegando de outra loja).
+      (
+        COALESCE(a.movement_type, '') = 'transferencia'
+        AND a.user_id IS NULL
+        AND COALESCE(a.reason, '') !~ '^Transferência T-[0-9]'
+        AND (COALESCE(a.reason, '') ILIKE '%Site/Live%' OR COALESCE(a.reason, '') ILIKE '%cadastro duplicado%')
+      ) AS is_internal,
       -- Pares que realmente passaram a existir na prateleira (corrigir saldo negativo não conta).
       CASE
         WHEN a.previous_stock IS NOT NULL AND a.new_stock IS NOT NULL
@@ -144,17 +171,19 @@ BEGIN
   initial AS (
     SELECT
       b.product_id,
-      -- Regra 1a/1c: só entrada/balanço/ajuste sobre saldo zerado reinicia; retorno não reinicia.
+      -- Regra 1a/1c: só entrada/balanço/ajuste sobre saldo zerado reinicia; retorno e movimentação interna não reiniciam.
       max(a.created_at) FILTER (
         WHERE COALESCE(a.previous_stock, 0) <= 0
           AND COALESCE(a.new_stock, 0) > 0
           AND NOT a.is_return
+          AND NOT a.is_internal
       ) AS ultima_reposicao_zero,
       COALESCE(
         max(a.created_at) FILTER (
           WHERE COALESCE(a.previous_stock, 0) <= 0
             AND COALESCE(a.new_stock, 0) > 0
             AND NOT a.is_return
+            AND NOT a.is_internal
         ),
         min(a.created_at),
         b.produto_criado_em
@@ -196,7 +225,7 @@ BEGIN
     WHERE g.next_sale IS NULL
        OR g.next_sale > g.gap_start + interval '30 days'
     UNION ALL
-    -- Regra 1a: retorno em tamanho zerado não reinicia o relógio, mas o par devolvido precisa
+    -- Regra 1a / decisão 5: retorno ou movimentação interna em tamanho zerado não reinicia o relógio, mas o par precisa
     -- entrar no lote. Se ele volta depois de o período já ter 30 dias, o lote nasce na volta.
     SELECT q.product_id, q.gap_start, q.returned_at, q.returned_stock
     FROM (
@@ -213,7 +242,7 @@ BEGIN
         a.new_stock AS returned_stock
       FROM mov a
       JOIN initial i ON i.product_id = a.product_id
-      WHERE a.is_return
+      WHERE (a.is_return OR a.is_internal)
         AND a.direction = 'in'
         AND COALESCE(a.previous_stock, 0) <= 0
         AND COALESCE(a.new_stock, 0) > 0
@@ -332,12 +361,16 @@ BEGIN
       -- Regra 2c (decisões 1 e 4): chegada real = entrada que não é retorno de venda nem balanço.
       -- Compra/nota/grade/etiqueta de entrada, entrada manual, transferência recebida, ajuste e estorno contam.
       COALESCE(sum(a.entry_qty) FILTER (
-        WHERE a.direction = 'in' AND NOT a.is_return AND NOT a.is_balance
+        WHERE a.direction = 'in' AND NOT a.is_return AND NOT a.is_balance AND NOT a.is_internal
           AND a.created_at > p_now - interval '30 days'), 0)::numeric AS entries30,
       -- Só informativo: pares que o balanço achou nos últimos 30 dias (não reduzem o saldo antigo).
       COALESCE(sum(a.entry_qty) FILTER (
         WHERE a.direction = 'in' AND NOT a.is_return AND a.is_balance
-          AND a.created_at > p_now - interval '30 days'), 0)::numeric AS balance_entries30
+          AND a.created_at > p_now - interval '30 days'), 0)::numeric AS balance_entries30,
+      -- Só informativo: pares que vieram por movimentação interna nos últimos 30 dias (não são chegada).
+      COALESCE(sum(a.entry_qty) FILTER (
+        WHERE a.direction = 'in' AND a.is_internal AND NOT a.is_return
+          AND a.created_at > p_now - interval '30 days'), 0)::numeric AS internal_entries30
     FROM base b
     LEFT JOIN mov a ON a.product_id = b.product_id
     GROUP BY b.product_id, b.produto_criado_em
@@ -365,7 +398,7 @@ BEGIN
             AND s.created_at = COALESCE(c.gap_start, l.last_sale_at, i.epoch_start)
         )
       ) AS estimated,
-      g.since_at, g.sales30, g.sales60, g.sales90, g.entries30, g.balance_entries30,
+      g.since_at, g.sales30, g.sales60, g.sales90, g.entries30, g.balance_entries30, g.internal_entries30,
       LEAST(90, GREATEST(1, CEIL(EXTRACT(EPOCH FROM (p_now - g.since_at)) / 86400)))::numeric AS period_days,
       g.since_at > p_now - interval '90 days' AS partial_period
     FROM base b
@@ -545,7 +578,8 @@ BEGIN
       WHEN a.lot_at IS NULL THEN NULL
       WHEN a.lot_depth > 1 THEN 'novo_apos_esgotar'
       ELSE 'primeiro'
-    END
+    END,
+    a.internal_entries30
   FROM classified a;
 END;
 $f$;
@@ -563,7 +597,7 @@ END;
 $g$;
 
 COMMENT ON FUNCTION public.campanha_oferta_tamanho(timestamptz, uuid) IS
-  'Somente leitura: oferta por tamanho por variação/loja (lote parado 10/15/25/50%, com lote novo depois de o antigo esgotar, ou excesso sobre 60 dias de giro a 10% sem contar balanço como chegada). Não altera preço, estoque, oferta ou carrinho. Admin autenticado, service_role ou consulta de conferência.';
+  'Somente leitura: oferta por tamanho por variação/loja (lote parado 10/15/25/50%, com lote novo depois de o antigo esgotar, ou excesso sobre 60 dias de giro a 10% sem contar balanço nem movimentação interna como chegada). Não altera preço, estoque, oferta ou carrinho. Admin autenticado, service_role ou consulta de conferência.';
 
 -- Casca compatível: mesma assinatura e mesmo retorno de antes; o cenário de devolução ficou fixo em "não reinicia".
 CREATE OR REPLACE FUNCTION public.campanha_lote_parado(

@@ -13,6 +13,7 @@
  */
 import { supabase } from "@/integrations/supabase/client";
 import { normalizeBRPhone } from "@/lib/phoneUtils";
+import { shoeSizeAuditOnStaffSave } from "@/lib/customers/shoeSize";
 
 export interface CustomerEditValues {
   name: string;
@@ -65,7 +66,7 @@ export async function propagateCustomerEdit(
   {
     const { data: current } = await supabase
       .from("customers_unified")
-      .select("phone_e164, previous_phones")
+      .select("phone_e164, previous_phones, shoe_size")
       .eq("id", unifiedId)
       .maybeSingle();
 
@@ -101,6 +102,8 @@ export async function propagateCustomerEdit(
       update.phone_suffix8 = suffix8;
       update.previous_phones = previous_phones;
     }
+    // Número que calça: a origem vira "equipe" só quando o número foi alterado aqui.
+    Object.assign(update, shoeSizeAuditOnStaffSave((current as any)?.shoe_size, update.shoe_size, new Date().toISOString()));
 
     const { error } = await supabase.from("customers_unified").update(update).eq("id", unifiedId);
     if (error) throw error;

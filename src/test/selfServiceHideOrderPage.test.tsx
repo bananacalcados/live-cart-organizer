@@ -91,3 +91,53 @@ describe('tela de cadastro sem produtos', () => {
     expect(screen.queryByText(/R\$/)).not.toBeInTheDocument();
   });
 });
+
+describe('pergunta opcional do número que calça', () => {
+  beforeEach(() => {
+    vi.clearAllMocks(); calls = [];
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ json: () => Promise.resolve({}) })));
+    invoke.mockImplementation(async (_name: string, options?: any) => {
+      const input = options?.body || {}; calls.push(input);
+      if (input.action === 'event') return { data: { ok: true, event }, error: null };
+      if (input.action === 'identify') return { data: identify, error: null };
+      if (input.action === 'register') return { data: { ok: true, wa_url: 'https://wa.me/5533999991111?text=%23ABCDE' }, error: null };
+      return { data: { ok: true }, error: null };
+    });
+  });
+  const register = () => calls.find((c) => c.action === 'register');
+
+  it('chave desligada: a pergunta não aparece e o envio é o de hoje', async () => {
+    setup(false); await open();
+    expect(await screen.findByText('Sandália teste')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Qual número você calça/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'CONFIRMAR CADASTRO NO WHATSAPP' }));
+    await waitFor(() => expect(register()).toBeTruthy());
+    expect(register()).not.toHaveProperty('shoe_size');
+  });
+
+  it('chave ligada: em branco não impede o cadastro', async () => {
+    setup(false); event = { ...baseEvent, ask_shoe_size: true }; identify = { ...identify, event }; await open();
+    expect(await screen.findByLabelText(/Qual número você calça/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'CONFIRMAR CADASTRO NO WHATSAPP' }));
+    await waitFor(() => expect(register()).toMatchObject({ order_ids: ['order-1'] }));
+    expect(register()).not.toHaveProperty('shoe_size');
+  });
+
+  it('chave ligada: número válido segue junto; fora da faixa é ignorado sem travar', async () => {
+    setup(false); event = { ...baseEvent, ask_shoe_size: true }; identify = { ...identify, event }; await open();
+    const field = await screen.findByLabelText(/Qual número você calça/);
+    fireEvent.change(field, { target: { value: '99' } });
+    fireEvent.change(field, { target: { value: '3a7' } });
+    expect(field).toHaveValue('37');
+    fireEvent.click(screen.getByRole('button', { name: 'CONFIRMAR CADASTRO NO WHATSAPP' }));
+    await waitFor(() => expect(register()).toMatchObject({ shoe_size: 37, order_ids: ['order-1'] }));
+  });
+
+  it('funciona junto com a tela de cadastro sem produtos', async () => {
+    setup(true); event = { ...event, ask_shoe_size: true }; identify = { ...identify, event }; await open();
+    fireEvent.change(await screen.findByLabelText(/Qual número você calça/), { target: { value: '36' } });
+    expect(screen.queryByText(/Sandália/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'CONFIRMAR MEU CADASTRO NO WHATSAPP' }));
+    await waitFor(() => expect(register()).toMatchObject({ shoe_size: 36, order_ids: [] }));
+  });
+});

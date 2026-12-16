@@ -2997,6 +2997,48 @@
       "when": 1797392053505,
       "tag": "0427_selfservice_hide_order_on_registration_flag",
       "breakpoints": true
+    },
+    {
+      "idx": 428,
+      "version": "7",
+      "when": 1797427338750,
+      "tag": "0428_campanha_oferta_tamanho_movimentacao_interna",
+      "breakpoints": true
+    },
+    {
+      "idx": 429,
+      "version": "7",
+      "when": 1797427381905,
+      "tag": "0429_campanha_oferta_tamanho_proof_movimentacao_interna",
+      "breakpoints": true
+    },
+    {
+      "idx": 430,
+      "version": "7",
+      "when": 1797427516681,
+      "tag": "0430_campanha_oferta_snapshot_diaria",
+      "breakpoints": true
+    },
+    {
+      "idx": 431,
+      "version": "7",
+      "when": 1797427524337,
+      "tag": "0431_numero_que_calca_ficha_e_chave_evento",
+      "breakpoints": true
+    },
+    {
+      "idx": 432,
+      "version": "7",
+      "when": 1797427868680,
+      "tag": "0432_numero_que_calca_proof",
+      "breakpoints": true
+    },
+    {
+      "idx": 433,
+      "version": "7",
+      "when": 1797427881816,
+      "tag": "0433_campanha_oferta_snapshot_proof",
+      "breakpoints": true
     }
   ]
 }

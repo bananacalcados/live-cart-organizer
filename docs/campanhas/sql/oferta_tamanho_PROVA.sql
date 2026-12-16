@@ -1,4 +1,4 @@
--- Prova das regras fechadas em 15/12/2026 (inclui as 4 decisões finais). Tudo roda numa subtransação desfeita no final:
+-- Prova das regras fechadas em 15/12/2026 (inclui as 4 decisões finais) e da decisão 5 de 16/12 (movimentação interna). Tudo roda numa subtransação desfeita no final:
 -- nenhuma loja, produto ou movimento fictício fica gravado. Só lê as lojas fictícias (leve).
 DO $do$
 DECLARE
@@ -526,6 +526,82 @@ BEGIN
     END IF;
     RAISE NOTICE 'OK F15: D2: tamanho P/M/G/texto fica fora de vez';
 
+    -- Decisão 5 (16/12): movimentação interna gravada como transferência.
+    INSERT INTO public.pos_products
+      (id, store_id, parent_sku, sku, name, color, size, stock, price, cost_price, is_active, created_at, gender)
+    VALUES
+      ('50000000-0000-0000-0000-000000000061','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-61','TESTE interno sobre zerado','Bege','35',1,100,50,true,v_ref - interval '100 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000062','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-62','TESTE transferência real sobre zerado','Bege','35',1,100,50,true,v_ref - interval '100 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000063','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-63','TESTE unificação recente','Bege','35',8,100,50,true,v_ref - interval '100 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000064','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-64','TESTE transferência antiga entre lojas','Bege','35',8,100,50,true,v_ref - interval '100 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000065','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-65','TESTE três internos recentes','Bege','35',9,100,50,true,v_ref - interval '100 days','Feminino'),
+      ('50000000-0000-0000-0000-000000000066','60000000-0000-0000-0000-000000000001','TESTE-OFERTA','TESTE-OF-66','TESTE interno antes de 30 dias','Bege','35',1,100,50,true,v_ref - interval '100 days','Feminino');
+    INSERT INTO public.pos_stock_adjustments
+      (store_id, product_id, product_name, direction, quantity, previous_stock, new_stock, movement_type, reason, sale_event, created_at)
+    SELECT v.store_id::uuid, v.product_id::uuid, 'TESTE OFERTA', v.direction, v.quantity, v.previous_stock, v.new_stock,
+      v.movement_type, v.reason, v.sale_event, v.created_at
+    FROM (VALUES
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000061','in',2,0,2,'entrada','teste',NULL,v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000061','out',2,2,0,'venda','pos_sale','sale',v_ref - interval '70 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000061','in',1,0,1,'transferencia','Movimento da Site/Live redirecionado para a Pérola',NULL,v_ref - interval '20 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000062','in',2,0,2,'entrada','teste',NULL,v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000062','out',2,2,0,'venda','pos_sale','sale',v_ref - interval '70 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000062','in',1,0,1,'transferencia','Transferência T-123 (Loja Centro → Loja Perola)',NULL,v_ref - interval '20 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000063','in',10,0,10,'entrada','teste',NULL,v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000063','out',1,10,9,'venda','pos_sale','sale',v_ref - interval '85 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000063','out',1,9,8,'venda','pos_sale','sale',v_ref - interval '60 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000063','out',1,8,7,'venda','pos_sale','sale',v_ref - interval '35 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000063','out',1,7,6,'venda','pos_sale','sale',v_ref - interval '10 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000064','in',10,0,10,'entrada','teste',NULL,v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000064','out',1,10,9,'venda','pos_sale','sale',v_ref - interval '85 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000064','out',1,9,8,'venda','pos_sale','sale',v_ref - interval '60 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000064','out',1,8,7,'venda','pos_sale','sale',v_ref - interval '35 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000064','out',1,7,6,'venda','pos_sale','sale',v_ref - interval '10 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000065','in',10,0,10,'entrada','teste',NULL,v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000065','out',1,10,9,'venda','pos_sale','sale',v_ref - interval '85 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000065','out',1,9,8,'venda','pos_sale','sale',v_ref - interval '60 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000065','out',1,8,7,'venda','pos_sale','sale',v_ref - interval '35 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000065','out',1,7,6,'venda','pos_sale','sale',v_ref - interval '10 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000063','in',2,6,8,'transferencia','Unificação de cadastro duplicado (saldo vindo de 123-PRETO-35)',NULL,v_ref - interval '3 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000064','in',2,6,8,'transferencia','Transferência entre lojas (Loja Centro → Loja Perola)',NULL,v_ref - interval '3 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000065','in',1,6,7,'transferencia','Reserva de pedido pendente movida da Site/Live para a Pérola (1/2)',NULL,v_ref - interval '5 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000065','in',1,7,8,'transferencia','Saldo da Site/Live movido para a Pérola (1/2)',NULL,v_ref - interval '4 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000065','in',1,8,9,'transferencia','Movimento de cadastro duplicado redirecionado (A-35 → B-35)',NULL,v_ref - interval '3 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000066','in',2,0,2,'entrada','teste',NULL,v_ref - interval '100 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000066','out',2,2,0,'venda','pos_sale','sale',v_ref - interval '25 days'),
+      ('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000066','in',1,0,1,'transferencia','Movimento da Site/Live redirecionado para a Pérola',NULL,v_ref - interval '5 days')
+    ) AS v(store_id, product_id, direction, quantity, previous_stock, new_stock, movement_type, reason, sale_event, created_at);
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000061';
+    IF NOT FOUND OR NOT COALESCE((r.inicio_periodo_parado = v_ref - interval '70 days' AND r.dias_parado=70 AND r.desconto_pct=15 AND r.pares_lote=1 AND r.pares_restantes_lote=1 AND r.regra_aplicada='lote_parado' AND r.pares_em_oferta=1 AND r.lote_criado_em = v_ref - interval '20 days' AND r.entradas_reposicao_30d=0 AND r.entradas_internas_30d=1), false) THEN
+      RAISE EXCEPTION 'FALHA I1 (D5: movimentação interna sobre tamanho zerado NÃO reinicia o relógio (70 dias, 15%%, lote nasce na chegada do par)): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK I1: D5: movimentação interna sobre tamanho zerado NÃO reinicia o relógio (70 dias, 15%%, lote nasce na chegada do par)';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000062';
+    IF NOT FOUND OR NOT COALESCE((r.inicio_periodo_parado = v_ref - interval '20 days' AND r.dias_parado=20 AND r.pares_lote=0 AND r.regra_aplicada='nenhuma' AND r.lote_motivo_exclusao='sem_lote_30_dias' AND r.entradas_reposicao_30d=1 AND r.entradas_internas_30d=0), false) THEN
+      RAISE EXCEPTION 'FALHA I2 (D5: transferência real (T-nnn) sobre tamanho zerado continua reiniciando o relógio): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK I2: D5: transferência real (T-nnn) sobre tamanho zerado continua reiniciando o relógio';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000063';
+    IF NOT FOUND OR NOT COALESCE((r.entradas_reposicao_30d=0 AND r.entradas_internas_30d=2 AND r.entradas_balanco_30d=0 AND r.saldo_antigo=8 AND r.pares_excesso=5 AND r.regra_aplicada='excesso' AND r.pares_em_oferta=5 AND r.desconto_pct=10), false) THEN
+      RAISE EXCEPTION 'FALHA I3 (D5: unificação de cadastro nos últimos 30 dias NÃO vira chegada (8 antigos, excesso 5)): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK I3: D5: unificação de cadastro nos últimos 30 dias NÃO vira chegada (8 antigos, excesso 5)';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000064';
+    IF NOT FOUND OR NOT COALESCE((r.entradas_reposicao_30d=2 AND r.entradas_internas_30d=0 AND r.saldo_antigo=6 AND r.pares_excesso=3), false) THEN
+      RAISE EXCEPTION 'FALHA I4 (D5: transferência real entre lojas (lançamento antigo, sem número) continua contando como chegada): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK I4: D5: transferência real entre lojas (lançamento antigo, sem número) continua contando como chegada';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000065';
+    IF NOT FOUND OR NOT COALESCE((r.entradas_reposicao_30d=0 AND r.entradas_internas_30d=3 AND r.saldo_antigo=9 AND r.pares_excesso=6), false) THEN
+      RAISE EXCEPTION 'FALHA I5 (D5: reserva/saldo movido da Site/Live e redirecionamento de cadastro duplicado também não são chegada): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK I5: D5: reserva/saldo movido da Site/Live e redirecionamento de cadastro duplicado também não são chegada';
+    SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_a) WHERE product_id = '50000000-0000-0000-0000-000000000066';
+    IF NOT FOUND OR NOT COALESCE((r.inicio_periodo_parado = v_ref - interval '25 days' AND r.dias_parado=25 AND r.pares_lote=0 AND r.regra_aplicada='nenhuma' AND r.lote_motivo_exclusao='sem_lote_30_dias' AND r.entradas_reposicao_30d=0 AND r.entradas_internas_30d=1), false) THEN
+      RAISE EXCEPTION 'FALHA I6 (D5: interno sobre zerado antes de 30 dias da última venda não reinicia (segue contando da última venda)): %', to_jsonb(r)::text;
+    END IF;
+    RAISE NOTICE 'OK I6: D5: interno sobre zerado antes de 30 dias da última venda não reinicia (segue contando da última venda)';
+
     -- Filtro por loja e transferência no destino.
     SELECT count(*) INTO v_n FROM public.campanha_oferta_tamanho(v_ref, v_b);
     SELECT * INTO r FROM public.campanha_oferta_tamanho(v_ref, v_b) WHERE product_id = '50000000-0000-0000-0000-000000000015';
@@ -561,6 +637,6 @@ BEGIN
   IF v_left <> 0 THEN RAISE EXCEPTION 'Sobrou produto fictício: %', v_left; END IF;
   SELECT count(*) INTO v_left FROM public.pos_stock_adjustments WHERE store_id IN (v_a, v_b);
   IF v_left <> 0 THEN RAISE EXCEPTION 'Sobrou movimento fictício: %', v_left; END IF;
-  RAISE NOTICE 'PROVA CONCLUÍDA: 57 grupos passaram; todos os dados fictícios foram desfeitos.';
+  RAISE NOTICE 'PROVA CONCLUÍDA: 63 grupos passaram; todos os dados fictícios foram desfeitos.';
 END;
 $do$;

@@ -40,6 +40,8 @@ const digits = (v: unknown) => String(v ?? "").replace(/\D/g, "");
 const suffix8 = (p: string) => digits(p).slice(-8);
 // DDD do telefone normalizado (55 + DDD + número): unificar exige DDD + número iguais.
 const dddOf = (p: string) => digits(p).replace(/^55/, "").slice(0, 2);
+// Número que calça: inteiro de 17 a 46 (faixa do estoque da loja); qualquer outra coisa é ignorada.
+const parseShoeSize = (v: unknown) => { const s = String(v ?? "").trim(); if (!/^\d{2}$/.test(s)) return null; const n = Number(s); return n >= 17 && n <= 46 ? n : null; };
 const samePhone = (a: string, b: string) => { const x = digits(a).replace(/^55/, ""), y = digits(b).replace(/^55/, ""); return x.length >= 10 && x.slice(0, 2) === y.slice(0, 2) && x.slice(-8) === y.slice(-8); };
 const phoneKey = selfservicePhoneKey;
 
@@ -407,7 +409,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
 
     const { data: ev } = await sb
       .from("events")
-      .select("id, name, operation_mode, whatsapp_number_id, installment_max, installment_min_value, self_service_prize_name, self_service_prize_image_url, self_service_registration_minutes, self_service_product_notice, self_service_lifetime_registration_enabled, self_service_hide_order_on_registration, capi_advanced_matching, google_rating_text, google_profile_url")
+      .select("id, name, operation_mode, whatsapp_number_id, installment_max, installment_min_value, self_service_prize_name, self_service_prize_image_url, self_service_registration_minutes, self_service_product_notice, self_service_lifetime_registration_enabled, self_service_hide_order_on_registration, self_service_ask_shoe_size, capi_advanced_matching, google_rating_text, google_profile_url")
       .eq("self_service_slug", slug)
       .maybeSingle();
     if (!ev || ev.operation_mode !== MODE) return json({ ok: false, error: "not_found" }, 404);
@@ -489,6 +491,9 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
     const screenOrder = (o: any) => hideOrder
       ? { id: o.registration_confirmed === true ? o.id : null, created_at: o.created_at, registered_at: o.registered_at ?? null, registration_confirmed: o.registration_confirmed === true }
       : mapOrder(o);
+    // Chave por evento "perguntar o número que calça": pergunta opcional no cadastro; nunca valida nem bloqueia.
+    const askShoe = (ev as any).self_service_ask_shoe_size === true;
+    if (askShoe) (eventInfo as any).ask_shoe_size = true;
     const cleanHandle = (v: unknown) => String(v || "").trim().replace(/^@/, "").toLowerCase().slice(0, 60);
     const candidateHandle = (o: any) => cleanHandle(orderInstagram([o]));
     const registrationAsk = "Pode confirmar meu cadastro para a live?";
@@ -1020,6 +1025,14 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
       });
       if (uErr) console.error("[live-selfservice] unified", uErr.message);
       await sb.from("customers_unified").update(addr).eq("phone_suffix8", suffix8(phone)).eq("ddd", dddOf(phone));
+      // Número que calça (opcional, só com a chave do evento): valor inválido ou falha ao gravar nunca impede o cadastro.
+      const shoe = askShoe ? parseShoeSize(body.shoe_size) : null;
+      if (shoe) {
+        try {
+          const { error: shoeErr } = await sb.rpc("selfservice_save_shoe_size", { p_phone_suffix8: suffix8(phone), p_ddd: dddOf(phone), p_size: shoe });
+          if (shoeErr) console.error("[live-selfservice] shoe_size", shoeErr.message);
+        } catch (e) { console.error("[live-selfservice] shoe_size", (e as Error)?.message); }
+      }
 
       // Endereço alternativo de entrega: vale só para o pedido; o endereço
       // principal da ficha (customers_unified) continua intacto.

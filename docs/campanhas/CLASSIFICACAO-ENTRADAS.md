@@ -2,7 +2,7 @@
 
 Decisão do Matthews (15/12): "entrada nova dos últimos 30 dias" = só chegada real de mercadoria. "Conta" = o par é recém-chegado e sai do saldo antigo. Base: os tipos de lançamento de entrada mais frequentes dos últimos 120 dias (leitura leve de 15/12). A leitura final repete esta tabela completa, só com os últimos 30 dias.
 
-A regra usada pela função: retorno de venda (tipo devolução/troca, cancelamento, motivo "Devolução…" ou "Troca PDV…") → não conta; tipo balanço, ou sem tipo com motivo "Balanço…" → não conta; todo o resto → conta.
+A regra usada pela função: retorno de venda (tipo devolução/troca, cancelamento, motivo "Devolução…" ou "Troca PDV…") → não conta; tipo balanço, ou sem tipo com motivo "Balanço…" → não conta; movimentação interna gravada como transferência (seção 2b) → não conta; todo o resto → conta.
 
 ## 1. Entrada de mercadoria — CONTA
 
@@ -22,19 +22,30 @@ A regra usada pela função: retorno de venda (tipo devolução/troca, cancelame
 | transferencia | entrada | 1 | 1 | 2026-12-03 |
 | Venda para o perola | entrada | 1 | 1 | 2026-10-10 |
 
-## 2. Transferência recebida — CONTA
+## 2. Transferência real entre lojas — CONTA
 
 | Motivo gravado | Tipo gravado | Lançamentos | Pares | Último |
 | --- | --- | --- | --- | --- |
 | Transferência T-# (Loja Perola → Loja Centro) | transferencia | 82 | 114 | 2026-12-15 |
+| Transferência T-# (Loja Centro → Loja Perola) | transferencia | 35 | 38 | 2026-12-15 |
+
+## 2b. Movimentação interna gravada como transferência — NÃO conta (decisão de 16/12)
+
+Não conta como chegada no excesso e não reinicia o relógio do lote parado. É tratada como a devolução: par antigo que mudou de cadastro.
+
+| Motivo gravado | Tipo gravado | Lançamentos | Pares | Último |
+| --- | --- | --- | --- | --- |
 | Movimento da Site/Live redirecionado para a P | transferencia | 85 | 85 | 2026-12-15 |
 | Reserva de pedido pendente movida da Site/Liv | transferencia | 26 | 41 | 2026-11-23 |
-| Transferência T-# (Loja Centro → Loja Perola) | transferencia | 35 | 38 | 2026-12-15 |
 | Unificação de cadastro duplicado (saldo vindo | transferencia | 15 | 22 | 2026-12-03 |
 | Movimento de cadastro duplicado redirecionado | transferencia | 2 | 7 | 2026-12-15 |
 | Unificação de cadastro duplicado: saldo movid | transferencia | 5 | 6 | 2026-12-03 |
 | Saldo da Site/Live movido para a Pérola (#/#) | transferencia | 4 | 4 | 2026-11-23 |
 | Unificação de cadastro duplicado: saldo fanta | transferencia | 3 | 3 | 2026-12-03 |
+
+**Como a função reconhece (não é só o texto):** tipo gravado `transferencia` **e** lançada pelo sistema (sem usuário) **e** sem número oficial de transferência (`Transferência T-nnn`) **e** origem Site/Live ou cadastro duplicado no motivo. Os quatro juntos. Transferência feita pela equipe sai sempre com usuário e número T-nnn; os redirecionamentos saem dos gatilhos `site_live_redirect_stock` e `orphan_redirect_stock` (usuário "Sistema"). Conferido em 16/12: 0 transferências T-nnn sem usuário e 0 lançamentos de usuário sem T-nnn. Lançamento antigo "Transferência entre lojas (Loja Centro → Loja Perola)" sem número continua contando (é troca de mercadoria entre lojas de verdade). Qualquer transferência nova do sistema que não cite Site/Live nem cadastro duplicado continua contando (lado cauteloso).
+
+**Tempo parado quando o par veio por movimentação interna:** vale o histórico do próprio cadastro na loja onde o par está: conta desde a última venda daquele tamanho ali (ou da última chegada real sobre zerado; sem nenhum histórico, desde o primeiro movimento, marcado como data estimada). Se o par chegou mais de 30 dias depois dessa data, o lote nasce no dia em que ele chegou, igual à devolução tardia. **O histórico do cadastro/loja de origem NÃO foi somado**, porque não é comprovável hoje: a Site/Live é saldo virtual (não tem prateleira nem tempo parado próprio) e, na unificação de cadastro duplicado, a origem só aparece no texto do motivo. Dos 24 lançamentos internos sobre tamanho zerado já feitos, 17 caíram em cadastro que já tinha histórico e 13 têm o lançamento de saída gêmeo no mesmo instante. Hoje são 19 variações com saldo nessa situação; a foto da madrugada mostra como cada uma ficou.
 
 ## 3. Balanço / contagem — NÃO conta (decisão 1)
 
@@ -97,7 +108,7 @@ A regra usada pela função: retorno de venda (tipo devolução/troca, cancelame
 
 ## Pontos para o Matthews conferir
 
-1. **Movimentos internos gravados como transferência** ("Movimento da Site/Live redirecionado para a Pérola", "Reserva de pedido pendente movida da Site/Live", "Unificação de cadastro duplicado", "Saldo da Site/Live movido para a Pérola"): não são mercadoria chegando de outra loja, mas hoje **contam** como transferência recebida (lado cauteloso).
+1. **Movimentos internos gravados como transferência**: decidido em 16/12 ("ok, concordo"): deixam de contar como chegada e de reiniciar o relógio. Ver seção 2b.
 2. **Balanços digitados como chegada** (motivos "CHEGADA", "disponivel na loja", "produto disponivel no centro"): foram lançados pela tela de balanço, então **não contam**. São antigos (set/out) e já não caem na janela de 30 dias.
 3. **"Entrada inicial do cadastro do produto"** conta como entrada de mercadoria.
 4. **"Troca PDV – …"** é gravada como entrada, mas é o par da cliente voltando: passei a tratar como retorno (não conta e não reinicia o relógio), igual às outras devoluções.

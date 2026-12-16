@@ -255,3 +255,50 @@ describe("tela de cadastro sem produtos (chave por evento)", () => {
     expect(source.slice(0, end)).not.toMatch(/hideOrder|hide_order/);
   });
 });
+// Campo "número que calça": chave por evento, pergunta opcional que nunca trava o cadastro.
+const SHOE = "self_service_ask_shoe_size";
+const shoeCalls = (f: ReturnType<typeof fixture>) => f.rpc.mock.calls.filter((c) => c[0] === "selfservice_save_shoe_size");
+describe("número que calça no cadastro da live (chave por evento)", () => {
+  it("chave desligada: respostas idênticas e nada é gravado mesmo se o navegador mandar o número", async () => {
+    const before = fixture(["x"]); const off = fixture(["x"], { [SHOE]: false });
+    for (const body of [{ action: "event" }, { action: "capture" }, { action: "identify" }]) {
+      const a = await before.request(body); const b = await off.request(body);
+      const strip = (d: Row) => JSON.parse(JSON.stringify(d, (k, v) => k === "created_at" ? "t" : v));
+      expect(strip(b.data)).toEqual(strip(a.data)); expect(b.status).toBe(a.status);
+    }
+    const a = await before.request({ action: "register", access_id: accessId, selected_order_id: "x", order_ids: ["x"], details });
+    const b = await off.request({ action: "register", access_id: accessId, selected_order_id: "x", order_ids: ["x"], details, shoe_size: 37 });
+    const noCode = (t: string) => t.replace(/#[A-Z0-9]{5}/, "#CODE");
+    expect(b.status).toBe(200); expect(b.data.text).toMatch(/#[A-Z0-9]{5}\./); expect(noCode(b.data.text)).toBe(noCode(a.data.text));
+    expect(shoeCalls(off)).toEqual([]);
+  });
+  it("chave ligada: grava o número válido e a mensagem com o código não muda", async () => {
+    const base = fixture(["x"]); await base.request({ action: "identify" });
+    const plain = await base.request({ action: "register", access_id: accessId, selected_order_id: "x", order_ids: ["x"], details });
+    const f = fixture(["x"], { [SHOE]: true });
+    expect((await f.request({ action: "event" })).data.event.ask_shoe_size).toBe(true);
+    await f.request({ action: "identify" });
+    const { status, data } = await f.request({ action: "register", access_id: accessId, selected_order_id: "x", order_ids: ["x"], details, shoe_size: "37" });
+    const noCode = (t: string) => t.replace(/#[A-Z0-9]{5}/, "#CODE");
+    expect(status).toBe(200); expect(data.text).toMatch(/#[A-Z0-9]{5}\./); expect(noCode(data.text)).toBe(noCode(plain.data.text));
+    expect(shoeCalls(f)).toHaveLength(1);
+    expect(shoeCalls(f)[0][1]).toMatchObject({ p_size: 37 });
+    expect(String(shoeCalls(f)[0][1].p_phone_suffix8)).toMatch(/^\d{8}$/);
+  });
+  it("chave ligada: sem resposta, resposta inválida ou falha ao gravar não impedem o cadastro", async () => {
+    for (const shoe of [undefined, "", "99", "trinta e sete", "37/38"]) {
+      const f = fixture(["x"], { [SHOE]: true }); await f.request({ action: "identify" });
+      const { status, data } = await f.request({ action: "register", access_id: accessId, selected_order_id: "x", order_ids: ["x"], details, shoe_size: shoe });
+      expect(status).toBe(200); expect(data.ok).toBe(true); expect(shoeCalls(f)).toEqual([]);
+    }
+    const f = fixture(["x"], { [SHOE]: true }); await f.request({ action: "identify" });
+    const original = f.rpc.getMockImplementation()!;
+    f.rpc.mockImplementation(async (name: string, args: Row) => { if (name === "selfservice_save_shoe_size") throw new Error("falha simulada"); return original(name, args); });
+    const { status, data } = await f.request({ action: "register", access_id: accessId, selected_order_id: "x", order_ids: ["x"], details, shoe_size: 38 });
+    expect(status).toBe(200); expect(data.ok).toBe(true);
+  });
+  it("a confirmação por código e o envio do link do carrinho não leem a chave", () => {
+    const end = source.indexOf('const slug = String(body.slug');
+    expect(end).toBeGreaterThan(0); expect(source.slice(0, end)).not.toMatch(/askShoe|ask_shoe_size|selfservice_save_shoe_size/);
+  });
+});

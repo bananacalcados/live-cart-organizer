@@ -3087,6 +3087,160 @@ export type Database = {
           },
         ]
       }
+      campanha_oferta_snapshot: {
+        Row: {
+          calculado_em: string | null
+          cobertura_dias: number | null
+          cor: string | null
+          custo: number | null
+          data_estimada: boolean | null
+          desconto_efetivo_pct: number | null
+          desconto_pct: number | null
+          dias_parado: number | null
+          entradas_balanco_30d: number | null
+          entradas_internas_30d: number | null
+          entradas_reposicao_30d: number | null
+          faixa_lote_pct: number | null
+          genero: string | null
+          inicio_periodo_parado: string | null
+          lido_em: string
+          loja: string | null
+          lote_criado_em: string | null
+          lote_motivo_exclusao: string | null
+          lote_origem: string | null
+          motivo_exclusao: string | null
+          parent_sku: string | null
+          pares_em_oferta: number | null
+          pares_excesso: number | null
+          pares_lote: number | null
+          pares_lote_vendidos: number | null
+          pares_restantes_lote: number | null
+          periodo_giro_dias: number | null
+          periodo_giro_parcial: boolean | null
+          preco_cheio: number | null
+          preco_com_desconto: number | null
+          primeira_evidencia_em: string | null
+          product_id: string
+          produto: string | null
+          quantidade_ofertada_no_calculo: number | null
+          regra_aplicada: string | null
+          regra_candidata: string | null
+          saldo_antigo: number | null
+          saldo_atual: number | null
+          sku: string | null
+          snapshot_date: string
+          store_id: string
+          tamanho: string | null
+          tamanho_status: string | null
+          tem_foto: boolean | null
+          venda_media_diaria: number | null
+          vendas_30d: number | null
+          vendas_60d: number | null
+          vendas_90d: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          calculado_em?: string | null
+          cobertura_dias?: number | null
+          cor?: string | null
+          custo?: number | null
+          data_estimada?: boolean | null
+          desconto_efetivo_pct?: number | null
+          desconto_pct?: number | null
+          dias_parado?: number | null
+          entradas_balanco_30d?: number | null
+          entradas_internas_30d?: number | null
+          entradas_reposicao_30d?: number | null
+          faixa_lote_pct?: number | null
+          genero?: string | null
+          inicio_periodo_parado?: string | null
+          lido_em: string
+          loja?: string | null
+          lote_criado_em?: string | null
+          lote_motivo_exclusao?: string | null
+          lote_origem?: string | null
+          motivo_exclusao?: string | null
+          parent_sku?: string | null
+          pares_em_oferta?: number | null
+          pares_excesso?: number | null
+          pares_lote?: number | null
+          pares_lote_vendidos?: number | null
+          pares_restantes_lote?: number | null
+          periodo_giro_dias?: number | null
+          periodo_giro_parcial?: boolean | null
+          preco_cheio?: number | null
+          preco_com_desconto?: number | null
+          primeira_evidencia_em?: string | null
+          product_id: string
+          produto?: string | null
+          quantidade_ofertada_no_calculo?: number | null
+          regra_aplicada?: string | null
+          regra_candidata?: string | null
+          saldo_antigo?: number | null
+          saldo_atual?: number | null
+          sku?: string | null
+          snapshot_date: string
+          store_id: string
+          tamanho?: string | null
+          tamanho_status?: string | null
+          tem_foto?: boolean | null
+          venda_media_diaria?: number | null
+          vendas_30d?: number | null
+          vendas_60d?: number | null
+          vendas_90d?: number | null
+        }
+        Update: {
+          calculado_em?: string | null
+          cobertura_dias?: number | null
+          cor?: string | null
+          custo?: number | null
+          data_estimada?: boolean | null
+          desconto_efetivo_pct?: number | null
+          desconto_pct?: number | null
+          dias_parado?: number | null
+          entradas_balanco_30d?: number | null
+          entradas_internas_30d?: number | null
+          entradas_reposicao_30d?: number | null
+          faixa_lote_pct?: number | null
+          genero?: string | null
+          inicio_periodo_parado?: string | null
+          lido_em?: string
+          loja?: string | null
+          lote_criado_em?: string | null
+          lote_motivo_exclusao?: string | null
+          lote_origem?: string | null
+          motivo_exclusao?: string | null
+          parent_sku?: string | null
+          pares_em_oferta?: number | null
+          pares_excesso?: number | null
+          pares_lote?: number | null
+          pares_lote_vendidos?: number | null
+          pares_restantes_lote?: number | null
+          periodo_giro_dias?: number | null
+          periodo_giro_parcial?: boolean | null
+          preco_cheio?: number | null
+          preco_com_desconto?: number | null
+          primeira_evidencia_em?: string | null
+          product_id?: string
+          produto?: string | null
+          quantidade_ofertada_no_calculo?: number | null
+          regra_aplicada?: string | null
+          regra_candidata?: string | null
+          saldo_antigo?: number | null
+          saldo_atual?: number | null
+          sku?: string | null
+          snapshot_date?: string
+          store_id?: string
+          tamanho?: string | null
+          tamanho_status?: string | null
+          tem_foto?: boolean | null
+          venda_media_diaria?: number | null
+          vendas_30d?: number | null
+          vendas_60d?: number | null
+          vendas_90d?: number | null
+        }
+        Relationships: []
+      }
       campanha_publicos: {
         Row: {
           created_at: string
@@ -5884,6 +6038,8 @@ export type Database = {
           rfm_segment: string | null
           rfm_total: number | null
           shoe_size: string | null
+          shoe_size_source: string | null
+          shoe_size_updated_at: string | null
           source_origins: Json | null
           state: string | null
           tags: string[] | null
@@ -5961,6 +6117,8 @@ export type Database = {
           rfm_segment?: string | null
           rfm_total?: number | null
           shoe_size?: string | null
+          shoe_size_source?: string | null
+          shoe_size_updated_at?: string | null
           source_origins?: Json | null
           state?: string | null
           tags?: string[] | null
@@ -6037,6 +6195,8 @@ export type Database = {
           rfm_segment?: string | null
           rfm_total?: number | null
           shoe_size?: string | null
+          shoe_size_source?: string | null
+          shoe_size_updated_at?: string | null
           source_origins?: Json | null
           state?: string | null
           tags?: string[] | null
@@ -9034,6 +9194,7 @@ export type Database = {
           payment_window_on_assembly: boolean
           public_catalog_enabled: boolean
           public_catalog_until: string | null
+          self_service_ask_shoe_size: boolean
           self_service_hide_order_on_registration: boolean
           self_service_lifetime_registration_enabled: boolean
           self_service_prize_image_url: string | null
@@ -9109,6 +9270,7 @@ export type Database = {
           payment_window_on_assembly?: boolean
           public_catalog_enabled?: boolean
           public_catalog_until?: string | null
+          self_service_ask_shoe_size?: boolean
           self_service_hide_order_on_registration?: boolean
           self_service_lifetime_registration_enabled?: boolean
           self_service_prize_image_url?: string | null
@@ -9183,6 +9345,7 @@ export type Database = {
           payment_window_on_assembly?: boolean
           public_catalog_enabled?: boolean
           public_catalog_until?: string | null
+          self_service_ask_shoe_size?: boolean
           self_service_hide_order_on_registration?: boolean
           self_service_lifetime_registration_enabled?: boolean
           self_service_prize_image_url?: string | null
@@ -34528,6 +34691,90 @@ export type Database = {
           tem_foto: boolean
         }[]
       }
+      campanha_oferta_snapshot_latest: {
+        Args: {
+          p_limit?: number
+          p_offset?: number
+          p_regra?: string
+          p_store_id?: string
+        }
+        Returns: {
+          calculado_em: string | null
+          cobertura_dias: number | null
+          cor: string | null
+          custo: number | null
+          data_estimada: boolean | null
+          desconto_efetivo_pct: number | null
+          desconto_pct: number | null
+          dias_parado: number | null
+          entradas_balanco_30d: number | null
+          entradas_internas_30d: number | null
+          entradas_reposicao_30d: number | null
+          faixa_lote_pct: number | null
+          genero: string | null
+          inicio_periodo_parado: string | null
+          lido_em: string
+          loja: string | null
+          lote_criado_em: string | null
+          lote_motivo_exclusao: string | null
+          lote_origem: string | null
+          motivo_exclusao: string | null
+          parent_sku: string | null
+          pares_em_oferta: number | null
+          pares_excesso: number | null
+          pares_lote: number | null
+          pares_lote_vendidos: number | null
+          pares_restantes_lote: number | null
+          periodo_giro_dias: number | null
+          periodo_giro_parcial: boolean | null
+          preco_cheio: number | null
+          preco_com_desconto: number | null
+          primeira_evidencia_em: string | null
+          product_id: string
+          produto: string | null
+          quantidade_ofertada_no_calculo: number | null
+          regra_aplicada: string | null
+          regra_candidata: string | null
+          saldo_antigo: number | null
+          saldo_atual: number | null
+          sku: string | null
+          snapshot_date: string
+          store_id: string
+          tamanho: string | null
+          tamanho_status: string | null
+          tem_foto: boolean | null
+          venda_media_diaria: number | null
+          vendas_30d: number | null
+          vendas_60d: number | null
+          vendas_90d: number | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "campanha_oferta_snapshot"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      campanha_oferta_snapshot_resumo: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          desconto_pct: number
+          lido_em: string
+          loja: string
+          pares: number
+          regra_aplicada: string
+          snapshot_date: string
+          store_id: string
+          valor_cheio: number
+          valor_com_desconto: number
+          variacoes: number
+          variacoes_sem_foto: number
+        }[]
+      }
+      campanha_oferta_snapshot_run: {
+        Args: { p_force?: boolean }
+        Returns: string
+      }
       campanha_oferta_tamanho: {
         Args: { p_now?: string; p_store_id?: string }
         Returns: {
@@ -34540,6 +34787,7 @@ export type Database = {
           desconto_pct: number
           dias_parado: number
           entradas_balanco_30d: number
+          entradas_internas_30d: number
           entradas_reposicao_30d: number
           faixa_lote_pct: number
           genero: string
@@ -38869,6 +39117,10 @@ export type Database = {
       selfservice_save_advertising_choice: {
         Args: { p_accept: boolean; p_id: string; p_region: string }
         Returns: string
+      }
+      selfservice_save_shoe_size: {
+        Args: { p_ddd: string; p_phone_suffix8: string; p_size: number }
+        Returns: number
       }
       server_now: { Args: Record<PropertyKey, never>; Returns: string }
       set_active_mp_account: {

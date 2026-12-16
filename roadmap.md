@@ -366,3 +366,11 @@
 - [ ] Medir em 2 lives com docs/live/sql/medir_cadastro_sem_produtos.sql
 - [ ] Decisão do dono em aberto: a resposta da confirmação continua mandando o link do carrinho?
 
+
+## Ofertas por tamanho — decisões de 16/12
+- [x] Movimentação interna não conta como chegada nem reinicia o relógio (63 provas; docs/campanhas/FOTOGRAFIA-DIARIA-2026-12-16.md)
+- [x] Fotografia diária criada e agendada para 03:48 de Brasília (tentativas extras 04:48 e 05:48)
+- [ ] Conferir a primeira foto na manhã de 17/12 (consulta no registro) e o efeito nas 19 variações que tinham o relógio reiniciado
+- [x] Campo "número que calça": origem e data na ficha, chave por evento desligada, pergunta opcional no cadastro (docs/live/NUMERO-QUE-CALCA-2026-12-16.md)
+- [ ] Matthews publica a tela e liga "Perguntar o número que calça" no evento que quiser
+- [ ] Ok do Matthews para gravar a estimativa pelas compras (1.295 fichas seriam preenchidas como "inferido")
