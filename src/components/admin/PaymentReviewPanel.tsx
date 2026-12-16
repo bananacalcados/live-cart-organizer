@@ -80,7 +80,7 @@ export function PaymentReviewPanel() {
               </div>
               <div className="flex shrink-0 gap-2">
                 {r.held && <Button size="sm" variant="outline" onClick={() => release(r)}>Liberar para a Expedição</Button>}
-                <Button size="sm" variant="outline" onClick={() => resolve(r)}>Conferido</Button>
+                {!r.held && <Button size="sm" variant="outline" onClick={() => resolve(r)}>Conferido</Button>}
               </div>
             </div>
           ))}
