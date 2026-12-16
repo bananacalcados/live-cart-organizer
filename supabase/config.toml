@@ -363,3 +363,6 @@ verify_jwt = false
 
 [functions.marketing-catalog-public]
 verify_jwt = false
+
+[functions.campanha-oferta-botao]
+verify_jwt = false

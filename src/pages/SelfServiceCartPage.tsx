@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Loader2, ShieldCheck, Clock, Copy, CheckCircle2, CreditCard, QrCode } from "lucide-react";
@@ -28,12 +28,14 @@ const GoogleG = () => (
   </svg>
 );
 type Ord = {
-  id: string; products: { title: string; variant?: string; price: number; quantity: number; image?: string | null; full_price?: number; final_price?: number }[];
+  id: string; products: { title: string; variant?: string; price: number; quantity: number; image?: string | null; full_price?: number; final_price?: number; offer?: boolean }[];
   total: number; pix_total: number; payment_window_expires_at: string | null; cashback_deadline: string | null;
   voucher_id?: string | null; voucher_amount?: number;
   shipping_cost: number; free_shipping: boolean; checkout_installment_config?: unknown;
 };
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+type OfferChange = { title?: string; variant?: string; motivo?: string; para?: number };
+type OfferNotice = { removed?: OfferChange[]; repriced?: OfferChange[] };
 
 async function call(body: Record<string, unknown>) {
   const { data, error } = await supabase.functions.invoke("live-selfservice", { body });
@@ -56,6 +58,9 @@ export default function SelfServiceCartPage() {
   const [voucherBusy, setVoucherBusy] = useState<string | null>(null);
   const [form, setForm] = useState<CustomerFormData | null>(null);
   const [paid, setPaid] = useState(false);
+  // Ofertas por tamanho: lote esgotado (perdeu o carrinho) e avisos de item removido ou preço atualizado.
+  const [offerEnded, setOfferEnded] = useState<string | null>(null);
+  const [offerNotice, setOfferNotice] = useState<OfferNotice | null>(null);
   const [notFound, setNotFound] = useState(false);
   // Link da equipe (?pgto=cartao) já abre na tela do cartão, sem passar pela escolha Pix/Cartão.
   const [directCard] = useState(() => initialCartMode(`?${searchParams.toString()}`) === "card");
@@ -69,9 +74,9 @@ export default function SelfServiceCartPage() {
 
   useEffect(() => {
     call({ action: "cart", slug, order_id: orderId }).then((r) => {
-      if (!r?.ok) { setNotFound(true); return; }
+      if (!r?.ok) { if (r?.offer_ended) setOfferEnded(r.vitrine_path || `/pedido/${slug}/vitrine`); else setNotFound(true); return; }
       paidValue.current = r.amount_paid ?? null;
-      setEv(r.event); setOrder(r.order); setVouchers(r.vouchers || []); setForm(r.form); setPaid(!!r.paid);
+      setEv(r.event); setOrder(r.order); setVouchers(r.vouchers || []); setForm(r.form); setPaid(!!r.paid); setOfferNotice(r.offer || null);
     });
   }, [slug, orderId]);
 
@@ -147,6 +152,8 @@ export default function SelfServiceCartPage() {
     setBusy(false);
     if (r?.paid) { setPaid(true); return; }
     if (r?.split) { toast.info(r.error); setMode("card"); return; }
+    if (r?.offer_ended) { setOfferEnded(r.vitrine_path || `/pedido/${slug}/vitrine`); return; }
+    if (r?.offer_changed) { if (r.order) setOrder(r.order); setOfferNotice(r.offer || null); toast.info(r.error); return; }
     if (!r?.ok) { toast.error(r?.error || "Não foi possível gerar o Pix."); return; }
     setPix({ code: String(r.qr_code).trim(), base64: r.qr_base64, amount: Number(r.amount), sent: !!r.sent_whatsapp });
     setMode("pix");
@@ -163,6 +170,18 @@ export default function SelfServiceCartPage() {
     if (r?.paid) { paidValue.current = r.amount_paid ?? null; setPaid(true); } else toast.info("Ainda não recebemos — pode levar alguns segundos.");
   };
 
+  if (offerEnded) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background p-6 text-center">
+        <div className="max-w-sm space-y-3">
+          <Clock className="mx-auto h-10 w-10 text-muted-foreground" />
+          <p className="text-lg font-bold">Essa oferta acabou 😕</p>
+          <p className="text-sm text-muted-foreground">Os pares desse lote já foram vendidos e o seu carrinho foi encerrado. Nada foi cobrado.</p>
+          <Button asChild className="h-12 w-full font-bold"><Link to={offerEnded}>VER OUTRAS OFERTAS</Link></Button>
+        </div>
+      </div>
+    );
+  }
   if (notFound) return <div className="flex min-h-screen items-center justify-center p-6 text-center text-muted-foreground">Link não encontrado.</div>;
   if (!ev || !order) return <div className="flex min-h-screen items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
 
@@ -184,6 +203,13 @@ export default function SelfServiceCartPage() {
           </div>
         ) : (
           <>
+            {offerNotice && ((offerNotice.removed?.length || 0) + (offerNotice.repriced?.length || 0) > 0) && (
+              <div role="status" className="space-y-1 rounded-2xl border border-destructive/40 bg-destructive/5 p-3 text-sm">
+                <p className="font-bold">Seu carrinho foi atualizado</p>
+                {(offerNotice.removed || []).map((x, i) => <p key={`r${i}`}>{x.title}{x.variant ? ` (${x.variant})` : ""}: a oferta acabou e o item saiu do carrinho.</p>)}
+                {(offerNotice.repriced || []).map((x, i) => <p key={`p${i}`}>{x.title}{x.variant ? ` (${x.variant})` : ""}: {x.motivo === "saiu_da_oferta" ? "saiu da oferta e voltou ao preço normal" : "o preço da oferta mudou"} ({brl(Number(x.para))}).</p>)}
+              </div>
+            )}
             {order.products.map((p, i) => (
               <div key={i} className="flex gap-3 rounded-2xl border p-3">
                 {p.image && <img src={p.image} alt={p.title} className="h-24 w-24 rounded-lg object-cover" />}
@@ -294,7 +320,7 @@ export default function SelfServiceCartPage() {
   );
 }
 
-function ItemPrice({ p }: { p: { price: number; quantity: number; full_price?: number; final_price?: number } }) {
+function ItemPrice({ p }: { p: { price: number; quantity: number; full_price?: number; final_price?: number; offer?: boolean } }) {
   const full = p.full_price ?? p.price;
   const final = p.final_price ?? p.price;
   const brlx = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -302,7 +328,7 @@ function ItemPrice({ p }: { p: { price: number; quantity: number; full_price?: n
   return (
     <div className="mt-1">
       <p className="text-xs text-muted-foreground line-through">De {brlx(full)}</p>
-      <p className="text-lg font-extrabold text-primary">{p.quantity}x {brlx(final)} <span className="ml-1 rounded bg-primary px-1.5 py-0.5 align-middle text-[10px] font-bold uppercase text-primary-foreground">preço da live</span></p>
+      <p className="text-lg font-extrabold text-primary">{p.quantity}x {brlx(final)} <span className="ml-1 rounded bg-primary px-1.5 py-0.5 align-middle text-[10px] font-bold uppercase text-primary-foreground">{p.offer ? "oferta" : "preço da live"}</span></p>
     </div>
   );
 }

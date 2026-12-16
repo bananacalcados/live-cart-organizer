@@ -8,6 +8,8 @@ import { withAccessLog } from "../_shared/withAccessLog.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { normalizeBrPhone } from "../_shared/access-code.ts";
 import { enabledCatalogVariants } from "../_shared/catalog-availability.ts";
+import { phoneKey } from "../_shared/blocked-guard.ts";
+import { buildOfferOrderItem, cleanOfferSize, mapOfferCatalogItem, parseOfferVariantId, variantSize, type OfferRow } from "../_shared/size-offer.ts";
 
 // Mesma regra de live-catalog/cashback.ts (itens promocionais não contam; mínimo de compra; teto no elegível).
 interface Coupon { id: string; cashback_amount: number; min_purchase: number; expires_at?: string }
@@ -69,7 +71,7 @@ Deno.serve(withAccessLog("live-catalog-public", async (req) => {
     if (!(await allow(`vitrine:ip:${ip}`, 240, 600))) return json({ ok: false, error: "rate_limited" }, 429);
 
     const { data: evRow } = await sb.from("events")
-      .select("id, name, operation_mode, public_catalog_enabled, public_catalog_until, installment_max, installment_min_value, self_service_product_notice, google_rating_text, google_profile_url, whatsapp_number_id")
+      .select("id, name, operation_mode, public_catalog_enabled, public_catalog_until, installment_max, installment_min_value, self_service_product_notice, google_rating_text, google_profile_url, whatsapp_number_id, size_offer_enabled")
       .eq("self_service_slug", slug).maybeSingle();
     const ev = evRow as any;
     if (!ev || ev.operation_mode !== MODE || !ev.public_catalog_enabled) return json({ ok: false, error: "invalid" }, 404);
@@ -89,7 +91,7 @@ Deno.serve(withAccessLog("live-catalog-public", async (req) => {
     // ───── Abrir vitrine
     if (action === "open") {
       const rows = await catalogRows();
-      const catalog = rows.map((p) => {
+      let catalog: any[] = rows.map((p) => {
         const variants = enabledCatalogVariants<any>(p.variants)
           .map((v: any) => ({ variant_id: v.variant_id, title: v.title, image: v.image || null, available: true, ...(v.erp_variant_id ? { erp_variant_id: v.erp_variant_id } : {}) }));
         return {
@@ -98,6 +100,22 @@ Deno.serve(withAccessLog("live-catalog-public", async (req) => {
           variants, sold_out: !variants.some((v: any) => v.available),
         };
       }).filter((p) => p.variants.length > 0);
+      // Ofertas por tamanho (chave do evento): a vitrine passa a ser a oferta do dia do número escolhido,
+      // mais os itens que a equipe acrescentou no catálogo do evento naquela numeração.
+      let sizeOffer: { size: string | null; sizes: { size: string; items: number }[] } | null = null;
+      if (ev.size_offer_enabled === true) {
+        const size = cleanOfferSize(body.size);
+        const [sizesRes, offersRes] = await Promise.all([
+          sb.rpc("campanha_vitrine_tamanhos", { p_event_id: ev.id }),
+          size ? sb.rpc("campanha_vitrine_itens", { p_event_id: ev.id, p_size: size, p_limit: 200 }) : Promise.resolve({ data: [], error: null } as any),
+        ]);
+        if (sizesRes.error) console.error("[vitrine] tamanhos", sizesRes.error);
+        if (offersRes.error) console.error("[vitrine] ofertas", offersRes.error);
+        const offers = ((offersRes.data || []) as OfferRow[]).filter((r) => Number(r.pares_restantes) > 0).map(mapOfferCatalogItem);
+        const manual = size ? catalog.map((p) => ({ ...p, variants: p.variants.filter((v: any) => variantSize(v.title) === size) })).filter((p) => p.variants.length > 0) : [];
+        catalog = [...offers, ...manual];
+        sizeOffer = { size, sizes: ((sizesRes.data || []) as any[]).map((s) => ({ size: String(s.tamanho), items: Number(s.itens) })) };
+      }
       let officialLast4: string | null = null;
       const { data: wl } = await sb.from("live_whatsapp_links").select("whatsapp_number_id, target_phone").eq("event_id", ev.id).order("is_active", { ascending: false }).limit(1).maybeSingle();
       const numId = (wl as any)?.whatsapp_number_id || ev.whatsapp_number_id;
@@ -113,6 +131,7 @@ Deno.serve(withAccessLog("live-catalog-public", async (req) => {
           installment_max: ev.installment_max, installment_min_value: ev.installment_min_value, until: ev.public_catalog_until,
         },
         catalog,
+        ...(sizeOffer ? { size_offer: sizeOffer } : {}),
       });
     }
 
@@ -149,14 +168,29 @@ Deno.serve(withAccessLog("live-catalog-public", async (req) => {
       .filter((i: any) => UUID.test(i.cp) && i.vid);
     if (!want.length) return json({ ok: false, error: "Escolha pelo menos um produto." }, 400);
 
-    const rows = await catalogRows(Array.from(new Set(want.map((w: any) => w.cp))));
+    // Ofertas por tamanho: itens "oferta:<id>" só existem com a chave do evento ligada.
+    const sizeMode = ev.size_offer_enabled === true;
+    const offerWant: any[] = sizeMode ? want.filter((w: any) => parseOfferVariantId(w.vid) === String(w.cp).toLowerCase()) : [];
+    const catWant: any[] = offerWant.length ? want.filter((w: any) => !offerWant.includes(w)) : want;
+    const rows = await catalogRows(Array.from(new Set(catWant.map((w: any) => w.cp))));
     const byId = new Map(rows.map((r) => [r.id, r]));
     const resolved: any[] = [];
-    for (const w of want) {
+    for (const w of catWant) {
       const P = byId.get(w.cp);
       const V = P ? enabledCatalogVariants<any>(P.variants).find((v: any) => v.variant_id === w.vid) : null;
       if (!V) return json({ ok: false, error: "Um dos produtos não está mais disponível.", sold_out: [w.cp] }, 400);
       resolved.push({ P, V, qty: w.qty });
+    }
+    const offerResolved: { r: OfferRow; qty: number }[] = [];
+    if (offerWant.length) {
+      const { data: offs, error: offErr } = await sb.rpc("campanha_vitrine_itens", { p_event_id: ev.id, p_ids: offerWant.map((w: any) => w.cp), p_limit: 200 });
+      if (offErr) throw offErr;
+      const byPid = new Map(((offs || []) as OfferRow[]).map((r) => [String(r.product_id).toLowerCase(), r]));
+      for (const w of offerWant) {
+        const r = byPid.get(String(w.cp).toLowerCase());
+        if (!r || Number(r.pares_restantes) < 1) return json({ ok: false, error: "Essa oferta acabou de esgotar.", sold_out: [w.cp] }, 400);
+        offerResolved.push({ r, qty: w.qty });
+      }
     }
     // Ficha: reaproveita a salva só com CPF igual; senão, exige a ficha completa.
     const cpf = digits(body.cpf);
@@ -226,9 +260,37 @@ Deno.serve(withAccessLog("live-catalog-public", async (req) => {
       if (idx >= 0) products[idx] = { ...products[idx], quantity: Number(products[idx].quantity || 1) + qty };
       else products.push({ id: products.some((p: any) => p.id === itemId) ? `${itemId}-cat` : itemId, shopifyId: /^gid:\/\/shopify\/ProductVariant\//.test(String(V.variant_id)) ? V.variant_id : "", sku: V.sku || null, ...(V.erp_variant_id ? { erp_variant_id: V.erp_variant_id, erp_master_id: V.erp_master_id || P.erp_master_id || null } : {}), title: P.title, variant: V.title, price: Number(P.offer_price ?? P.original_price), quantity: qty, image: V.image || P.image_url || null, catalog_product_id: P.id, promo });
     }
+    if (offerResolved.length) {
+      // Preço e marca da oferta vêm do servidor; o registro do lote é gravado antes do carrinho.
+      const nowIso = new Date().toISOString();
+      const ledger: any[] = [];
+      for (const { r, qty } of offerResolved) {
+        const left = Number(r.pares_restantes);
+        let idx = products.findIndex((p: any) => p?.size_offer?.product_id === r.product_id);
+        if (idx >= 0) products[idx] = { ...products[idx], quantity: Math.min(left, Number(products[idx].quantity || 1) + qty) };
+        else { products.push(buildOfferOrderItem(r, Math.min(left, qty), nowIso)); idx = products.length - 1; }
+        ledger.push({
+          order_id: o.id, product_id: r.product_id, event_id: ev.id, quantity: Number(products[idx].quantity), unit_price: Number(products[idx].price),
+          full_price: Number(r.preco_cheio), snapshot_date: r.snapshot_date || null, regra: r.regra || null, desconto_pct: r.desconto_pct ?? null,
+          manual: !!r.manual, removed_at: null, removed_reason: null, updated_at: nowIso,
+        });
+      }
+      const { error: ledgerErr } = await sb.from("campanha_oferta_pedido_itens").upsert(ledger, { onConflict: "order_id,product_id" });
+      if (ledgerErr) throw ledgerErr;
+    }
     const up = await sb.from("orders").update({ products }).eq("id", o.id).eq("is_paid", false).select(ORDER_COLS).single();
     if (up.error) throw up.error;
     o = up.data;
+    if (sizeMode) {
+      // Marca o teste individual e liga o pedido ao disparo pelo código de rastreio. Melhor esforço.
+      try {
+        const { data: tm } = await sb.from("campanha_oferta_publico").select("id").eq("event_id", ev.id).eq("is_test", true).eq("phone_key", phoneKey(phone)).limit(1).maybeSingle();
+        if (tm && o.attribution?.size_offer_test !== true) {
+          await sb.from("orders").update({ attribution: { ...(o.attribution || {}), size_offer_test: true } }).eq("id", o.id).eq("is_paid", false);
+        }
+        if (attr.dispatch_code) await sb.rpc("dispatch_link_order", { p_order_id: o.id, p_code: attr.dispatch_code });
+      } catch (e) { console.error("[vitrine] vínculo da oferta", e); }
+    }
 
     // Ficha do pedido: nunca sobrescreve uma ficha que a equipe já preencheu.
     const { data: existingReg } = await sb.from("customer_registrations").select("id").eq("order_id", o.id).limit(1).maybeSingle();

@@ -409,7 +409,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
 
     const { data: ev } = await sb
       .from("events")
-      .select("id, name, operation_mode, whatsapp_number_id, installment_max, installment_min_value, self_service_prize_name, self_service_prize_image_url, self_service_registration_minutes, self_service_product_notice, self_service_lifetime_registration_enabled, self_service_hide_order_on_registration, self_service_ask_shoe_size, capi_advanced_matching, google_rating_text, google_profile_url")
+      .select("id, name, operation_mode, whatsapp_number_id, installment_max, installment_min_value, self_service_prize_name, self_service_prize_image_url, self_service_registration_minutes, self_service_product_notice, self_service_lifetime_registration_enabled, self_service_hide_order_on_registration, self_service_ask_shoe_size, capi_advanced_matching, google_rating_text, google_profile_url, size_offer_enabled")
       .eq("self_service_slug", slug)
       .maybeSingle();
     if (!ev || ev.operation_mode !== MODE) return json({ ok: false, error: "not_found" }, 404);
@@ -463,6 +463,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
               title: p.title, variant: p.variant, price, quantity: Number(p.quantity || 1), image: p.image || null,
               full_price: base > price ? base : price,
               final_price: Math.round(price * factor * 100) / 100,
+              ...(p.size_offer ? { offer: true } : {}),
             };
           });
         })(),
@@ -538,11 +539,34 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
     if (action === "cart" || action === "pix" || action === "status" || action === "apply_voucher" || action === "remove_voucher" || action === "voucher_pay") {
       const orderId = normOrderId(body.order_id);
       if (!orderId) return json({ ok: false, error: "not_found" }, 404);
-      const { data: o } = await sb.from("orders")
+      const { data: loadedOrder } = await sb.from("orders")
         .select(cartOrderColumns)
         .eq("id", orderId).eq("event_id", ev.id).maybeSingle();
+      let o = loadedOrder;
+      const sizeOfferOn = (ev as any).size_offer_enabled === true;
+      const vitrinePath = `/pedido/${slug}/vitrine`;
+      // Ofertas por tamanho: carrinho que perdeu todos os itens do lote mostra "a oferta acabou" em vez de link inválido.
+      if (sizeOfferOn && o && (o as any).stage === "cancelled" && Array.isArray((o as any).products) && (o as any).products.length === 0) {
+        return json({ ok: false, error: "offer_ended", offer_ended: true, vitrine_path: vitrinePath });
+      }
       if (!o || (o as any).stage === "cancelled") return json({ ok: false, error: "not_found" }, 404);
       const paid = !!(o as any).is_paid || !!(o as any).paid_externally;
+      // Ofertas por tamanho (chave do evento): confere o lote e o preço do dia antes de mostrar ou gerar pagamento.
+      // Não toca em nenhuma função de pagamento; sem a chave ou sem item de oferta, nada muda.
+      let offerSync: any = null;
+      if (sizeOfferOn && !paid && (action === "cart" || action === "pix")
+        && Array.isArray((o as any).products) && (o as any).products.some((p: any) => p?.size_offer)) {
+        const { data: sync, error: syncError } = await sb.rpc("campanha_oferta_cart_sync", { p_order_id: orderId });
+        if (syncError) console.error("[live-selfservice] conferência da oferta", syncError);
+        else if ((sync as any)?.changed) {
+          offerSync = sync;
+          if ((sync as any).cancelled) return json({ ok: false, error: "offer_ended", offer_ended: true, offer: sync, vitrine_path: vitrinePath });
+          const { data: fresh } = await sb.from("orders").select(cartOrderColumns).eq("id", orderId).eq("event_id", ev.id).maybeSingle();
+          if (!fresh) return json({ ok: false, error: "not_found" }, 404);
+          o = fresh;
+          if (action === "pix") return json({ ok: false, offer_changed: true, error: "A oferta mudou. Confira seu carrinho antes de pagar.", offer: sync, order: mapOrder(fresh), vitrine_path: vitrinePath });
+        }
+      }
       if (paid) {
         await sb.from("live_selfservice_accesses").update({ paid_at: new Date().toISOString(), updated_at: new Date().toISOString() })
           .eq("event_id", ev.id).contains("order_ids", [orderId]).is("paid_at", null);
@@ -572,7 +596,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
       const r = reg as any;
       if (action === "cart") {
         const form = r ? { fullName: r.full_name, email: r.email, cpf: r.cpf, whatsapp: r.whatsapp, cep: r.cep, address: r.address, addressNumber: r.address_number, complement: r.complement || "", neighborhood: r.neighborhood || "", city: r.city, state: r.state } : null;
-        return json({ ok: true, event: eventInfo, order: mapOrder(o), vouchers: await loadVouchers(orderId), paid, amount_paid: (o as any).selfservice_cashback_receipt?.amount_paid || null, form });
+        return json({ ok: true, event: eventInfo, order: mapOrder(o), vouchers: await loadVouchers(orderId), paid, amount_paid: (o as any).selfservice_cashback_receipt?.amount_paid || null, form, ...(offerSync ? { offer: offerSync, vitrine_path: vitrinePath } : {}) });
       }
       // pix
       if (paid) return json({ ok: true, paid: true });

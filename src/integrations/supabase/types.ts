@@ -3112,6 +3112,132 @@ export type Database = {
           },
         ]
       }
+      campanha_oferta_pedido_itens: {
+        Row: {
+          created_at: string
+          desconto_pct: number | null
+          event_id: string
+          full_price: number | null
+          manual: boolean
+          order_id: string
+          product_id: string
+          quantity: number
+          regra: string | null
+          removed_at: string | null
+          removed_reason: string | null
+          snapshot_date: string | null
+          unit_price: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          desconto_pct?: number | null
+          event_id: string
+          full_price?: number | null
+          manual?: boolean
+          order_id: string
+          product_id: string
+          quantity: number
+          regra?: string | null
+          removed_at?: string | null
+          removed_reason?: string | null
+          snapshot_date?: string | null
+          unit_price: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          desconto_pct?: number | null
+          event_id?: string
+          full_price?: number | null
+          manual?: boolean
+          order_id?: string
+          product_id?: string
+          quantity?: number
+          regra?: string | null
+          removed_at?: string | null
+          removed_reason?: string | null
+          snapshot_date?: string | null
+          unit_price?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "campanha_oferta_pedido_itens_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      campanha_oferta_publico: {
+        Row: {
+          campanha: string
+          classificacao: string | null
+          created_at: string
+          customer_id: string | null
+          event_id: string
+          grupo: string
+          id: string
+          is_test: boolean
+          link_sent_at: string | null
+          nao_quero_at: string | null
+          nome: string | null
+          phone: string
+          phone_key: string
+          quero_at: string | null
+          quero_message_id: string | null
+          tamanho: string
+        }
+        ComputedFields: never
+        Insert: {
+          campanha: string
+          classificacao?: string | null
+          created_at?: string
+          customer_id?: string | null
+          event_id: string
+          grupo: string
+          id?: string
+          is_test?: boolean
+          link_sent_at?: string | null
+          nao_quero_at?: string | null
+          nome?: string | null
+          phone: string
+          phone_key: string
+          quero_at?: string | null
+          quero_message_id?: string | null
+          tamanho: string
+        }
+        Update: {
+          campanha?: string
+          classificacao?: string | null
+          created_at?: string
+          customer_id?: string | null
+          event_id?: string
+          grupo?: string
+          id?: string
+          is_test?: boolean
+          link_sent_at?: string | null
+          nao_quero_at?: string | null
+          nome?: string | null
+          phone?: string
+          phone_key?: string
+          quero_at?: string | null
+          quero_message_id?: string | null
+          tamanho?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "campanha_oferta_publico_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       campanha_oferta_snapshot: {
         Row: {
           calculado_em: string | null
@@ -3265,6 +3391,71 @@ export type Database = {
           vendas_90d?: number | null
         }
         Relationships: []
+      }
+      campanha_oferta_vitrine_ajustes: {
+        Row: {
+          added: boolean
+          created_at: string
+          event_id: string
+          hidden: boolean
+          lot_since: string
+          offer_price: number | null
+          pairs_limit: number | null
+          position: number | null
+          product_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          added?: boolean
+          created_at?: string
+          event_id: string
+          hidden?: boolean
+          lot_since?: string
+          offer_price?: number | null
+          pairs_limit?: number | null
+          position?: number | null
+          product_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          added?: boolean
+          created_at?: string
+          event_id?: string
+          hidden?: boolean
+          lot_since?: string
+          offer_price?: number | null
+          pairs_limit?: number | null
+          position?: number | null
+          product_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "campanha_oferta_vitrine_ajustes_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "campanha_oferta_vitrine_ajustes_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "pos_products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "campanha_oferta_vitrine_ajustes_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "v_a1_orphan_pos_products"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       campanha_publicos: {
         Row: {
@@ -9228,6 +9419,10 @@ export type Database = {
           self_service_registration_minutes: number
           self_service_slug: string | null
           setup_completed: boolean
+          size_offer_buttons_enabled: boolean
+          size_offer_control_pct: number
+          size_offer_enabled: boolean
+          size_offer_price_mode: string
           start_date: string | null
           store_ids: string[] | null
           updated_at: string
@@ -9304,6 +9499,10 @@ export type Database = {
           self_service_registration_minutes?: number
           self_service_slug?: string | null
           setup_completed?: boolean
+          size_offer_buttons_enabled?: boolean
+          size_offer_control_pct?: number
+          size_offer_enabled?: boolean
+          size_offer_price_mode?: string
           start_date?: string | null
           store_ids?: string[] | null
           updated_at?: string
@@ -9379,6 +9578,10 @@ export type Database = {
           self_service_registration_minutes?: number
           self_service_slug?: string | null
           setup_completed?: boolean
+          size_offer_buttons_enabled?: boolean
+          size_offer_control_pct?: number
+          size_offer_enabled?: boolean
+          size_offer_price_mode?: string
           start_date?: string | null
           store_ids?: string[] | null
           updated_at?: string
@@ -34716,6 +34919,27 @@ export type Database = {
           tem_foto: boolean
         }[]
       }
+      campanha_oferta_botao_claim: {
+        Args: { p_kind: string; p_message_id: string; p_phone: string }
+        Returns: Json
+      }
+      campanha_oferta_cart_sync: { Args: { p_order_id: string }; Returns: Json }
+      campanha_oferta_publico_montar: {
+        Args: {
+          p_campanha: string
+          p_classes?: string[]
+          p_control_pct?: number
+          p_event_id: string
+          p_limit?: number
+          p_size: string
+          p_test_phone?: string
+        }
+        Returns: Json
+      }
+      campanha_oferta_resultado: {
+        Args: { p_campanha: string; p_days?: number }
+        Returns: Json
+      }
       campanha_oferta_snapshot_latest: {
         Args: {
           p_limit?: number
@@ -34849,6 +35073,43 @@ export type Database = {
           vendas_30d: number
           vendas_60d: number
           vendas_90d: number
+        }[]
+      }
+      campanha_vitrine_itens: {
+        Args: {
+          p_event_id: string
+          p_ids?: string[]
+          p_include_hidden?: boolean
+          p_limit?: number
+          p_offset?: number
+          p_size?: string
+        }
+        Returns: {
+          cor: string
+          desconto_pct: number
+          hidden: boolean
+          imagem: string
+          manual: boolean
+          master_id: string
+          pares_lote: number
+          pares_restantes: number
+          posicao: number
+          preco_cheio: number
+          preco_foto: number
+          preco_oferta: number
+          product_id: string
+          produto: string
+          regra: string
+          sku: string
+          snapshot_date: string
+          tamanho: string
+        }[]
+      }
+      campanha_vitrine_tamanhos: {
+        Args: { p_event_id: string }
+        Returns: {
+          itens: number
+          tamanho: string
         }[]
       }
       can_access_company: {
@@ -35572,6 +35833,10 @@ export type Database = {
           p_password: string
           p_token_hash: string
         }
+        Returns: Json
+      }
+      dispatch_link_order: {
+        Args: { p_code: string; p_order_id: string }
         Returns: Json
       }
       dispatch_link_sent_today: {

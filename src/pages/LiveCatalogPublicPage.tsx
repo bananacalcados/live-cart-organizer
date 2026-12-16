@@ -19,7 +19,7 @@ const maskCpf = (s: string) => onlyDigits(s).slice(0, 11).replace(/(\d{3})(\d)/,
 const maskCep = (s: string) => onlyDigits(s).slice(0, 8).replace(/(\d{5})(\d)/, "$1-$2");
 
 interface Variant { variant_id: string; title: string; image: string | null; available: boolean }
-interface Product { id: string; shopify_product_id: string; erp_master_id?: string | null; title: string; image_url: string | null; images: string[]; original_price: number; offer_price: number | null; allow_cashback: boolean; variants: Variant[]; sold_out: boolean }
+interface Product { id: string; shopify_product_id: string; erp_master_id?: string | null; title: string; image_url: string | null; images: string[]; original_price: number; offer_price: number | null; allow_cashback: boolean; variants: Variant[]; sold_out: boolean; size_offer?: { discount_pct: number; left: number } | null }
 /** Link antigo (id/Shopify) ou novo (produto/variação do ERP, com ou sem "erp-product:"). */
 function matchesFocus(p: Product, focusId: string): boolean {
   const f = focusId.replace(/^erp-(product|variant):/, "");
@@ -29,6 +29,8 @@ function matchesFocus(p: Product, focusId: string): boolean {
 }
 interface Ev { name: string; product_notice: string | null; official_last4: string | null; google_rating: string | null; google_url: string | null }
 interface Line { pid: string; vid: string; qty: number }
+/** Ofertas por tamanho (chave do evento): número escolhido e números com oferta hoje. */
+interface SizeOffer { size: string | null; sizes: { size: string; items: number }[] }
 
 async function call(body: Record<string, unknown>) {
   const { data, error } = await supabase.functions.invoke("live-catalog-public", { body });
@@ -74,8 +76,12 @@ const EMPTY_FORM = { full_name: "", email: "", cep: "", address: "", address_num
 
 export default function LiveCatalogPublicPage() {
   const { eventSlug = "" } = useParams();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const slug = eventSlug.toLowerCase();
+  const sizeParam = params.get("n");
+  const [sizeOffer, setSizeOffer] = useState<SizeOffer | null>(null);
+  // Produtos já vistos em outros números: a sacola continua valendo ao trocar de número.
+  const [seen, setSeen] = useState<Record<string, Product>>({});
   const attribution = useRef({
     utm_source: params.get("utm_source"), utm_campaign: params.get("utm_campaign"), g: params.get("g"), d: params.get("d"),
   });
@@ -105,11 +111,14 @@ export default function LiveCatalogPublicPage() {
 
   useEffect(() => {
     captureAttribution();
-    call({ action: "open", slug, attribution: attribution.current }).then((d) => {
+    call({ action: "open", slug, attribution: attribution.current, ...(sizeParam ? { size: sizeParam } : {}) }).then((d) => {
       if (!d?.ok) { setError(d?.error === "expired" ? "expired" : "invalid"); return; }
-      setEv(d.event); setCatalog(d.catalog || []);
+      setEv(d.event); setCatalog(d.catalog || []); setSizeOffer(d.size_offer || null);
+      if (d.size_offer) setSeen((s) => ({ ...s, ...Object.fromEntries(((d.catalog || []) as Product[]).map((p) => [p.id, p])) }));
     }).catch(() => setError("invalid"));
-  }, [slug]);
+  }, [slug, sizeParam]);
+
+  const pickSize = (s: string) => setParams((prev) => { const next = new URLSearchParams(prev); next.set("n", s); return next; }, { replace: true });
 
   const ordered = useMemo(() => {
     if (!focusId) return catalog;
@@ -134,7 +143,7 @@ export default function LiveCatalogPublicPage() {
   }, [focused, focusColor, openProduct]);
 
   const findLine = (l: Line) => {
-    const p = catalog.find((x) => x.id === l.pid);
+    const p = catalog.find((x) => x.id === l.pid) || seen[l.pid];
     const v = p?.variants.find((x) => x.variant_id === l.vid);
     return p && v ? { p, v } : null;
   };
@@ -223,7 +232,8 @@ export default function LiveCatalogPublicPage() {
         className={`group overflow-hidden rounded-2xl border bg-card text-left shadow-sm transition active:scale-[0.98] ${big ? "col-span-2" : ""}`}>
         <div className="relative">
           <ProductImage src={p.image_url} alt={p.title} />
-          {promo && <span className="absolute left-2 top-2 rounded-full bg-destructive px-2 py-0.5 text-[10px] font-extrabold text-destructive-foreground">OFERTA</span>}
+          {promo && <span className="absolute left-2 top-2 rounded-full bg-destructive px-2 py-0.5 text-[10px] font-extrabold text-destructive-foreground">{p.size_offer && p.size_offer.discount_pct >= 1 ? `-${Math.round(p.size_offer.discount_pct)}%` : "OFERTA"}</span>}
+          {p.size_offer && p.size_offer.left <= 2 && <span className="absolute bottom-2 left-2 rounded-full bg-background/90 px-2 py-0.5 text-[10px] font-bold text-foreground">{p.size_offer.left === 1 ? "Último par" : "Últimos pares"}</span>}
         </div>
         <div className="space-y-0.5 p-2.5">
           <p className={`line-clamp-2 font-medium leading-snug ${big ? "text-sm" : "text-xs"}`}>{p.title}</p>
@@ -249,12 +259,28 @@ export default function LiveCatalogPublicPage() {
         <div className="relative overflow-hidden bg-gradient-to-br from-primary/20 via-primary/5 to-background px-4 pb-5 pt-6">
           <Sparkles className="absolute right-4 top-4 h-6 w-6 text-primary/40" />
           <p className="text-xs font-semibold uppercase tracking-widest text-primary">{ev.name}</p>
-          <h1 className="mt-1 text-2xl font-extrabold leading-tight">Ofertas da live pra você 😊</h1>
+          <h1 className="mt-1 text-2xl font-extrabold leading-tight">{sizeOffer ? (sizeOffer.size ? `Ofertas no número ${sizeOffer.size} 😍` : "Ofertas no seu número 😍") : "Ofertas da live pra você 😊"}</h1>
           <p className="mt-1 text-sm text-muted-foreground">Escolha, coloque na sacola e pague sozinha por Pix ou cartão.</p>
         </div>
+        {sizeOffer && (
+          <div className="border-b px-4 py-3">
+            <p className="mb-2 text-sm font-semibold">{sizeOffer.size ? "Calça outro número? É só tocar:" : "Qual número você calça?"}</p>
+            <div className="flex flex-wrap gap-2">
+              {sizeOffer.sizes.map((s) => (
+                <button key={s.size} type="button" onClick={() => pickSize(s.size)} aria-pressed={sizeOffer.size === s.size}
+                  className={`min-w-12 rounded-xl border-2 px-3 py-2 text-sm font-bold transition ${sizeOffer.size === s.size ? "border-primary bg-primary text-primary-foreground" : "border-border"}`}>
+                  {s.size}
+                </button>
+              ))}
+              {sizeOffer.size && !sizeOffer.sizes.some((s) => s.size === sizeOffer.size) && (
+                <span className="min-w-12 rounded-xl border-2 border-primary bg-primary px-3 py-2 text-center text-sm font-bold text-primary-foreground">{sizeOffer.size}</span>
+              )}
+            </div>
+          </div>
+        )}
 
         {catalog.length === 0 ? (
-          <p className="p-8 text-center text-sm text-muted-foreground">Nenhum produto disponível agora.</p>
+          <p className="p-8 text-center text-sm text-muted-foreground">{sizeOffer && !sizeOffer.size ? "Escolha seu número aqui em cima pra ver as ofertas." : sizeOffer ? "As ofertas desse número acabaram por hoje. Dá uma olhada em outro número 😊" : "Nenhum produto disponível agora."}</p>
         ) : (
           <div className="grid grid-cols-2 gap-3 p-4">
             {focused && card(focused, true)}
@@ -350,7 +376,7 @@ export default function LiveCatalogPublicPage() {
                     <span className="text-sm font-semibold">Quantidade</span>
                     <Button size="icon" variant="outline" onClick={() => setQty((q) => Math.max(1, q - 1))}><Minus className="h-4 w-4" /></Button>
                     <span className="w-6 text-center font-bold">{qty}</span>
-                    <Button size="icon" variant="outline" onClick={() => setQty((q) => Math.min(10, q + 1))}><Plus className="h-4 w-4" /></Button>
+                    <Button size="icon" variant="outline" onClick={() => setQty((q) => Math.min(10, sel.size_offer?.left ?? 10, q + 1))}><Plus className="h-4 w-4" /></Button>
                   </div>
                   <Button className="h-14 w-full text-base font-extrabold" disabled={!variant} onClick={add}>COLOCAR NA SACOLA</Button>
                 </div>

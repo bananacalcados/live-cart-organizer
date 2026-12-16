@@ -7,6 +7,8 @@ import { logRouting } from "../_shared/routing-log.ts";
 import { classifySendError } from "../_shared/meta-send-error.ts";
 import { saveMetaAttribution, buildFbc } from "../_shared/meta-attribution-memory.ts";
 import { routeStatusesForBatch } from "./status-batch.ts";
+import { classifyOfferButton } from "../_shared/size-offer.ts";
+import { internalCallHeaders } from "../_shared/requireAuth.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -542,6 +544,21 @@ serve(withAccessLog("meta-whatsapp-webhook", async (req) => {
                   body: JSON.stringify({ from_phone: phone, message_text: messageText }),
                 }).catch(() => {});
               } catch (_) { /* ignore */ }
+
+              // Ofertas por tamanho: botões "quero receber / não quero" do template. Só chama para esses
+              // textos/payloads; a função confere a chave do evento e não faz nada com ela desligada.
+              if (msg.type === 'button' && classifyOfferButton(messageText, buttonPayload)) {
+                try {
+                  const offerHeaders = await internalCallHeaders();
+                  fetch(`${supabaseUrl}/functions/v1/campanha-oferta-botao`, {
+                    method: 'POST',
+                    headers: { ...offerHeaders, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ phone, text: messageText, payload: buttonPayload, whatsapp_number_id: whatsappNumberDbId || null, message_id: messageId }),
+                  }).catch((err) => console.error('[oferta-botao] erro não-crítico:', err));
+                } catch (offerErr) {
+                  console.error('[oferta-botao] erro não-crítico:', offerErr);
+                }
+              }
 
                // Reopen any finished conversation when customer sends a new message
               // Uses suffix matching to handle phone format variations (with/without 9th digit)

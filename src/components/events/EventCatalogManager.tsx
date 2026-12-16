@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { PublicCatalogLinkPanel } from "./PublicCatalogLinkPanel";
+import { SizeOfferPanel } from "./SizeOfferPanel";
 import { supabase } from "@/integrations/supabase/client";
 import type { ShopifyProduct } from "@/lib/shopify";
 import { fetchCrossellProducts as fetchProducts, erpMasterOf, searchErpCatalog } from "@/lib/liveProductSource";
@@ -191,6 +192,7 @@ export function EventCatalogManager({ eventId }: { eventId: string }) {
       </div>
 
       <PublicCatalogLinkPanel eventId={eventId} products={rows.map((r: any) => ({ id: r.id, title: r.title }))} />
+      <SizeOfferPanel eventId={eventId} />
 
       <div className="space-y-2 rounded-md border border-dashed p-3">
         <div className="flex items-center gap-2">
