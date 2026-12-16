@@ -126,6 +126,8 @@ export function NewExchangePicker({ open, sellerId, initialSaleId, onCancel, onD
   const [motivo, setMotivo] = useState<TdMotivo | "">("");
   const [postagemReversa, setPostagemReversa] = useState("");
   const [reverseOpen, setReverseOpen] = useState(false);
+  // Troca já registrada pela geração da reversa: a tela só fica aberta para enviar o código à cliente.
+  const [registered, setRegistered] = useState(false);
   const [modoExpedicao, setModoExpedicao] = useState<"aguarda_retorno" | "despacho_antecipado">("aguarda_retorno");
   const [motivoExcecao, setMotivoExcecao] = useState("");
   const [produtoEmMaos, setProdutoEmMaos] = useState(false);
@@ -142,7 +144,7 @@ export function NewExchangePicker({ open, sellerId, initialSaleId, onCancel, onD
       setSearch(""); setDebounced(""); setSale(null); setChaveOriginal(null);
       setCustomer(null); setItems([]); setTipo("devolucao"); setMotivo("");
       setPostagemReversa(""); setModoExpedicao("aguarda_retorno"); setMotivoExcecao("");
-      setProdutoEmMaos(false); setRepos([]);
+      setProdutoEmMaos(false); setRepos([]); setRegistered(false);
     }
   }, [open]);
 
@@ -328,20 +330,23 @@ export function NewExchangePicker({ open, sellerId, initialSaleId, onCancel, onD
   const addRepos = () =>
     setRepos((r) => [...r, { id: crypto.randomUUID(), sku: "", produto_nome: "", valor_unitario: 0, quantidade: 1 }]);
 
-  const finalize = async () => {
-    if (!sale || !motivo) { toast.error("Selecione o motivo"); return; }
-    if (devolvidos.length === 0) { toast.error("Selecione ao menos 1 item devolvido"); return; }
-    if (tipo === "troca") {
-      const validos = repos.filter((r) => r.sku && r.produto_nome);
+  /** O que ainda impede registrar a troca/devolução (também trava a geração da reversa). */
+  const pendencia = (): string | null => {
+    if (!sale || !motivo) return "Selecione o motivo";
+    if (devolvidos.length === 0) return "Selecione ao menos 1 item devolvido";
+    if (tipo === "troca" && modoExpedicao === "despacho_antecipado") {
       // Sem reposição é permitido: a cliente pode escolher o produto depois de postar.
-      if (validos.length === 0 && modoExpedicao === "despacho_antecipado") {
-        toast.error("Despacho antecipado precisa do produto de reposição"); return;
-      }
+      if (!repos.some((r) => r.sku && r.produto_nome)) return "Despacho antecipado precisa do produto de reposição";
+      if (!motivoExcecao.trim()) return "Informe o motivo da exceção do despacho antecipado";
     }
+    return null;
+  };
 
-    if (tipo === "troca" && modoExpedicao === "despacho_antecipado" && !motivoExcecao.trim()) {
-      toast.error("Informe o motivo da exceção do despacho antecipado"); return;
-    }
+  const finalize = async (opts?: { code?: string; keepOpen?: boolean }) => {
+    if (registered) { onDone(); return; }
+    const falta = pendencia();
+    if (falta || !sale || !motivo) { toast.error(falta || "Selecione a venda"); return; }
+    const codigoReversa = (opts?.code ?? postagemReversa).trim();
 
     setSaving(true);
     try {
@@ -382,7 +387,7 @@ export function NewExchangePicker({ open, sellerId, initialSaleId, onCancel, onD
         cliente_nome: customer?.name || null,
         cliente_whatsapp: customer?.whatsapp || null,
         cliente_endereco: customer?.address || null,
-        codigo_postagem_reversa: postagemReversa.trim() || null,
+        codigo_postagem_reversa: codigoReversa || null,
         modo_expedicao: modoExpedicao,
         motivo_excecao_antecipado: tipo === "troca" && modoExpedicao === "despacho_antecipado" ? motivoExcecao.trim().slice(0, 200) : null,
         status: status as any,
@@ -399,9 +404,9 @@ export function NewExchangePicker({ open, sellerId, initialSaleId, onCancel, onD
       }
 
       // Reversa gerada nesta tela: liga a nota de devolução dela à troca recém-criada (nunca emite outra).
-      if (postagemReversa.trim()) {
+      if (codigoReversa) {
         const { data: lk, error: lkErr } = await supabase.functions.invoke("correios-reverse", {
-          body: { action: "link_troca", troca_id: result.id, codigo_objeto: postagemReversa.trim().toUpperCase() },
+          body: { action: "link_troca", troca_id: result.id, codigo_objeto: codigoReversa.toUpperCase() },
         });
         if (lkErr || (lk as any)?.error) toast.warning("Troca criada, mas a nota da reversa não foi ligada a ela. Avise o fiscal.");
       }
@@ -425,10 +430,13 @@ export function NewExchangePicker({ open, sellerId, initialSaleId, onCancel, onD
       }
 
       toast.success(`Troca/Devolução ${result.codigo_devolucao} criada.`);
-      onDone();
+      if (opts?.keepOpen) setRegistered(true);
+      else onDone();
     } catch (e: any) {
       console.error("[NewExchangePicker] finalize", e);
-      toast.error(e?.message || "Erro ao criar troca/devolução");
+      toast.error(opts?.keepOpen
+        ? `A reversa foi gerada, mas a troca NÃO foi registrada: ${e?.message || "erro"}. Clique em "Criar e gerar PDF".`
+        : e?.message || "Erro ao criar troca/devolução");
     } finally {
       setSaving(false);
     }
@@ -654,16 +662,18 @@ export function NewExchangePicker({ open, sellerId, initialSaleId, onCancel, onD
                 <Button
                   type="button" size="sm" variant="outline"
                   className="mt-2 h-8 w-full border-purple-400/30 text-pos-white text-xs"
-                  disabled={!customer?.whatsapp}
+                  disabled={!customer?.whatsapp || (!registered && !!pendencia())}
                   onClick={() => setReverseOpen(true)}
                 >
                   Gerar código de reversa nos Correios
                 </Button>
                 {!customer?.whatsapp && <p className="text-[10px] text-pos-white/40 mt-1">A venda não tem WhatsApp da cliente para gerar a reversa.</p>}
+                {customer?.whatsapp && !registered && pendencia() && <p className="text-[10px] text-amber-300 mt-1">{pendencia()} antes de gerar a reversa — ao gerar o código, a {tipo === "troca" ? "troca" : "devolução"} já fica registrada.</p>}
+                {registered && <p className="text-[10px] text-emerald-300 mt-1">{tipo === "troca" ? "Troca" : "Devolução"} registrada com este código.</p>}
                 {reverseOpen && customer?.whatsapp && (
                   <POSWhatsAppReverseDialog
                     open
-                    onOpenChange={setReverseOpen}
+                    onOpenChange={(o) => { setReverseOpen(o); if (!o && registered) onDone(); }}
                     phone={customer.whatsapp}
                     customerName={customer.name}
                     purpose={tipo}
@@ -672,6 +682,7 @@ export function NewExchangePicker({ open, sellerId, initialSaleId, onCancel, onD
                     lockedSaleId={sale?.id}
                     lockedQty={Object.fromEntries(devolvidos.map((i) => [i.item_id, i.quantity]))}
                     onUseCode={(code) => { setPostagemReversa(code); toast.success("Código preenchido na troca"); }}
+                    onCreated={(code) => { setPostagemReversa(code); void finalize({ code, keepOpen: true }); }}
                   />
                 )}
               </div>
@@ -771,10 +782,10 @@ export function NewExchangePicker({ open, sellerId, initialSaleId, onCancel, onD
                 <Button
                   className="bg-purple-500 text-pos-white hover:bg-purple-600 font-bold"
                   disabled={saving}
-                  onClick={finalize}
+                  onClick={() => finalize()}
                 >
                   {saving ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <FileDown className="h-4 w-4 mr-1" />}
-                  Criar e gerar PDF
+                  {registered ? "Fechar" : "Criar e gerar PDF"}
                 </Button>
               </div>
             </div>

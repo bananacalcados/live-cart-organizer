@@ -23,6 +23,8 @@ interface Props {
   embedded?: boolean;
   /** Quando informado, mostra "Usar nesta troca" para preencher o código em outra tela. */
   onUseCode?: (code: string) => void;
+  /** Chamado quando um código novo é gerado com sucesso (a tela de troca registra a troca na hora). */
+  onCreated?: (code: string) => void;
   /** Troca ou devolução: define a mensagem. Sem valor, a equipe escolhe na tela. */
   purpose?: ReversePurpose;
   /** Aberta de dentro da troca: venda e itens já escolhidos lá (não deixa escolher outra venda). */
@@ -101,7 +103,7 @@ export function reverseWhatsAppText(code: string, purpose: ReversePurpose, valid
   ].join("\n");
 }
 
-export function POSWhatsAppReverseDialog({ open, onOpenChange, phone, customerName, sendVia, selectedNumberId = null, embedded = false, onUseCode, purpose: purposeProp, lockedSaleId, lockedQty }: Props) {
+export function POSWhatsAppReverseDialog({ open, onOpenChange, phone, customerName, sendVia, selectedNumberId = null, embedded = false, onUseCode, onCreated, purpose: purposeProp, lockedSaleId, lockedQty }: Props) {
   const [purposeSel, setPurposeSel] = useState<ReversePurpose>(purposeProp ?? "devolucao");
   useEffect(() => { if (purposeProp) setPurposeSel(purposeProp); }, [purposeProp]);
   const purpose = purposeProp ?? purposeSel;
@@ -183,7 +185,10 @@ export function POSWhatsAppReverseDialog({ open, onOpenChange, phone, customerNa
       setItems((prev) => [data.item, ...prev.filter((i) => i.id !== data.item.id)]);
       setIdemKey(crypto.randomUUID());
       if (data.item.error_message) toast.warning(data.item.error_message);
-      else toast.success("Etiqueta de reversa gerada");
+      else {
+        toast.success("Etiqueta de reversa gerada");
+        if (data.item.codigo_objeto) onCreated?.(data.item.codigo_objeto);
+      }
     } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao gerar reversa"); }
     finally { setCreating(false); }
   };
