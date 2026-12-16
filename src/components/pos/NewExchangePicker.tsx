@@ -668,8 +668,8 @@ export function NewExchangePicker({ open, sellerId, initialSaleId, onCancel, onD
                   Gerar código de reversa nos Correios
                 </Button>
                 {!customer?.whatsapp && <p className="text-[10px] text-pos-white/40 mt-1">A venda não tem WhatsApp da cliente para gerar a reversa.</p>}
-                {customer?.whatsapp && !registered && pendencia() && <p className="text-[10px] text-amber-300 mt-1">{pendencia()} antes de gerar a reversa — ao gerar o código, a {tipo === "troca" ? "troca" : "devolução"} já fica registrada.</p>}
-                {registered && <p className="text-[10px] text-emerald-300 mt-1">{tipo === "troca" ? "Troca" : "Devolução"} registrada com este código.</p>}
+                {customer?.whatsapp && !registered && pendencia() && <p className="text-[10px] text-amber-300 mt-1">{pendencia()} para gerar a reversa.{tipo === "troca" ? " O produto novo não precisa ser escolhido agora: dá para adicionar depois, na ficha do pedido." : ""}</p>}
+                {registered && <p className="text-[10px] text-emerald-300 mt-1">{tipo === "troca" ? "Troca registrada com este código. O produto novo pode ser adicionado depois, na ficha do pedido." : "Devolução registrada com este código."}</p>}
                 {reverseOpen && customer?.whatsapp && (
                   <POSWhatsAppReverseDialog
                     open
