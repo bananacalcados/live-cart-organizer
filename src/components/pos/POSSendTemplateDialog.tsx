@@ -8,6 +8,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { FunctionsHttpError } from "@supabase/supabase-js";
+import { missingTemplateVars } from "@/lib/chat/templateVars";
 
 interface MetaTemplate {
   name: string;
@@ -101,14 +103,21 @@ export function POSSendTemplateDialog({ open, onOpenChange, phone, customerName,
   const handleSend = async () => {
     if (!selectedTemplate || !phone) return;
     const cleanPhone = phone.replace(/\D/g, "");
+    const vars = extractVars(selectedTemplate);
+    const missing = missingTemplateVars(vars, templateVars);
+    if (missing.length > 0) {
+      toast.error(`Preencha ${missing.join(", ")} antes de enviar. A Meta recusa template com campo vazio.`);
+      return;
+    }
     setSending(true);
     try {
-      const parameters = extractVars(selectedTemplate).map(v => ({
+      const parameters = vars.map(v => ({
         type: "text",
-        text: templateVars[v] || "",
+        text: templateVars[v].trim(),
       }));
 
-      await supabase.functions.invoke("meta-whatsapp-send-template", {
+      // A função grava a mensagem na conversa quando a Meta aceita; aqui só conferimos o resultado.
+      const { data, error } = await supabase.functions.invoke("meta-whatsapp-send-template", {
         body: {
           phone: cleanPhone,
           templateName: selectedTemplate.name,
@@ -117,15 +126,15 @@ export function POSSendTemplateDialog({ open, onOpenChange, phone, customerName,
           whatsappNumberId,
         },
       });
-
-      const previewText = `[Template: ${selectedTemplate.name}] ${getPreview(selectedTemplate)}`;
-      await supabase.from("whatsapp_messages").insert({
-        phone: cleanPhone,
-        message: previewText,
-        direction: "outgoing",
-        status: "sent",
-        whatsapp_number_id: whatsappNumberId,
-      });
+      if (error || !data?.success) {
+        let reason = "";
+        if (error instanceof FunctionsHttpError) {
+          const body = await error.context.clone().json().catch(() => null);
+          reason = body?.details?.error?.error_data?.details || body?.details?.error?.message || body?.error || "";
+        }
+        toast.error(`Template NÃO enviado${reason ? `: ${reason}` : ". Tente de novo."}`);
+        return;
+      }
 
       toast.success("Template enviado!");
       onSent?.();
