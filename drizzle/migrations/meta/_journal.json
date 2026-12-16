@@ -3060,6 +3060,20 @@
       "when": 1797429048464,
       "tag": "0436_numero_que_calca_estimativa_prova",
       "breakpoints": true
+    },
+    {
+      "idx": 437,
+      "version": "7",
+      "when": 1797440097308,
+      "tag": "0437_numero_que_calca_rotina_semanal",
+      "breakpoints": true
+    },
+    {
+      "idx": 438,
+      "version": "7",
+      "when": 1797440115987,
+      "tag": "0438_numero_que_calca_rotina_semanal_ajuste",
+      "breakpoints": true
     }
   ]
 }

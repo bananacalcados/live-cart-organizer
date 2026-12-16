@@ -66,7 +66,14 @@ Efeito colateral: a data de "última alteração" dessas 4.978 fichas mudou para
 **Desfazer:** `backup/numero_que_calca_estimativa_DESFAZER.sql` — limpa só o que a carga gravou e ninguém alterou depois.
 **Provas:** `sql/numero_que_calca_estimativa_PROVA.sql` (migração 0436, 11 grupos, dados fictícios desfeitos).
 
-**Atualização periódica (NÃO agendada):** bastaria uma rotina de madrugada, uma vez por semana (ex.: domingo 03:55 de Brasília, depois da fotografia das ofertas), chamando `shoe_size_fill_from_purchases(500, 'rotina_AAAA-MM-DD')`. Ela só preenche fichas ainda sem número; quem já tem número (estimado, da cliente ou da equipe) não é recalculado.
+## Rotina semanal — agendada em 16/12/2026 (ok do Matthews: "Sim, faça isso por favor")
+- Agendamento `shoe-size-estimate-weekly`: **domingo às 03:55 de Brasília** (06:55 UTC), uma execução por semana. Fica 7 minutos depois da fotografia das ofertas (03:48), 18 depois do recálculo de classificação (03:37) e longe do `wa-conv-reconcile-nightly` (01:15 de Brasília).
+- Chama a rotina `shoe_size_fill_weekly_run()` (migrações 0437/0438), que usa a mesma regra da carga (`shoe_size_fill_from_purchases`): só ficha **sem número**, origem "estimado"; 1 par = esse número; 2 ou mais = o mais comprado; empate = compra mais recente; empate no mesmo dia = não preenche. Quem já tem número não é recalculado.
+- Lotes de 200 fichas, gravando lote a lote com 1 segundo de pausa, no máximo 15 lotes por execução (3.000 fichas; o resto fica para a semana seguinte).
+- Antes de cada lote confere: disparo saindo, envio em massa da live na fila/rodando ou recálculo de classificação em execução → para e fica para o domingo seguinte (nada se perde, a rotina é cumulativa).
+- Cada execução guarda o que gravou em `_backup_shoe_size_estimate_fill` com o rótulo `rotina_AAAA-MM-DD`.
+- Prova: executada uma vez em 16/12 às 13:57 (sem live nem disparo): preencheu 3 fichas que ganharam compra depois da carga (rótulo `rotina_2026-12-16`), trava liberada no fim. Total estimado: 4.981.
+- Desfazer: `backup/numero_que_calca_estimativa_DESFAZER.sql` (bloco da rotina: desagendar; limpar o que uma execução gravou trocando o rótulo).
 
 ## Desfazer
 `sql/numero_que_calca_DESFAZER.sql` (desligar a chave) + reverter o commit e publicar de novo a função.

@@ -8,3 +8,4 @@
 
 # Shoe-size estimate (docs/live)
 - Purchase-based shoe size comes only from shoe_size_estimate_from_purchases and is written only by shoe_size_fill_from_purchases (service-only, small batches, logged in _backup_shoe_size_estimate_fill): it fills empty fichas and never overwrites a number from the customer, the team or legacy data, so undo can clear exactly what a load wrote.
+- Shoe-size weekly fill runs as a procedure committing per batch (no EXCEPTION block around COMMIT, no SET clause) and only fills empty fichas; it re-checks running dispatches before each batch so it never competes with sending.

@@ -1,3 +1,9 @@
+# Ofertas por tamanho — primeiro teste (16/12)
+- [x] Rotina semanal do número que calça agendada (domingo 03:55 de Brasília) e provada com uma execução.
+- [x] Plano do primeiro teste em docs/campanhas/PLANO-PRIMEIRO-TESTE-2026-12-16.md (só leitura; nada construído, nenhum template, nenhum disparo).
+- [ ] Matthews responder as decisões do plano (caminho rápido, só Pérola, Pix/cashback sobre a oferta, trava do lote, número e tamanho do teste, texto do template).
+- [ ] 17/12 cedo: conferir a primeira foto e rodar a consulta de cobertura por número (está no plano).
+
 # Agendamentos visíveis na conversa (16/12)
 - [x] Mostrar texto, data/hora e exclusão dos agendamentos pendentes dentro do histórico no computador e no celular.
 - [x] Confirmar envio em conversa finalizada e reabertura automática por resposta na mesma instância; testar sem mensagens reais.

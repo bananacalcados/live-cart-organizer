@@ -23,3 +23,12 @@ UPDATE public.customers_unified c
 -- Opcional, só se quiser tirar a regra também (a lista de backup pode ficar):
 -- DROP FUNCTION IF EXISTS public.shoe_size_fill_from_purchases(integer, text, uuid[]);
 -- DROP FUNCTION IF EXISTS public.shoe_size_estimate_from_purchases(integer);
+
+-- ===== ROTINA SEMANAL (agendada em 16/12/2026) =====
+-- 1) Desagendar (para de rodar aos domingos 03:55 de Brasília):
+-- SELECT cron.unschedule('shoe-size-estimate-weekly');
+-- 2) Só pausar, sem apagar o agendamento (pegar o id em supabase--list_http_schedules):
+-- SELECT cron.alter_job(<id>, active := false);
+-- 3) Limpar o que UMA execução gravou: usar o bloco do início deste arquivo trocando o rótulo
+--    'carga_2026-12-16' por 'rotina_AAAA-MM-DD' (rótulos: SELECT run_label, count(*) FROM _backup_shoe_size_estimate_fill GROUP BY 1).
+-- 4) Opcional, tirar a rotina: DROP PROCEDURE IF EXISTS public.shoe_size_fill_weekly_run();
