@@ -1,4 +1,4 @@
-import { useEffect,useRef,useState } from 'react';
+import { useEffect,useRef,useState,type ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Dialog,DialogContent,DialogTitle } from '@/components/ui/dialog';
 import { FileText,Loader2,ChevronDown,Clock,Play,Pause } from 'lucide-react';
@@ -13,7 +13,7 @@ import { readReferral } from '@/lib/chat/referralCard';
 import { useStatusQuotes } from '@/hooks/chat/useStatusQuotes';
 import { MobileReplyGesture } from './MobileReplyGesture';
 import { handleRefundReceiptDocumentClick } from '@/lib/chat/refundReceiptDocument';
-export function MobileWhatsappMessages({messages:recent,attempts,older,loading,loadOlder,quote,retry,readOriginal}:{messages:MobileMessage[];attempts:MobileSendAttempt[];older:boolean;loading:boolean;loadOlder:()=>Promise<void>;quote:(m:MobileMessage)=>void;retry:(a:MobileSendAttempt)=>void;readOriginal:(providerId:string)=>Promise<QuotedHistory|null>}){
+export function MobileWhatsappMessages({messages:recent,attempts,older,loading,loadOlder,quote,retry,readOriginal,scheduledMessages,bottomContentKey}:{messages:MobileMessage[];attempts:MobileSendAttempt[];older:boolean;loading:boolean;loadOlder:()=>Promise<void>;quote:(m:MobileMessage)=>void;retry:(a:MobileSendAttempt)=>void;readOriginal:(providerId:string)=>Promise<QuotedHistory|null>;scheduledMessages?:ReactNode;bottomContentKey?:string}){
  const statusQuotes=useStatusQuotes(recent);
  const [focused,setFocused]=useState<MobileMessage[]|null>(null),[highlight,setHighlight]=useState<string|null>(null),[locating,setLocating]=useState(false);
  const messages=focused||recent;const jumpLock=useRef(false);const highlightTimer=useRef<ReturnType<typeof setTimeout>>();
@@ -28,6 +28,7 @@ export function MobileWhatsappMessages({messages:recent,attempts,older,loading,l
  else if(nearBottom&&!highlight&&last!==previous.current.last)el.scrollTop=el.scrollHeight;
  previous.current={first,last,height:el.scrollHeight};
  },[messages,virtual.getTotalSize(),nearBottom,highlight]);
+ useEffect(()=>{if(nearBottom&&parent.current)parent.current.scrollTop=parent.current.scrollHeight;},[bottomContentKey,nearBottom]);
  useEffect(()=>{if(!highlight)return;const index=messages.findIndex(m=>m.id===highlight);if(index<0)return;
  const frame=requestAnimationFrame(()=>virtual.scrollToIndex(index,{align:'center'}));return()=>cancelAnimationFrame(frame);
  },[highlight,messages,virtual]);
@@ -58,6 +59,7 @@ export function MobileWhatsappMessages({messages:recent,attempts,older,loading,l
  </article></MobileReplyGesture></div>;
  })}</div>
  {!focused&&unseen.map(a=><div key={a.id} className="pt-2"><article className="m-wa-bubble out tail space-y-1"><p className="whitespace-pre-wrap break-words">{a.text}</p>{a.state==='uncertain'?<><p role="status" className="text-[13px] font-semibold text-destructive">Não confirmada — confira na conversa antes de reenviar</p><button type="button" className="min-h-11 rounded-full border border-destructive px-4 text-sm font-semibold text-destructive" disabled={!navigator.onLine} onClick={()=>retry(a)}>Reenviar</button></>:<span className="m-wa-meta">{a.state==='sending'?<><Clock className="h-3.5 w-3.5"/>Enviando…</>:'Enviada'}</span>}</article></div>)}
+ {!focused&&scheduledMessages}
  {(!nearBottom||focused)&&<button type="button" className="sticky bottom-2 left-full flex h-11 w-11 items-center justify-center rounded-full m-wa-surface text-[var(--wa-icon)] shadow" aria-label="Mensagens recentes" onClick={()=>{setFocused(null);setHighlight(null);setNearBottom(true);if(parent.current)parent.current.scrollTop=parent.current.scrollHeight;}}><ChevronDown/></button>}
  <Dialog open={!!lightbox} onOpenChange={o=>{if(!o)setLightbox(null);}}><DialogContent><DialogTitle>Foto</DialogTitle>{lightbox&&<img src={lightbox} alt="Foto ampliada" className="max-h-[80dvh] w-full object-contain"/>}</DialogContent></Dialog>
  </div>;

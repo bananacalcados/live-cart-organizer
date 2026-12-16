@@ -1,8 +1,9 @@
 import { friendlyError } from '@/lib/chat/friendlyError';
 import { useEffect, useId, useState } from 'react';
-import { CalendarClock, Clock, Loader2, Pencil, Trash2 } from 'lucide-react';
+import { CalendarClock, Clock, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { ScheduledMessagesInline } from '@/components/chat/ScheduledMessagesInline';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import type { PendingScheduledMessage } from '@/lib/chat/scheduledMessages';
 import {
@@ -87,46 +88,25 @@ export function MobileScheduleMessageSheet({
   </Sheet>;
 }
 
-interface BannerProps {
+interface InlineProps {
   items: PendingScheduledMessage[];
   onEdit: (id: string, message: string, scheduledAt: string) => Promise<void>;
   onCancel: (id: string) => Promise<void>;
-  onOpen: () => void;
 }
 
-export function MobileScheduledMessagesBanner({ items, onEdit, onCancel, onOpen }: BannerProps) {
-  const [listOpen, setListOpen] = useState(false);
+export function MobileScheduledMessagesInline({ items, onEdit, onCancel }: InlineProps) {
   const [editing, setEditing] = useState<PendingScheduledMessage | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  if (!items.length) return null;
-  const first = items[0];
-  const label = items.length === 1
-    ? `1 mensagem agendada para ${formatScheduledAt(first.scheduled_at)}`
-    : `${items.length} mensagens agendadas · próxima ${formatScheduledAt(first.scheduled_at)}`;
-  const cancel = async (id: string) => {
-    if (!window.confirm('Cancelar esta mensagem agendada?')) return;
-    setBusyId(id);
-    try { await onCancel(id); toast.success('Agendamento cancelado.'); }
-    catch (cause) { toast.error(friendlyError(cause,'Não consegui cancelar.')); }
-    finally { setBusyId(null); }
-  };
   return <>
-    <button type="button" className="m-wa-schedule-banner flex min-h-12 w-full shrink-0 items-center justify-center gap-2 px-3 py-2 text-left text-sm font-medium" onClick={() => { onOpen(); setListOpen(true); }}>
-      <Clock className="h-5 w-5 shrink-0" /><span>{label}</span>
-    </button>
-    <Sheet open={listOpen} onOpenChange={setListOpen}>
-      <SheetContent side="bottom" className="m-wa-schedule-sheet max-h-[85dvh] overflow-y-auto rounded-t-3xl px-4 pb-[max(20px,env(safe-area-inset-bottom))]">
-        <SheetHeader><SheetTitle>Mensagens agendadas</SheetTitle></SheetHeader>
-        <div className="mt-3 space-y-3">{items.map(item => <article key={item.id} className="rounded-2xl border border-[var(--wa-divider)] p-3">
-          <time className="text-sm font-semibold text-[var(--wa-brand)]">{formatScheduledAt(item.scheduled_at)} · horário de Brasília</time>
-          <p className="my-2 whitespace-pre-wrap break-words text-base">{item.message}</p>
-          <div className="grid grid-cols-2 gap-2">
-            <Button type="button" variant="outline" className="min-h-12" disabled={busyId === item.id} onClick={() => { setListOpen(false); setEditing(item); }}><Pencil className="h-5 w-5" />Editar</Button>
-            <Button type="button" variant="outline" className="min-h-12 text-destructive" disabled={busyId === item.id} onClick={() => void cancel(item.id)}>{busyId === item.id ? <Loader2 className="h-5 w-5 animate-spin" /> : <Trash2 className="h-5 w-5" />}Cancelar</Button>
-          </div>
-        </article>)}</div>
-      </SheetContent>
-    </Sheet>
-    {editing && <MobileScheduleMessageSheet open={Boolean(editing)} onOpenChange={open => { if (!open) setEditing(null); }} initialText={editing.message} initialScheduledAt={editing.scheduled_at} onSave={async (message, scheduledAt) => { await onEdit(editing.id, message, scheduledAt); setEditing(null); }} />}
+    <ScheduledMessagesInline mobile items={items} onCancel={onCancel} onEdit={setEditing} />
+    {editing && <MobileScheduleMessageSheet
+      open={Boolean(editing)}
+      onOpenChange={open => { if (!open) setEditing(null); }}
+      initialText={editing.message}
+      initialScheduledAt={editing.scheduled_at}
+      onSave={async (message, scheduledAt) => {
+        await onEdit(editing.id, message, scheduledAt);
+        setEditing(null);
+      }}
+    />}
   </>;
 }

@@ -1,3 +1,7 @@
+# Agendamentos visíveis na conversa (16/12)
+- [x] Mostrar texto, data/hora e exclusão dos agendamentos pendentes dentro do histórico no computador e no celular.
+- [x] Confirmar envio em conversa finalizada e reabertura automática por resposta na mesma instância; testar sem mensagens reais.
+
 # Campanhas por tamanho — lote parado (12/12)
 - [x] Conferir live/disparo e ler fontes de estoque, vendas, fotos e lojas sem tocar no caminho de venda.
 - [x] Criar somente a função de leitura do lote parado, com acesso restrito e sem cron/materialização.

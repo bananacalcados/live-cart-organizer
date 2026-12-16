@@ -1,4 +1,5 @@
 import { useRef, useEffect, useState, useCallback, useMemo } from "react";
+import { useQuery } from '@tanstack/react-query';
 import { MultiImageSendDialog, makeMultiImageItems, MAX_MULTI_IMAGES, type MultiImageItem } from "./MultiImageSendDialog";
 import { Send, Tag, X, Plus, Mic, Square, ChevronLeft, Image, Paperclip, PhoneOff, HeadphonesIcon, Trash2, Pencil, MoreVertical, Clock, Reply, Play, Pause, Ban, ShieldCheck, Camera, Video, FileText, Archive, Loader2 } from "lucide-react";
 import {
@@ -51,6 +52,8 @@ import { CarouselMessageBubble, type CarouselTemplatePayload } from "./CarouselM
 import { InstagramReferralCard } from "./InstagramReferralCard";
 import { QuickReplyPicker } from "./QuickReplyPicker";
 import { ScheduleMessageDialog } from "./ScheduleMessageDialog";
+import { ScheduledMessagesInline } from './ScheduledMessagesInline';
+import { cancelPendingScheduledMessage, listPendingScheduledMessages } from '@/lib/chat/scheduledMessages';
 import { AiTransferBanner } from "./AiTransferBanner";
 import { VipOriginBanner } from "./VipOriginBanner";
 import { LeadFieldsSummary } from '@/components/chat/LeadFieldsSummary';
@@ -233,6 +236,16 @@ export function ChatView({
   const [actionLoading, setActionLoading] = useState(false);
   const [showScheduleDialog, setShowScheduleDialog] = useState(false);
   const [profilesMap, setProfilesMap] = useState<Record<string, string>>({});
+  const scheduled = useQuery({
+    queryKey: ['wa-scheduled-inline', conversation?.phone, conversation?.whatsapp_number_id],
+    enabled: Boolean(conversation?.phone),
+    staleTime: 30_000,
+    queryFn: () => listPendingScheduledMessages(conversation!.phone, conversation?.whatsapp_number_id),
+  });
+  const cancelScheduled = async (id: string) => {
+    await cancelPendingScheduledMessage(id);
+    await scheduled.refetch();
+  };
 
   // Miniaturas de STATUS citados (status não pertence à conversa, lookup global).
   const statusQuotes = useStatusQuotes(messages as any);
@@ -399,7 +412,7 @@ export function ChatView({
   const prevScrollKeyRef = useRef(conversationScrollKey);
 
   useEffect(() => {
-    if (messages.length === 0) return;
+    if (messages.length === 0 && !scheduled.data?.length) return;
     const isNewConversation = prevScrollKeyRef.current !== conversationScrollKey;
     prevScrollKeyRef.current = conversationScrollKey;
     const behavior: ScrollBehavior = isNewConversation ? 'auto' : 'smooth';
@@ -409,7 +422,7 @@ export function ChatView({
         messagesEndRef.current?.scrollIntoView({ behavior, block: 'end' });
       });
     });
-  }, [messages, conversationScrollKey]);
+  }, [messages, conversationScrollKey, scheduled.data]);
 
   // Chargeback do contato (Etapa 5)
   const { byPhone: chargebacksByPhone } = useChargebackRegistry();
@@ -1280,6 +1293,13 @@ export function ChatView({
             </div>
             );
           })}
+          {scheduled.error && (
+            <div className="mx-auto mt-3 flex max-w-md items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-background p-3 text-sm">
+              <span>Não consegui carregar os agendamentos.</span>
+              <Button type="button" variant="outline" size="sm" onClick={() => void scheduled.refetch()}>Tentar de novo</Button>
+            </div>
+          )}
+          <ScheduledMessagesInline items={scheduled.data || []} onCancel={cancelScheduled} />
           <div ref={messagesEndRef} />
         </div>
       </ScrollArea>
@@ -1490,7 +1510,7 @@ export function ChatView({
           phone={conversation.phone}
           message={draft}
           whatsappNumberId={conversation.whatsapp_number_id}
-          onScheduled={() => updateDraft("")}
+          onScheduled={() => { updateDraft(""); void scheduled.refetch(); }}
         />
       )}
 
