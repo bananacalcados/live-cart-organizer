@@ -42,6 +42,7 @@ import { authHeaders } from "@/lib/authHeaders";
 import { fetchInstanceInfo, instanceKeys, syncInstanceGroups } from "@/lib/marketing/instanceGroups";
 import { findMirrorUpdates, type MirrorUpdate } from "@/lib/marketing/mirrorGroupMedia";
 import { defaultSiblingChecked, summarizeByCampaign, type SyncSibling, type SyncApproveRow } from "@/lib/marketing/groupDraftSync";
+import { fetchAllCampaignMessageRows } from "@/lib/marketing/campaignMessagePagination";
 import { hasVipLinkWithoutMode } from "@/lib/marketing/vipLinkDraft";
 
 /** Detecta falhas transitórias de rede ("Load failed"/"Failed to fetch"/timeout). */
@@ -272,11 +273,14 @@ export function CampaignDetailPanel({ campaignId, onBack }: CampaignDetailPanelP
   }, [campaignId]);
 
   const fetchMessages = useCallback(async () => {
-    const { data } = await supabase
-      .from('group_campaign_scheduled_messages')
-      .select('*')
-      .eq('campaign_id', campaignId)
-      .order('scheduled_at', { ascending: true });
+    const { data } = await fetchAllCampaignMessageRows(() =>
+      supabase
+        .from('group_campaign_scheduled_messages')
+        .select('*')
+        .eq('campaign_id', campaignId)
+        .order('scheduled_at', { ascending: true })
+        .order('id', { ascending: true }),
+    );
     setMessages((data || []) as ScheduledMessage[]);
   }, [campaignId]);
 
@@ -870,14 +874,16 @@ export function CampaignDetailPanel({ campaignId, onBack }: CampaignDetailPanelP
     const mediaRows = rows.filter(r => r.media_url && ['image', 'video', 'document', 'audio'].includes(r.message_type));
     if (mediaRows.length > 0) {
       try {
-        const { data: candidates } = await supabase
-          .from('group_campaign_scheduled_messages')
-          .select('id, campaign_id, message_type, message_content, media_url')
-          .neq('campaign_id', campaignId)
-          .in('status', ['draft', 'pending', 'grouped'])
-          .in('message_type', ['image', 'video', 'document', 'audio'])
-          .not('message_content', 'is', null)
-          .limit(500);
+        const { data: candidates } = await fetchAllCampaignMessageRows(() =>
+          supabase
+            .from('group_campaign_scheduled_messages')
+            .select('id, campaign_id, message_type, message_content, media_url')
+            .neq('campaign_id', campaignId)
+            .in('status', ['draft', 'pending', 'grouped'])
+            .in('message_type', ['image', 'video', 'document', 'audio'])
+            .not('message_content', 'is', null)
+            .order('id', { ascending: true }),
+        );
         const updates = findMirrorUpdates(mediaRows, (candidates || []) as any);
         if (updates.length > 0) {
           const campaignIds = [...new Set(updates.map(u => u.campaign_id))];
@@ -1269,9 +1275,13 @@ export function CampaignDetailPanel({ campaignId, onBack }: CampaignDetailPanelP
     setSelectedImportCampaign(otherCampaignId);
     setSelectedImportMsgs([]);
     // Rascunhos (e blocos sem horário) não entram na importação.
-    const { data } = await supabase.from('group_campaign_scheduled_messages')
-      .select('*').eq('campaign_id', otherCampaignId).neq('status', 'draft')
-      .not('scheduled_at', 'is', null).order('scheduled_at', { ascending: true });
+    const { data } = await fetchAllCampaignMessageRows(() =>
+      supabase.from('group_campaign_scheduled_messages')
+        .select('*').eq('campaign_id', otherCampaignId).neq('status', 'draft')
+        .not('scheduled_at', 'is', null)
+        .order('scheduled_at', { ascending: true })
+        .order('id', { ascending: true }),
+    );
     setOtherMessages((data || []) as ScheduledMessage[]);
     if (data && data.length > 0) {
       const first = new Date(data[0].scheduled_at);
