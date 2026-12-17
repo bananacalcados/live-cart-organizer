@@ -131,6 +131,12 @@ WHERE s.snapshot_date = (SELECT max(snapshot_date) FROM campanha_oferta_snapshot
 ```
 Regra a decidir pelo Matthews (nada construído): (A) cupom e prêmio em dinheiro/percentual não valem para item de oferta (só frete grátis e prêmio físico); (B) valem, mas param no custo do item; (C) valem sem limite.
 
+Segunda revisão independente (17/12, sobre as correções acima): 1 alto, 1 médio, 1 baixo.
+- Alto, NÃO corrigido por estar na área congelada (aplicação do pagamento do Mercado Pago, `_shared/mercadopago-order-payment.ts`): se o pedido marcado tiver sessão ativa do checkout por IA (`livete_checkout:<pedido>`), esse caminho ainda envia "Pagamento confirmado... já está sendo preparado". Também o aviso externo de pagamento confirmado (`notifyPaymentConfirmed`) continua saindo para pedido marcado. Correção proposta: pular os dois quando a marca está ativa; aguarda ok do Matthews.
+- Médio, corrigido: ao liberar, o painel dispara a confirmação normal (com a trava de mensagem única).
+- Baixo, corrigido (migração 0450): aviso de conferir estoque só quando não há loja padrão nem retirada.
+- Tempo do cancelador reduzido (25 s de processamento + espera de até 100 s) para caber no limite de vida da função.
+
 ### Não garantido / não exercitado
 - Nenhuma cobrança, Pix ou cancelamento real foi feito: provedor simulado nos testes. O cancelamento real no Mercado Pago precisa ser visto no teste do Matthews.
 - Não há reserva de par: duas clientes podem gerar Pix do último par; a segunda cai no cancelamento ou na marca.

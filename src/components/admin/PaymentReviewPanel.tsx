@@ -67,7 +67,9 @@ export function PaymentReviewPanel() {
     const { data, error } = await (supabase as any).rpc("campanha_oferta_hold_liberar", { p_order_id: r.id });
     if (error) { window.alert(error.message || "Não foi possível liberar."); return; }
     await supabase.functions.invoke("event-order-route-to-pos", { body: { order_id: r.id } });
-    if ((data as any)?.conferir_estoque) window.alert("Pedido liberado. Este evento não cria a venda na loja padrão: confira a baixa do par no estoque da Pérola.");
+    // Liberado: a cliente recebe a confirmação normal que tinha ficado retida (o servidor impede mensagem repetida).
+    await supabase.functions.invoke("livete-payment-confirmation", { body: { orderId: r.id } });
+    if ((data as any)?.conferir_estoque) window.alert("Pedido liberado. Este evento não tem loja padrão e a venda não é criada sozinha: confira a baixa do par no estoque da Pérola.");
     setRows((prev) => prev.filter((x) => x.id !== r.id));
   };
 

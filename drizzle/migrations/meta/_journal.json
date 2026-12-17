@@ -3151,6 +3151,13 @@
       "when": 1797468135912,
       "tag": "0449_ofertas_por_tamanho_pagamento_revisao",
       "breakpoints": true
+    },
+    {
+      "idx": 450,
+      "version": "7",
+      "when": 1797468876974,
+      "tag": "0450_ofertas_por_tamanho_liberar_aviso_loja",
+      "breakpoints": true
     }
   ]
 }

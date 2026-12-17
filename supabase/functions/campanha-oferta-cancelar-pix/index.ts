@@ -23,10 +23,10 @@ Deno.serve(withAccessLog("campanha-oferta-cancelar-pix", async (req) => {
   if (!parsed.success) return json({ error: parsed.error.flatten().fieldErrors }, 400);
 
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-  // Esvazia a fila em rodadas de 10, por no máximo ~40 s (acima disso a próxima chamada continua).
+  // Esvazia a fila em rodadas de 10, por no máximo ~25 s (acima disso a próxima chamada continua).
   const started = Date.now();
   const results: Array<{ order_id: string; status: string }> = [];
-  while (Date.now() - started < 40_000) {
+  while (Date.now() - started < 25_000) {
     const { data: rows, error } = await sb.rpc("campanha_oferta_pix_cancel_claim", { p_limit: 10 });
     if (error) {
       console.error("[oferta-cancelar-pix] reserva", error);
@@ -92,9 +92,9 @@ Deno.serve(withAccessLog("campanha-oferta-cancelar-pix", async (req) => {
     .eq("status", "pendente").lt("attempts", PIX_CANCEL_MAX_ATTEMPTS).order("next_attempt_at", { ascending: true }).limit(1).maybeSingle();
   const again = !!due;
   if (again) {
-    // Espera até a cobrança mais próxima ficar disponível (entre 2 s e 2 min).
+    // Espera até a cobrança mais próxima ficar disponível (entre 2 s e 100 s, para caber no tempo de vida da função).
     const until = new Date(String((due as any).next_attempt_at || "")).getTime() - Date.now();
-    const wait = Math.min(120_000, Math.max(2_000, Number.isFinite(until) ? until + 500 : 45_000));
+    const wait = Math.min(100_000, Math.max(2_000, Number.isFinite(until) ? until + 500 : 45_000));
     const self = `${Deno.env.get("SUPABASE_URL")}/functions/v1/campanha-oferta-cancelar-pix`;
     const task = (async () => {
       await new Promise((r) => setTimeout(r, wait));
