@@ -1,7 +1,7 @@
 // Edge function: nfe-manifestar
 // Envia a manifestação do destinatário de uma NF-e recebida (registro oficial na SEFAZ), pelo Brasil NFe.
-// Body: { nfe_received_id, tipo: ciencia | confirmacao | desconhecimento | nao_realizada, justificativa? }
-// Só roda por ação de um usuário logado: ciência/confirmação para Estoque ou admin; as negativas só admin.
+// Body: { nfe_received_id, tipo: confirmacao | desconhecimento | nao_realizada, justificativa? }
+// Só roda por ação de um administrador logado; a ciência não é aceita (é automática no Brasil NFe).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { z } from "https://esm.sh/zod@3.23.8";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
@@ -14,7 +14,8 @@ const json = (body: unknown, status = 200) =>
 
 const Body = z.object({
   nfe_received_id: z.string().uuid(),
-  tipo: z.enum(["ciencia", "confirmacao", "desconhecimento", "nao_realizada"]),
+  // Ciência é automática no Brasil NFe: o ERP nunca a envia. O que resta é só para admin.
+  tipo: z.enum(["confirmacao", "desconhecimento", "nao_realizada"]),
   justificativa: z.string().trim().max(255).optional().nullable(),
 }).strict();
 
@@ -41,9 +42,6 @@ Deno.serve(withAccessLog("nfe-manifestar", async (req) => {
   const company = nfe.companies as any;
   if (!company?.brasilnfe_token) return json({ ok: false, error: "Empresa sem token do Brasil NFe" }, 400);
   if (nfe.manifestacao_status === tipo) return json({ ok: false, error: "Esta manifestação já foi registrada para a nota." }, 409);
-  if (tipo === "ciencia" && nfe.manifestacao_status !== "pendente") {
-    return json({ ok: false, error: "A nota já tem uma manifestação definitiva; a ciência não se aplica mais." }, 409);
-  }
 
   let reqPayload: Record<string, unknown>;
   try { reqPayload = manifestPayload(tipo, nfe.chave_acesso, company.ambiente_nfe === "producao", justificativa); }

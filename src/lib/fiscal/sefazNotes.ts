@@ -22,9 +22,9 @@ export function stockSituation(n: Pick<SefazNote, "situacao_nfe" | "estoque_stat
   return n.situacao_nfe === "autorizada" ? "nao_lancada" : "conferir";
 }
 
-/** Só nota ainda não lançada e não cancelada pode ir para o estoque. */
+/** Só nota confirmada como autorizada e ainda não lançada vai para o estoque por aqui; "conferir" pode ser nota cancelada. */
 export const canLaunch = (n: Pick<SefazNote, "situacao_nfe" | "estoque_status">) =>
-  n.situacao_nfe !== "cancelada" && n.estoque_status !== "lancado";
+  n.situacao_nfe === "autorizada" && n.estoque_status !== "lancado";
 
 export type ManifestKind = "confirmacao" | "desconhecimento" | "nao_realizada";
 

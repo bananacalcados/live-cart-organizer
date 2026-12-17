@@ -33,6 +33,7 @@ const Body = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   force: z.boolean().optional(),
+  skip: z.number().int().min(0).max(500).optional(),
 }).strict();
 
 type Company = { id: string; cnpj: string; ambiente_nfe: string | null; brasilnfe_token: string | null };
@@ -88,7 +89,7 @@ const MAX_ZIP_NOTAS = 500;
 const spDay = (d: string, end = false) => new Date(`${d}T${end ? "23:59:59.999" : "00:00:00"}-03:00`).toISOString();
 
 /** Zip dos XMLs do período: cada chamada baixa no máximo um lote do provedor; só monta o zip quando não falta nada (ou com force). */
-async function zipPeriod(supabase: any, company: Company, from: string, to: string, force: boolean) {
+async function zipPeriod(supabase: any, company: Company, from: string, to: string, force: boolean, skip: number) {
   const { data: rows, error } = await supabase.from("nfe_received")
     .select("id, chave_acesso, xml_path").eq("company_id", company.id)
     .gte("data_emissao", spDay(from)).lte("data_emissao", spDay(to, true))
@@ -98,13 +99,17 @@ async function zipPeriod(supabase: any, company: Company, from: string, to: stri
   if (rows.length > MAX_ZIP_NOTAS) return { ok: false, error: `Período com mais de ${MAX_ZIP_NOTAS} notas. Escolha um período menor.` };
 
   let faltam = rows.filter((x: any) => !x.xml_path);
-  if (faltam.length && !force) {
+  // `skip` = notas já tentadas sem arquivo no provedor: o próximo lote começa depois delas, e o zip
+  // só fecha quando todas as que faltam foram tentadas uma vez.
+  const batch = faltam.slice(skip, skip + MAX_XML_PER_RUN);
+  if (batch.length && !force) {
     let baixados = 0;
-    for (const x of faltam.slice(0, MAX_XML_PER_RUN)) {
+    for (const x of batch) {
       if (await downloadXml(supabase, company, x)) { x.xml_path = xmlPath(company.id, x.chave_acesso); baixados++; }
     }
     faltam = rows.filter((x: any) => !x.xml_path);
-    if (faltam.length) return { ok: true, done: false, total: rows.length, prontos: rows.length - faltam.length, faltam: faltam.length, baixados };
+    const nextSkip = skip + (batch.length - baixados);
+    if (nextSkip < faltam.length) return { ok: true, done: false, total: rows.length, prontos: rows.length - faltam.length, faltam: faltam.length, baixados, skip: nextSkip };
   }
 
   const files: Record<string, Uint8Array> = {};
@@ -253,7 +258,7 @@ Deno.serve(withAccessLog("nfe-puxar-destinadas", async (req) => {
       if (!company_id || !from || !to || from > to) return json({ ok: false, error: "Informe empresa e período (de/até)." }, 400);
       const { data: company } = await supabase.from("companies").select("id, cnpj, ambiente_nfe, brasilnfe_token").eq("id", company_id).maybeSingle();
       if (!company?.brasilnfe_token) return json({ ok: false, error: "Empresa sem token do Brasil NFe" }, 400);
-      return json(await zipPeriod(supabase, company as Company, from, to, !!parsed.data.force));
+      return json(await zipPeriod(supabase, company as Company, from, to, !!parsed.data.force, parsed.data.skip ?? 0));
     }
 
     let q = supabase.from("companies").select("id, cnpj, trade_name, legal_name, ambiente_nfe, brasilnfe_token").eq("is_active", true);

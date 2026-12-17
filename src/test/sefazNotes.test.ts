@@ -6,6 +6,7 @@ describe("Notas da SEFAZ: o que cada nota permite", () => {
     expect(canLaunch({ situacao_nfe: "autorizada", estoque_status: "nao_lancado" })).toBe(true);
     expect(canLaunch({ situacao_nfe: "autorizada", estoque_status: "lancado" })).toBe(false);
     expect(canLaunch({ situacao_nfe: "cancelada", estoque_status: "nao_lancado" })).toBe(false);
+    expect(canLaunch({ situacao_nfe: "conferir", estoque_status: "nao_lancado" })).toBe(false);
     expect(stockSituation({ situacao_nfe: "cancelada", estoque_status: "lancado" })).toBe("cancelada");
     expect(stockSituation({ situacao_nfe: "conferir", estoque_status: "nao_lancado" })).toBe("conferir");
     expect(stockSituation({ situacao_nfe: "autorizada", estoque_status: "lancado" })).toBe("lancada");

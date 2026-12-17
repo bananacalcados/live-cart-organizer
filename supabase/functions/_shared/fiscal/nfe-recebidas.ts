@@ -17,7 +17,7 @@ export const digits = (s: unknown) => String(s ?? "").replace(/\D/g, "");
 /** 1 Confirmação, 2 Ciência, 3 Desconhecimento, 4 Operação não realizada (enum do Brasil NFe). */
 export const MANIFEST: Record<string, { tipo: number; code: string; label: string; adminOnly: boolean; needsReason: boolean }> = {
   ciencia:         { tipo: 2, code: "210210", label: "Ciência da Operação",         adminOnly: false, needsReason: false },
-  confirmacao:     { tipo: 1, code: "210200", label: "Confirmação da Operação",     adminOnly: false, needsReason: false },
+  confirmacao:     { tipo: 1, code: "210200", label: "Confirmação da Operação",     adminOnly: true,  needsReason: false },
   desconhecimento: { tipo: 3, code: "210220", label: "Desconhecimento da Operação", adminOnly: true,  needsReason: false },
   nao_realizada:   { tipo: 4, code: "210240", label: "Operação não Realizada",      adminOnly: true,  needsReason: true  },
 };

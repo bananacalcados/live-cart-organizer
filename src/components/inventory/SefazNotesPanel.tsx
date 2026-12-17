@@ -132,7 +132,6 @@ export function SefazNotesPanel({ onLaunch }: { onLaunch: (xml: string) => void 
   };
   const launch = async (note: SefazNote) => {
     if (!canLaunch(note)) return;
-    if (stockSituation(note) === "conferir" && !window.confirm("O Brasil NFe não confirmou que esta nota continua autorizada. Confira com o fornecedor se ela não foi cancelada. Lançar mesmo assim?")) return;
     setBusy(`lancar:${note.id}`);
     try {
       const f = await fileUrl(note, "xml");
@@ -147,9 +146,9 @@ export function SefazNotesPanel({ onLaunch }: { onLaunch: (xml: string) => void 
     if (companyId === "todas" || !from || !to) { toast.error("Escolha uma empresa e o período (de/até) para baixar os XMLs."); return; }
     setBusy("zip");
     try {
-      let force = false;
+      let skip = 0;
       for (let i = 0; i < 60; i++) {
-        const data = await callNotas({ action: "zip", company_id: companyId, from, to, force });
+        const data = await callNotas({ action: "zip", company_id: companyId, from, to, skip });
         if (!data?.ok) throw new Error(data?.error || "Não foi possível montar o arquivo.");
         if (data.done) {
           saveFile(data.url, data.filename);
@@ -157,8 +156,8 @@ export function SefazNotesPanel({ onLaunch }: { onLaunch: (xml: string) => void 
           break;
         }
         setZipProgress(`${data.prontos} de ${data.total} XMLs prontos…`);
-        // Lote sem nenhum arquivo novo: o provedor não tem os que faltam; fecha com o que existe.
-        if (!data.baixados) force = true;
+        // O servidor devolve quantas notas já foram tentadas sem arquivo, para o próximo lote seguir adiante.
+        skip = data.skip ?? 0;
       }
     } catch (e) { toast.error((e as Error).message); }
     setZipProgress(null);
@@ -190,7 +189,12 @@ export function SefazNotesPanel({ onLaunch }: { onLaunch: (xml: string) => void 
         {n.estoque_lancado_em && <p className="mt-0.5 text-[11px] text-muted-foreground">{day(n.estoque_lancado_em)}{n.lancado_por ? ` · ${n.lancado_por}` : ""}</p>}
       </div>
     );
-    if (s === "conferir") return <Badge variant="outline" className="border-destructive text-destructive">Conferir situação</Badge>;
+    if (s === "conferir") return (
+      <div>
+        <Badge variant="outline" className="border-destructive text-destructive">Conferir situação</Badge>
+        <p className="mt-0.5 max-w-44 text-[11px] text-muted-foreground">O Brasil NFe não confirmou que segue autorizada. Confira com o fornecedor antes de lançar.</p>
+      </div>
+    );
     return <Badge variant="secondary">Não lançada</Badge>;
   };
 
