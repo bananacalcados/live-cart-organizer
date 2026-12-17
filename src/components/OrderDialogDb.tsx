@@ -48,6 +48,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { EmbeddedDialog, EmbeddedDialogContent } from "@/components/chat/EmbeddedDialog";
 import { conditionsSummary, mergeProducts, type LiveConditions } from "@/lib/liveCodeOrder";
+import { StockExceptionDeclined } from "@/lib/liveNoRestock";
+import { StockExceptionBadge } from "@/components/events/StockExceptionBadge";
 import { useCartBuildingTracker } from "@/hooks/events/useCartBuildingPresence";
 import { findDuplicateLiveOrder } from "@/lib/liveDuplicateOrder";
 import { getOrderFinalValue } from "@/lib/orderTotal";
@@ -889,7 +891,9 @@ export function OrderDialogDb({ open, onOpenChange, editingOrder, eventId, prefi
         } else {
           await assertLiveRegistrationGate(eventId, newCustomer.id, null, registrationOverride);
           const newOrder = await createOrder(eventId, newCustomer, localProducts, { forceNew: duplicateAction === "new" });
-          
+          // Não criou (ex.: "Não criar" no aviso de sem par): o modal fica aberto com tudo preenchido.
+          if (!newOrder) return;
+
           // Apply discount, shipping, and extras if set during creation
           if (newOrder) {
             const extraUpdates: Record<string, unknown> = {};
@@ -968,6 +972,8 @@ export function OrderDialogDb({ open, onOpenChange, editingOrder, eventId, prefi
         });
         return;
       }
+      // Recusa escolhida pela vendedora no aviso de sem par: o aviso próprio já apareceu e o modal fica aberto.
+      if (error instanceof StockExceptionDeclined) return;
       console.error('Error saving order:', error);
       toast.error("Erro ao salvar pedido. Tente novamente.");
       // Dialog stays open so the user can retry
@@ -1432,6 +1438,7 @@ export function OrderDialogDb({ open, onOpenChange, editingOrder, eventId, prefi
                                 {p.variant}
                               </p>
                             )}
+                            <StockExceptionBadge exception={p.stockException} />
                           </div>
                           <Button
                             variant="ghost"

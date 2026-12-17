@@ -490,7 +490,9 @@ export function ProductSelector({
                                   key={variant.node.id}
                                   variant={isVariantSelected ? "default" : "outline"}
                                   size="sm"
-                                  className="text-xs h-7 px-2 whitespace-nowrap"
+                                  aria-pressed={isVariantSelected}
+                                  // Só a variação escolhida fica destacada: passar o mouse nas outras não usa a cor de destaque.
+                                  className={`text-xs h-7 px-2 whitespace-nowrap ${isVariantSelected ? "ring-2 ring-primary ring-offset-1" : "hover:bg-muted hover:text-foreground"}`}
                                   onClick={() => {
                                     if (isVariantSelected) {
                                       onUpdateQuantity(

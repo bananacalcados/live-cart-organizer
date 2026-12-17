@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, memo } from "react";
+import { StockExceptionBadge } from "@/components/events/StockExceptionBadge";
 import { erpOnlyItems } from "@/lib/liveProductSource";
 import { registrationByOrder, eventInfoById, latestRegistrationByCustomer, successAttemptBySale, liveIncomingByPhone, expeditionBySuffix } from "@/lib/orderCardBatches";
 import { Instagram, Phone, Package, Trash2, Edit2, MessageCircle, MessagesSquare, Gift, Truck, Percent, DollarSign, Wallet, ClipboardCopy, ExternalLink, UserCheck, ShoppingBag, Loader2, AlertTriangle, Store, CreditCard, CheckCircle2, Pencil, Bot, Bike, MapPin, Check } from "lucide-react";
@@ -1090,12 +1091,15 @@ function OrderCardDbComponent({ order, onEdit, onDelete, isDragging }: OrderCard
                   <p className="text-muted-foreground">
                     {product.quantity}x R$ {product.price.toFixed(2)}
                   </p>
+                  <StockExceptionBadge exception={product.stockException} />
                 </div>
               </div>
             ))}
             {order.products.length > 3 && (
               <p className="text-xs text-muted-foreground text-center">
                 +{order.products.length - 3} mais
+                {/* Item escondido com exceção: o selo não pode sumir do cartão. */}
+                {" "}<StockExceptionBadge exception={order.products.slice(3).find((p) => p.stockException?.confirmed)?.stockException} />
               </p>
             )}
           </div>

@@ -13,6 +13,7 @@ export function StockExceptionDialog() {
   const answer = useStockExceptionPrompt((s) => s.answer);
   const [checked, setChecked] = useState(false);
   useEffect(() => { setChecked(false); }, [pending]);
+  const editing = !!pending?.editing;
 
   return (
     <AlertDialog open={!!pending} onOpenChange={(open) => { if (!open) answer(false); }}>
@@ -22,7 +23,7 @@ export function StockExceptionDialog() {
             <AlertTriangle className="h-5 w-5" /> Sem par no estoque
           </AlertDialogTitle>
           <AlertDialogDescription>
-            Este produto está marcado como <strong>sem reposição</strong> e o sistema não mostra par disponível. Só crie o carrinho se você conferiu que o par existe na loja.
+            Este produto está marcado como <strong>sem reposição</strong> e o sistema não mostra par disponível. Só {editing ? "salve" : "crie o carrinho"} se você conferiu que o par existe na loja.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <ul className="space-y-1 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
@@ -38,9 +39,9 @@ export function StockExceptionDialog() {
           Conferi e confirmo que existe par deste produto na loja. Meu nome e o horário ficam registrados no carrinho.
         </label>
         <AlertDialogFooter>
-          <AlertDialogCancel onClick={() => answer(false)}>Não criar</AlertDialogCancel>
+          <AlertDialogCancel onClick={() => answer(false)}>{editing ? "Não salvar" : "Não criar"}</AlertDialogCancel>
           <AlertDialogAction disabled={!checked} onClick={() => answer(true)} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-            Criar mesmo assim (exceção)
+            {editing ? "Salvar mesmo assim (exceção)" : "Criar mesmo assim (exceção)"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

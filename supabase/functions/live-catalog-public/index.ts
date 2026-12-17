@@ -276,7 +276,12 @@ Deno.serve(withAccessLog("live-catalog-public", async (req) => {
     }
     if (sizeMode && offerResolved.length) {
       const { data: saved, error: saveError } = await sb.rpc("campanha_oferta_cart_write", {p_order_id:o.id,p_expected_products:o.products,p_products:products});
-      if (saveError) throw saveError;
+      if (saveError) {
+        // Mesmo tratamento da vitrine normal: carrinho recém-criado vazio não fica aberto e a cliente vê "indisponível".
+        if (created) await sb.from("orders").update({ stage: "cancelled" }).eq("id", o.id).eq("is_paid", false).eq("products", "[]");
+        if ((saveError as any).code === "LNR01") return json({ ok: false, error: "unavailable" }, 400);
+        throw saveError;
+      }
       o=saved;
     } else {
       const up = await sb.from("orders").update({ products }).eq("id", o.id).eq("is_paid", false).select(ORDER_COLS).single();

@@ -1,7 +1,8 @@
 import { LiveCodeSettingsSection } from "./LiveCodeSettingsSection";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePresenterAvailablePairs } from "@/hooks/usePresenterAvailablePairs";
-import { Loader2, Search, Radio, Play, Square, Pencil, Printer, ListChecks, X } from "lucide-react";
+import { Loader2, Search, Radio, Play, Square, Pencil, Printer, ListChecks, X, Lock, HelpCircle } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { supabase } from "@/integrations/supabase/client";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -611,13 +612,20 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
                           const allowed = isPresenterSizeAllowed(r.available_sizes, size);
                           const pairs = pairsByCode.get(r.code)?.get(size.trim().toLocaleUpperCase("pt-BR"));
                           const empty = showAvailablePairs && pairs === 0;
+                          // Riscado e apagado é só numeração bloqueada. Liberada sem par: âmbar (ainda vende);
+                          // em produto "sem reposição": vermelha com cadeado (só vende com exceção).
+                          const locked = allowed && empty && r.no_restock;
                           return (
                             <Button key={size} type="button" variant="outline" aria-pressed={allowed} aria-label={`${allowed ? "Bloquear" : "Liberar"} numeração ${size} de ${r.code}`}
+                              title={!allowed ? "Numeração bloqueada" : locked ? "Sem par: só vende com exceção" : empty ? "Sem par no sistema, mas continua vendendo" : undefined}
                               disabled={busy === `sizes:${r.code}`} onClick={() => toggleSize(r, size)}
                               className={cn("h-auto gap-1 rounded-md border font-extrabold leading-none transition-colors",
                                 showAvailablePairs ? "min-w-12 gap-1.5 px-2.5 py-2 text-xl" : "min-w-9 px-1.5 py-1 text-sm",
-                                allowed && !empty ? "border-primary/40 bg-primary/15 text-foreground" : "border-border bg-muted text-muted-foreground line-through",
-                                !allowed && "opacity-50")}>
+                                !allowed ? "border-border bg-muted text-muted-foreground line-through opacity-50"
+                                  : locked ? "border-destructive/60 bg-destructive/10 text-destructive hover:bg-destructive/15 hover:text-destructive"
+                                  : empty ? "border-amber-500/60 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-400"
+                                  : "border-primary/40 bg-primary/15 text-foreground")}>
+                              {locked && <Lock className="h-4 w-4 shrink-0" aria-hidden />}
                               {size}
                               {showAvailablePairs && <span className="whitespace-nowrap text-base font-bold tabular-nums">· {pairs ?? "—"} {pairs === 1 ? "par" : "pares"}</span>}
                             </Button>
@@ -627,11 +635,21 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
                     </div>
                   )}
                   {r.preparedId && (
-                    <label className={cn("mt-2 flex cursor-pointer items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-xs font-semibold",
-                      r.no_restock ? "border-destructive/50 bg-destructive/10 text-destructive" : "text-muted-foreground")}>
-                      <span>{r.no_restock ? "Sem reposição: só vende com par" : "Vende além do estoque"}</span>
+                    <div className={cn("mt-2 flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-xs font-semibold",
+                      r.no_restock ? "border-destructive/50 bg-destructive/10 text-destructive" : "border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400")}>
+                      {/* O texto diz o estado atual do produto; a chave à direita só liga/desliga "Sem reposição". */}
+                      <span className="min-w-0 flex-1">{r.no_restock ? "Sem reposição: só vende com par" : "Vende mesmo sem par (pode repor)"}</span>
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <button type="button" className="shrink-0 rounded-full opacity-70 hover:opacity-100" aria-label="O que é sem reposição?"><HelpCircle className="h-4 w-4" /></button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-64 space-y-1.5 text-xs font-normal text-foreground">
+                          <p><strong>Chave desligada:</strong> o produto vende mesmo sem par no estoque, porque ainda dá para repor.</p>
+                          <p><strong>Chave ligada (sem reposição):</strong> só entra em carrinho a numeração que tem par. Sem par, só com exceção confirmada pela equipe.</p>
+                        </PopoverContent>
+                      </Popover>
                       <Switch checked={r.no_restock} disabled={busy === `restock:${r.code}`} onCheckedChange={(value) => toggleNoRestock(r, value)} aria-label={`Sem reposição ${r.code}`} />
-                    </label>
+                    </div>
                   )}
                   {r.is_current ? (
                     <Button size="sm" variant="outline" className="mt-2 h-7 w-full gap-1 text-xs" disabled={busy === r.code} onClick={() => stop(r)} aria-label={`Parar apresentação ${r.code}`}>

@@ -281,7 +281,7 @@ serve(withAccessLog("checkout-crossell", async (req) => {
       }
 
       // Insert tracking row (ignore duplicate)
-      const { error: insErr } = await supabase.from("order_crossell_items").insert({
+      const { data: tracked, error: insErr } = await supabase.from("order_crossell_items").insert({
         order_id: orderId,
         event_id: order.event_id,
         offer_id,
@@ -295,7 +295,7 @@ serve(withAccessLog("checkout-crossell", async (req) => {
         discount_price: discount,
         qty: 1,
         ...(erp ? { erp_variant_id: erp.variantId, sku: erp.sku } : {}),
-      });
+      }).select("id").maybeSingle();
       if (insErr && !String(insErr.message).includes("duplicate")) {
         return json({ error: insErr.message }, 400);
       }
@@ -321,7 +321,12 @@ serve(withAccessLog("checkout-crossell", async (req) => {
           .from("orders")
           .update({ products })
           .eq("id", orderId);
-        if (updErr) return json({ error: updErr.message }, 400);
+        if (updErr) {
+          // O item não entrou no carrinho: o registro recém-criado não pode ficar sobrando.
+          if (tracked?.id) await supabase.from("order_crossell_items").delete().eq("id", tracked.id);
+          // LNR01: produto "sem reposição" da live sem par daquela numeração.
+          return json({ error: (updErr as { code?: string }).code === "LNR01" ? "Essa numeração não está mais disponível" : updErr.message }, 400);
+        }
       }
 
       return json({ ok: true, products });

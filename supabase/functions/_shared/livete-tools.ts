@@ -353,8 +353,10 @@ export async function executeToolCall(
         return { success: false, error: `Produto "${args.old_product_title}" não encontrado no pedido` };
       }
 
+      // A exceção de estoque era do produto antigo: não acompanha a troca.
+      const { stockException: _oldException, ...previousItem } = products[idx];
       products[idx] = {
-        ...products[idx],
+        ...previousItem,
         shopifyId: args.new_product_shopify_id,
         title: args.new_product_title,
         variant: args.new_product_variant || products[idx].variant,
@@ -363,7 +365,12 @@ export async function executeToolCall(
         image: args.new_product_image || products[idx].image,
       };
 
-      await supabase.from('orders').update({ products, updated_at: new Date().toISOString() }).eq('id', orderId);
+      const { error: swapError } = await supabase.from('orders').update({ products, updated_at: new Date().toISOString() }).eq('id', orderId);
+      if (swapError) {
+        // LNR01: produto "sem reposição" da live sem par daquela numeração. Nada foi trocado.
+        console.error('[swap_product] troca recusada:', swapError);
+        return { success: false, error: (swapError as { code?: string }).code === 'LNR01' ? 'Essa numeração acabou, não consigo trocar' : 'Não consegui trocar o produto agora' };
+      }
 
       const newTotal = products.reduce((s: number, p: any) => s + Number(p.price || 0) * Number(p.quantity || 1), 0);
       return {

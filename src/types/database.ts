@@ -39,7 +39,7 @@ export interface DbOrderProduct {
   shopifyId: string;
   sku?: string;
   /** Exceção de produto sem reposição aberta pela equipe; quem e quando são carimbados pelo servidor. */
-  stockException?: { confirmed: boolean; name?: string; by?: string; at?: string };
+  stockException?: { confirmed: boolean; id?: string; name?: string; by?: string; at?: string };
   /** Variação/produto do ERP (gravados quando o item vem da fonte do ERP). */
   erp_variant_id?: string;
   erp_master_id?: string;

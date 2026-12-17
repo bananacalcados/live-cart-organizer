@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { saveWithStockException } from '@/lib/liveNoRestock';
+import { saveWithStockException, StockExceptionDeclined } from '@/lib/liveNoRestock';
 import { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { DbOrder, DbOrderProduct, DbCustomer, DiscountType } from '@/types/database';
@@ -191,7 +191,7 @@ export const useDbOrderStore = create<DbOrderStore>()((set, get) => ({
             else merged.push(p);
           }
           if (products.length > 0) {
-            const saved = await saveWithStockException(merged, (list) => supabase.from('orders').update({ products: productsToJson(list) }).eq('id', open.id));
+            const saved = await saveWithStockException(merged, (list) => supabase.from('orders').update({ products: productsToJson(list) }).eq('id', open.id), { editing: true });
             if (saved.declined) return null;
             if (saved.error) throw saved.error;
             merged.splice(0, merged.length, ...saved.products);
@@ -295,13 +295,16 @@ export const useDbOrderStore = create<DbOrderStore>()((set, get) => ({
         dbUpdates.products = productsToJson(updates.products);
       }
 
-      const { data, error } = await saveWithStockException(updates.products || [], (list) => supabase
+      // Sem itens na alteração (ex.: só a etapa, na volta de cancelado), a exceção marca os itens atuais do pedido.
+      const baseProducts: DbOrderProduct[] = updates.products || get().orders.find((o) => o.id === orderId)?.products || [];
+      const { data, error, declined } = await saveWithStockException(baseProducts, (list) => supabase
         .from('orders')
-        .update(updates.products ? { ...dbUpdates, products: productsToJson(list as DbOrderProduct[]) } : dbUpdates)
+        .update(updates.products || list !== baseProducts ? { ...dbUpdates, products: productsToJson(list as DbOrderProduct[]) } : dbUpdates)
         .eq('id', orderId)
         .select('*')
-        .maybeSingle());
+        .maybeSingle(), { editing: true });
 
+      if (declined) throw new StockExceptionDeclined();
       if (error) throw error;
       if (!data) {
         // O pedido não existe mais (foi excluído ou unificado em outro).
@@ -352,6 +355,8 @@ export const useDbOrderStore = create<DbOrderStore>()((set, get) => ({
         }
       } catch {}
     } catch (error) {
+      // Recusa escolhida pela vendedora: o aviso de "Sem par no estoque" já apareceu.
+      if (error instanceof StockExceptionDeclined) throw error;
       console.error('Error updating order:', error);
       toast.error('Erro ao atualizar pedido');
       throw error;
@@ -445,12 +450,15 @@ export const useDbOrderStore = create<DbOrderStore>()((set, get) => ({
 
 
     try {
-      const { error } = await supabase
+      // Carrinho cancelado que volta para etapa aberta é conferido de novo: mesmo aviso e mesma exceção.
+      const baseProducts = order.products || [];
+      const saved = await saveWithStockException(baseProducts, (list) => supabase
         .from('orders')
-        .update(updates)
-        .eq('id', orderId);
-
-      if (error) throw error;
+        .update(list === baseProducts ? updates : { ...updates, products: productsToJson(list) })
+        .eq('id', orderId), { editing: true });
+      if (saved.declined) return;
+      if (saved.error) throw saved.error;
+      if (saved.products !== baseProducts) stateUpdates.products = saved.products;
       
       set((state) => ({
         orders: state.orders.map((o) => 
@@ -507,7 +515,7 @@ export const useDbOrderStore = create<DbOrderStore>()((set, get) => ({
     }
 
     try {
-      const saved = await saveWithStockException(newProducts, (list) => supabase.from('orders').update({ products: productsToJson(list) }).eq('id', orderId));
+      const saved = await saveWithStockException(newProducts, (list) => supabase.from('orders').update({ products: productsToJson(list) }).eq('id', orderId), { editing: true });
       if (saved.declined) return;
       if (saved.error) throw saved.error;
       const savedProducts = saved.products;
@@ -540,7 +548,7 @@ export const useDbOrderStore = create<DbOrderStore>()((set, get) => ({
     const newProducts = order.products.filter((p) => p.id !== productId);
 
     try {
-      const saved = await saveWithStockException(newProducts, (list) => supabase.from('orders').update({ products: productsToJson(list) }).eq('id', orderId));
+      const saved = await saveWithStockException(newProducts, (list) => supabase.from('orders').update({ products: productsToJson(list) }).eq('id', orderId), { editing: true });
       if (saved.declined) return;
       if (saved.error) throw saved.error;
       const savedProducts = saved.products;
@@ -577,7 +585,7 @@ export const useDbOrderStore = create<DbOrderStore>()((set, get) => ({
     );
 
     try {
-      const saved = await saveWithStockException(newProducts, (list) => supabase.from('orders').update({ products: productsToJson(list) }).eq('id', orderId));
+      const saved = await saveWithStockException(newProducts, (list) => supabase.from('orders').update({ products: productsToJson(list) }).eq('id', orderId), { editing: true });
       if (saved.declined) return;
       if (saved.error) throw saved.error;
       const savedProducts = saved.products;

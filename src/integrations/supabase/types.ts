@@ -34966,6 +34966,7 @@ export type Database = {
       _group_draft_signature: { Args: { p_id: string }; Returns: string }
       _ig_handle_clean: { Args: { p: string }; Returns: string }
       _is_group_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
+      _live_exc_same: { Args: { p_new: Json; p_old: Json }; Returns: boolean }
       _live_item_key: { Args: { p_item: Json }; Returns: string }
       _live_item_qty: { Args: { p_item: Json }; Returns: number }
       _live_presenter_pairs: {

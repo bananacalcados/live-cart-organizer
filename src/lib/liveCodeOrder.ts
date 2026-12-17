@@ -161,7 +161,7 @@ export async function confirmCodeIntentOrder(eventId: string, intent: CodeIntent
     else if (cond.cashback && !ord.cashback_id) patch.cashback_id = cond.cashback.id;
     if (cond.installment_config && !ord.checkout_installment_config) patch.checkout_installment_config = cond.installment_config;
     await assertLiveRegistrationGate(eventId, ord.customer_id, targetId, options.registrationOverride);
-    const saved = await saveWithStockException(products as DbOrderProduct[], (list) => db.from("orders").update({ ...patch, products: list }).eq("id", targetId) as PromiseLike<{ error: unknown }>);
+    const saved = await saveWithStockException(products as DbOrderProduct[], (list) => db.from("orders").update({ ...patch, products: list }).eq("id", targetId) as PromiseLike<{ error: unknown }>, { editing: true });
     if (saved.declined) throw new Error("Carrinho não alterado: produto sem reposição");
     if (saved.error) throw saved.error;
     orderId = targetId;

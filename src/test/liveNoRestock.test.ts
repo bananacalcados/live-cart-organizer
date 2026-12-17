@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: { getUser: async () => ({ data: { user: { email: "ana@loja.com" } } }) } } }));
+const profile = vi.hoisted(() => ({ display_name: " Ana Souza " as string | null }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: {
+  auth: { getUser: async () => ({ data: { user: { id: "u1", email: "ana@loja.com" } } }) },
+  from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: profile.display_name == null ? null : { display_name: profile.display_name } }) }) }) }),
+} }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 import { type StockException, markStockException, parseNoRestockError, saveWithStockException, stockItemKey, useStockExceptionPrompt } from "@/lib/liveNoRestock";
 
@@ -23,6 +27,7 @@ describe("exceção de produto sem reposição", () => {
     expect(stockItemKey(other)).toBe("SKU-9");
     const marked = markStockException([item, other], parseNoRestockError(refused)!, "Ana");
     expect(marked[0].stockException).toEqual({ confirmed: true, name: "Ana" });
+    expect(markStockException([item], parseNoRestockError(refused)!, "Ana", "c1")[0].stockException).toEqual({ confirmed: true, id: "c1", name: "Ana" });
     expect(marked[1]).toBe(other);
   });
   it("sem confirmação não grava de novo", async () => {
@@ -40,7 +45,34 @@ describe("exceção de produto sem reposição", () => {
     useStockExceptionPrompt.getState().answer(true);
     const out = await pending;
     expect(run).toHaveBeenCalledTimes(2);
-    expect(run.mock.calls[1][0][0].stockException).toEqual({ confirmed: true, name: "ana@loja.com" });
+    // nome do perfil (não o e-mail) e um identificador próprio desta confirmação
+    expect(run.mock.calls[1][0][0].stockException).toEqual({ confirmed: true, id: expect.any(String), name: "Ana Souza" });
     expect(out.declined).toBe(false); expect(out.error).toBeNull(); expect(out.products[1]).toBe(other);
+  });
+  it("sem nome no perfil usa o e-mail, e cada confirmação tem identificador diferente", async () => {
+    profile.display_name = null;
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const run = vi.fn().mockResolvedValueOnce({ error: refused }).mockResolvedValueOnce({ error: null });
+      const pending = saveWithStockException([item], run);
+      await vi.waitFor(() => expect(useStockExceptionPrompt.getState().pending).not.toBeNull());
+      useStockExceptionPrompt.getState().answer(true);
+      const out = await pending;
+      expect(out.products[0].stockException?.name).toBe("ana@loja.com");
+      ids.push(out.products[0].stockException!.id!);
+    }
+    profile.display_name = " Ana Souza ";
+    expect(ids[0]).not.toBe(ids[1]);
+  });
+  it("carrinho que já existe: o aviso sabe que é edição (Salvar / Não salvar)", async () => {
+    const run = vi.fn().mockResolvedValue({ error: refused });
+    const editing = saveWithStockException([item], run, { editing: true });
+    await vi.waitFor(() => expect(useStockExceptionPrompt.getState().pending?.editing).toBe(true));
+    useStockExceptionPrompt.getState().answer(false);
+    expect((await editing).declined).toBe(true);
+    const creating = saveWithStockException([item], run);
+    await vi.waitFor(() => expect(useStockExceptionPrompt.getState().pending?.editing).toBe(false));
+    useStockExceptionPrompt.getState().answer(false);
+    await creating;
   });
 });

@@ -23,7 +23,7 @@ describe('Live: produto sem reposição só entra em carrinho com par', () => {
     expect(r.por_sku).toContain('LNR01'); expect(r.por_erp).toContain('LNR01'); expect(r.erp_com_par).toBe('ok');
   });
   it('exceção confirmada entra e o servidor registra quem e quando', () => {
-    expect(r.excecao).toBe('ok'); expect(r.excecao_carimbo).toBe('00000000-0000-0000-0000-0000000000aa|Ana|true');
+    expect(r.excecao).toBe('ok'); expect(r.excecao_carimbo).toBe('00000000-0000-0000-0000-0000000000aa|Ana Souza|true');
   });
   it('item que já estava no carrinho não trava outras alterações nem a remoção', () => {
     expect([r.outra_coluna, r.regravar_igual, r.item_antigo_fica, r.remover_item]).toEqual(['ok', 'ok', 'ok', 'ok']);
@@ -36,11 +36,28 @@ describe('Live: produto sem reposição só entra em carrinho com par', () => {
     expect(r.outra_alteracao_mantem).toBe('ok'); expect(r.excecao_intacta).toBe('00000000-0000-0000-0000-0000000000aa|1');
     expect(r.nova_excecao).toBe('ok'); expect(r.nova_excecao_carimbo).toBe('00000000-0000-0000-0000-0000000000bb|Bia|2');
   });
+  it('carrinho cancelado que volta para etapa aberta é conferido como novo', () => {
+    expect(r.reabrir_sem_par).toContain('/0/1'); expect(r.reabrir_ficou).toBe('cancelled'); expect(r.cancelado_continua).toBe('ok');
+    expect([r.reabrir_com_par, r.reabrir_pago]).toEqual(['ok', 'ok']);
+    expect(r.reabrir_com_excecao_nova).toBe('ok'); expect(r.reabrir_carimbo).toBe('Ana Souza|true|awaiting_payment');
+  });
+  it('exceção já gravada continua valendo na volta de cancelado; marcada por quem não é da equipe, não', () => {
+    expect(r.reabrir_excecao_antiga).toBe('ok'); expect(r.reabrir_excecao_intacta).toBe('00000000-0000-0000-0000-0000000000bb|c2|awaiting_payment');
+    expect(r.reabrir_excecao_sem_login).toContain('LNR01');
+  });
+  it('mesmo par em linhas de formatos diferentes soma pela variação real', () => {
+    expect(r.formatos_shopify_erp).toContain('/1/2'); expect(r.formatos_shopify_sku).toContain('/1/2');
+    expect(r.formato_unico).toBe('ok'); expect(r.segunda_linha_outro_formato).toContain('/1/2'); expect(r.segunda_linha_com_excecao).toBe('ok');
+  });
+  it('a mesma confirmação reenviada não libera aumento, e a exceção leva o nome do perfil', () => {
+    expect(r.excecao_id).toBe('ok'); expect(r.copia_local).toContain('/0/2'); expect(r.outra_confirmacao).toBe('ok');
+    expect(r.nome_do_perfil).toBe('Ana Souza|00000000-0000-0000-0000-0000000000aa');
+  });
   it('pedido pago, live sem produto marcado e pedido fora de live não são conferidos', () => {
     expect([r.pago, r.outra_live, r.sem_live]).toEqual(['ok', 'ok', 'ok']);
   });
   it('a conta de pares do painel segue igual e a função interna não é exposta', () => {
-    expect(r.painel).toBe('NM:36=0 SR:36=0,37=0,38=2');
+    expect(r.painel).toBe('NM:36=0 SR:36=0,37=0,38=2,39=1');
     expect([r.interna_auth, r.interna_anon, r.painel_anon, r.painel_auth]).toEqual(['false', 'false', 'false', 'true']);
   });
 });
