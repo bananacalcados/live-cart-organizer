@@ -18626,30 +18626,48 @@ export type Database = {
       }
       nfe_distribuicao_state: {
         Row: {
+          chave_window_count: number
+          chave_window_start: string | null
           company_id: string
           created_at: string
+          last_attempt_at: string | null
+          last_cstat: string | null
           last_error: string | null
+          last_motivo: string | null
           last_sync_at: string | null
           max_nsu: string | null
+          next_allowed_at: string | null
           ultimo_nsu: string
           updated_at: string
         }
         ComputedFields: never
         Insert: {
+          chave_window_count?: number
+          chave_window_start?: string | null
           company_id: string
           created_at?: string
+          last_attempt_at?: string | null
+          last_cstat?: string | null
           last_error?: string | null
+          last_motivo?: string | null
           last_sync_at?: string | null
           max_nsu?: string | null
+          next_allowed_at?: string | null
           ultimo_nsu?: string
           updated_at?: string
         }
         Update: {
+          chave_window_count?: number
+          chave_window_start?: string | null
           company_id?: string
           created_at?: string
+          last_attempt_at?: string | null
+          last_cstat?: string | null
           last_error?: string | null
+          last_motivo?: string | null
           last_sync_at?: string | null
           max_nsu?: string | null
+          next_allowed_at?: string | null
           ultimo_nsu?: string
           updated_at?: string
         }
@@ -18666,6 +18684,7 @@ export type Database = {
       nfe_received: {
         Row: {
           brasilnfe_response: Json | null
+          cancelada_em: string | null
           chave_acesso: string
           company_id: string
           created_at: string
@@ -18673,6 +18692,7 @@ export type Database = {
           data_emissao: string | null
           destinatario_cnpj: string | null
           emitente_cnpj: string | null
+          emitente_ie: string | null
           emitente_nome: string | null
           emitente_uf: string | null
           estoque_lancado_em: string | null
@@ -18687,17 +18707,22 @@ export type Database = {
           natureza_operacao: string | null
           nsu: string | null
           numero: number | null
+          papel: string
           serie: number | null
+          situacao_nfe: string
           tipo_operacao: number | null
           updated_at: string
           valor_total: number | null
+          xml_baixado_em: string | null
           xml_completo_content: string | null
+          xml_path: string | null
           xml_resumo_content: string | null
           xml_url: string | null
         }
         ComputedFields: never
         Insert: {
           brasilnfe_response?: Json | null
+          cancelada_em?: string | null
           chave_acesso: string
           company_id: string
           created_at?: string
@@ -18705,6 +18730,7 @@ export type Database = {
           data_emissao?: string | null
           destinatario_cnpj?: string | null
           emitente_cnpj?: string | null
+          emitente_ie?: string | null
           emitente_nome?: string | null
           emitente_uf?: string | null
           estoque_lancado_em?: string | null
@@ -18719,16 +18745,21 @@ export type Database = {
           natureza_operacao?: string | null
           nsu?: string | null
           numero?: number | null
+          papel?: string
           serie?: number | null
+          situacao_nfe?: string
           tipo_operacao?: number | null
           updated_at?: string
           valor_total?: number | null
+          xml_baixado_em?: string | null
           xml_completo_content?: string | null
+          xml_path?: string | null
           xml_resumo_content?: string | null
           xml_url?: string | null
         }
         Update: {
           brasilnfe_response?: Json | null
+          cancelada_em?: string | null
           chave_acesso?: string
           company_id?: string
           created_at?: string
@@ -18736,6 +18767,7 @@ export type Database = {
           data_emissao?: string | null
           destinatario_cnpj?: string | null
           emitente_cnpj?: string | null
+          emitente_ie?: string | null
           emitente_nome?: string | null
           emitente_uf?: string | null
           estoque_lancado_em?: string | null
@@ -18750,11 +18782,15 @@ export type Database = {
           natureza_operacao?: string | null
           nsu?: string | null
           numero?: number | null
+          papel?: string
           serie?: number | null
+          situacao_nfe?: string
           tipo_operacao?: number | null
           updated_at?: string
           valor_total?: number | null
+          xml_baixado_em?: string | null
           xml_completo_content?: string | null
+          xml_path?: string | null
           xml_resumo_content?: string | null
           xml_url?: string | null
         }
@@ -18772,9 +18808,13 @@ export type Database = {
         Row: {
           created_at: string
           event_type: string
+          evento_codigo: string | null
+          evento_data: string | null
           id: string
           justificativa: string | null
           nfe_received_id: string
+          nsu: string | null
+          origem: string
           performed_by: string | null
           protocolo: string | null
           request_payload: Json | null
@@ -18785,9 +18825,13 @@ export type Database = {
         Insert: {
           created_at?: string
           event_type: string
+          evento_codigo?: string | null
+          evento_data?: string | null
           id?: string
           justificativa?: string | null
           nfe_received_id: string
+          nsu?: string | null
+          origem?: string
           performed_by?: string | null
           protocolo?: string | null
           request_payload?: Json | null
@@ -18797,9 +18841,13 @@ export type Database = {
         Update: {
           created_at?: string
           event_type?: string
+          evento_codigo?: string | null
+          evento_data?: string | null
           id?: string
           justificativa?: string | null
           nfe_received_id?: string
+          nsu?: string | null
+          origem?: string
           performed_by?: string | null
           protocolo?: string | null
           request_payload?: Json | null

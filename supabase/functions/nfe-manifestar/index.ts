@@ -1,110 +1,87 @@
-import { withAccessLog } from "../_shared/withAccessLog.ts";
 // Edge function: nfe-manifestar
-// Envia manifestação do destinatário para uma NF-e recebida.
-// Tipos: ciencia | confirmacao | desconhecimento | nao_realizada
-// Body: { nfe_received_id: uuid, tipo: string, justificativa?: string }
+// Envia a manifestação do destinatário de uma NF-e recebida (registro oficial na SEFAZ), pelo Brasil NFe.
+// Body: { nfe_received_id, tipo: ciencia | confirmacao | desconhecimento | nao_realizada, justificativa? }
+// Só roda por ação de um usuário logado: ciência/confirmação para Estoque ou admin; as negativas só admin.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { z } from "https://esm.sh/zod@3.23.8";
+import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { verifiedIdentity, withAccessLog } from "../_shared/withAccessLog.ts";
+import { requireAuth } from "../_shared/requireAuth.ts";
+import { BRASILNFE_FISCAL, MANIFEST, manifestOutcome, manifestPayload } from "../_shared/fiscal/nfe-recebidas.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
-const BRASILNFE_BASE = "https://api.brasilnfe.com.br/services";
-
-const TIPO_EVENTO_MAP: Record<string, { code: string; label: string; precisaJust: boolean }> = {
-  ciencia:         { code: "210210", label: "Ciência da Operação",         precisaJust: false },
-  confirmacao:     { code: "210200", label: "Confirmação da Operação",     precisaJust: false },
-  desconhecimento: { code: "210220", label: "Desconhecimento da Operação", precisaJust: false },
-  nao_realizada:   { code: "210240", label: "Operação não Realizada",      precisaJust: true  },
-};
-
-const digits = (s: any) => String(s ?? "").replace(/\D/g, "");
+const Body = z.object({
+  nfe_received_id: z.string().uuid(),
+  tipo: z.enum(["ciencia", "confirmacao", "desconhecimento", "nao_realizada"]),
+  justificativa: z.string().trim().max(255).optional().nullable(),
+}).strict();
 
 Deno.serve(withAccessLog("nfe-manifestar", async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  try {
-    const { nfe_received_id, tipo, justificativa } = await req.json();
-    if (!nfe_received_id || !tipo) throw new Error("nfe_received_id e tipo são obrigatórios");
-    const evt = TIPO_EVENTO_MAP[tipo];
-    if (!evt) throw new Error(`tipo inválido: ${tipo}`);
-    if (evt.precisaJust && (!justificativa || justificativa.trim().length < 15)) {
-      throw new Error("Justificativa obrigatória (mín. 15 caracteres) para Operação não Realizada");
-    }
+  if (req.method !== "POST") return json({ ok: false, error: "Método não permitido" }, 405);
 
-    const supabase = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
-    );
+  let raw: unknown; try { raw = await req.json(); } catch { raw = null; }
+  const parsed = Body.safeParse(raw);
+  if (!parsed.success) return json({ ok: false, error: parsed.error.flatten().fieldErrors }, 400);
+  const { nfe_received_id, tipo, justificativa } = parsed.data;
+  const kind = MANIFEST[tipo];
 
-    // auth user (para registrar quem manifestou)
-    const authHeader = req.headers.get("Authorization");
-    let userId: string | null = null;
-    if (authHeader) {
-      const { data: { user } } = await supabase.auth.getUser(authHeader.replace("Bearer ", ""));
-      userId = user?.id ?? null;
-    }
+  // Manifestação nunca é automática: exige pessoa logada (chamada interna e cron não passam).
+  const identity = await verifiedIdentity(req);
+  if (!identity) return json({ error: "Unauthorized" }, 401);
+  const denied = await requireAuth(req, kind.adminOnly ? [] : ["inventory", "management"], kind.adminOnly);
+  if (denied) return denied;
 
-    const { data: nfe, error: nfeErr } = await supabase
-      .from("nfe_received")
-      .select("*, companies(*)")
-      .eq("id", nfe_received_id)
-      .single();
-    if (nfeErr || !nfe) throw new Error("NF-e não encontrada");
-
-    const company = (nfe as any).companies;
-    if (!company?.brasilnfe_token) throw new Error("Empresa sem token BrasilNFe");
-
-    const reqPayload = {
-      ChaveAcesso: nfe.chave_acesso,
-      CNPJDestinatario: digits(company.cnpj),
-      TipoEvento: evt.code,
-      Justificativa: justificativa || evt.label,
-      TipoAmbiente: company.ambiente_nfe === "producao" ? "1" : "2",
-    };
-
-    const resp = await fetch(`${BRASILNFE_BASE}/Fiscal/ManifestarNotaFiscal`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${company.brasilnfe_token}` },
-      body: JSON.stringify(reqPayload),
-      signal: AbortSignal.timeout(30000),
-    });
-
-    const text = await resp.text();
-    let respBody: any;
-    try { respBody = JSON.parse(text); } catch { respBody = { raw: text }; }
-
-    const ok = resp.ok && (respBody?.Status === "135" || respBody?.Status === "136" || respBody?.cStat === 135 || respBody?.cStat === 136 || respBody?.Sucesso === true);
-    const protocolo = respBody?.NumeroProtocolo || respBody?.nProt || respBody?.Protocolo || null;
-
-    await supabase.from("nfe_received_events").insert({
-      nfe_received_id,
-      event_type: tipo,
-      status: ok ? "ok" : "erro",
-      protocolo,
-      justificativa: justificativa || null,
-      request_payload: reqPayload,
-      response_payload: respBody,
-      performed_by: userId,
-    });
-
-    if (ok) {
-      await supabase.from("nfe_received").update({
-        manifestacao_status: tipo,
-        manifestacao_data: new Date().toISOString(),
-        manifestacao_protocolo: protocolo,
-        manifestacao_justificativa: justificativa || null,
-      }).eq("id", nfe_received_id);
-    }
-
-    return new Response(JSON.stringify({ ok, protocolo, response: respBody }), {
-      status: ok ? 200 : 502,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-  } catch (e) {
-    return new Response(JSON.stringify({ ok: false, error: (e as Error).message }), {
-      status: 400,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+  const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const { data: nfe } = await supabase.from("nfe_received")
+    .select("id, chave_acesso, manifestacao_status, companies(id, ambiente_nfe, brasilnfe_token)").eq("id", nfe_received_id).maybeSingle();
+  if (!nfe) return json({ ok: false, error: "Nota não encontrada" }, 404);
+  const company = nfe.companies as any;
+  if (!company?.brasilnfe_token) return json({ ok: false, error: "Empresa sem token do Brasil NFe" }, 400);
+  if (nfe.manifestacao_status === tipo) return json({ ok: false, error: "Esta manifestação já foi registrada para a nota." }, 409);
+  if (tipo === "ciencia" && nfe.manifestacao_status !== "pendente") {
+    return json({ ok: false, error: "A nota já tem uma manifestação definitiva; a ciência não se aplica mais." }, 409);
   }
+
+  let reqPayload: Record<string, unknown>;
+  try { reqPayload = manifestPayload(tipo, nfe.chave_acesso, company.ambiente_nfe === "producao", justificativa); }
+  catch (e) { return json({ ok: false, error: (e as Error).message }, 400); }
+
+  // Uma tentativa sem resposta fica registrada como incerta e trava novo envio: reenviar às cegas
+  // poderia registrar o evento duas vezes na SEFAZ.
+  const { data: incerto } = await supabase.from("nfe_received_events").select("id")
+    .eq("nfe_received_id", nfe.id).eq("event_type", tipo).eq("status", "incerto").limit(1);
+  if (incerto?.length) return json({ ok: false, error: "Há um envio anterior sem resposta para esta nota. Confira no histórico antes de tentar de novo." }, 409);
+
+  let respBody: any = null, httpOk = false, transport: string | null = null;
+  try {
+    const resp = await fetch(`${BRASILNFE_FISCAL}/ManifestarNotaFiscal`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Token": company.brasilnfe_token },
+      body: JSON.stringify(reqPayload),
+      signal: AbortSignal.timeout(45000),
+    });
+    httpOk = resp.ok;
+    const text = await resp.text();
+    try { respBody = JSON.parse(text); } catch { respBody = { raw: text.slice(0, 500) }; }
+  } catch (e) { transport = (e as Error).message.slice(0, 200); }
+
+  const outcome = manifestOutcome(httpOk, respBody);
+  const status = transport ? "incerto" : outcome.ok ? "ok" : "erro";
+  await supabase.from("nfe_received_events").insert({
+    nfe_received_id: nfe.id, event_type: tipo, status, protocolo: outcome.protocolo,
+    justificativa: justificativa || null, request_payload: reqPayload,
+    response_payload: transport ? { transport } : respBody, performed_by: identity.userId,
+    origem: "sistema", evento_codigo: kind.code, evento_data: new Date().toISOString(),
+  });
+  if (outcome.ok) {
+    await supabase.from("nfe_received").update({
+      manifestacao_status: tipo, manifestacao_data: new Date().toISOString(),
+      manifestacao_protocolo: outcome.protocolo, manifestacao_justificativa: justificativa || null,
+    }).eq("id", nfe.id);
+  }
+  if (transport) return json({ ok: false, incerto: true, error: "O Brasil NFe não respondeu. O envio ficou registrado como incerto." }, 502);
+  return json({ ok: outcome.ok, protocolo: outcome.protocolo, error: outcome.ok ? null : (outcome.motivo || "A SEFAZ recusou a manifestação.") }, outcome.ok ? 200 : 422);
 }));

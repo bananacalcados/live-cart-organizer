@@ -3298,6 +3298,13 @@
       "when": 1797523348830,
       "tag": "0470_perf_fase2_indices_leituras_completas",
       "breakpoints": true
+    },
+    {
+      "idx": 471,
+      "version": "7",
+      "when": 1797527185954,
+      "tag": "0471_nfe_recebidas_sefaz_direto",
+      "breakpoints": true
     }
   ]
 }

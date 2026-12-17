@@ -1,2 +1,3 @@
 - Pending model-55 recovery queries BrasilNFe by identifier and verifies the reserved number before sending the original snapshot; an atomic document lease excludes concurrent retries, and uncertain evidence never allocates another document/number or triggers automatic retries.
 - Provider HTML/HTTP outages store a short provider-unavailable summary, not the page body, because transport failures do not prove SEFAZ downtime.
+- Received NF-e (nfe_received) come only from Brasil NFe ObterNotasFiscais (entradas, header Token, model 55) and manifestation only from a signed-in user via nfe-manifestar; direct SEFAZ NFeDistribuicaoDFe is impossible in edge functions because the server requests the A1 certificate by TLS 1.2 renegotiation, which the runtime resets.
