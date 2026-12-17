@@ -105,13 +105,40 @@ WHERE s.snapshot_date = (SELECT max(snapshot_date) FROM campanha_oferta_snapshot
 - Funções de cobrança/telas: nada (a decisão é pelo item no próprio pedido já carregado). `split-payment` e `event-order-route-to-pos` só leem colunas a mais na leitura que já faziam.
 - Banco, no instante em que um pedido vira pago: uma leitura por índice em `campanha_oferta_pedido_itens` (vazia) no gatilho novo, além da checagem que já existia. Nenhuma escrita.
 
+### Revisão de 17/12/2026 (créditos de volta) — achados e o que foi feito
+Achados da revisão independente da parte de pagamento (16/12):
+| # | Gravidade | Achado | Situação |
+| --- | --- | --- | --- |
+| 1 | Média | Pagamento dividido: partes em Pix/cartão não conferiam o lote e o Pix da parte não entrava no cancelamento | Corrigido: `split-payment` confere antes de `create_pix`/`charge_card` (sem consulta nova para pedido normal); gatilho enfileira partes com cobrança no Mercado Pago (pendente cancela; parte já paga vira aviso) |
+| 2 | Média | `/checkout/order/...` mostrava o Pix cheio para pedido com oferta, e o QR saía com o valor do servidor | Corrigido: `split-payment get` devolve `offer_pix` (só pedido com oferta e regra ligada) e a tela usa esse valor; se o total da tela não bate (prêmio/frete alterado agora) não promete desconto |
+| 3 | Média | Fila do cancelamento: 10 por chamada e sem reprocesso próprio | Corrigido: esvazia em rodadas por até ~40 s; falha volta com espera (45 s, 90 s), máximo 3 tentativas, depois "falhou" + Pagamentos para conferir; a função se chama de novo sozinha (sem cron); tentativa travada é encerrada na reserva seguinte; fila parada há 5 min aparece no painel com "Tentar cancelar o Pix" |
+| 4 | Média | Botão "Conferido" escondia pedido "pago após lote esgotado" | Corrigido em 16/12 |
+| 5 | Baixa | Pedido liberado em evento do canal site ou sem loja padrão não baixava estoque | Aviso: "Liberar para a Expedição" alerta o administrador para conferir a baixa do par (a função de estoque de pedido normal não foi tocada) |
+
+Lacunas fechadas além da revisão:
+- Pedido "pago após lote esgotado" (marca ativa): `livete-payment-confirmation` não envia a confirmação automática e `grantSelfserviceCashback` não gera cashback; o reparo do `mercadopago-poll-pending` ignora o pedido marcado. Depois de liberado pelo administrador, volta ao fluxo normal (cashback pela venda criada; confirmação pelo reparo enquanto o evento estiver ativo). A cliente não recebe nada automático enquanto marcado. Texto proposto para a equipe enviar à mão (aguarda ok do Matthews):
+  > Oi, {{nome}}! Recebemos o seu Pix, mas o último par dessa oferta foi vendido instantes antes de o pagamento entrar. Você prefere trocar por outro modelo ou numeração, ou receber o valor de volta? Me avisa aqui que eu resolvo agora.
+- `/checkout`: a conferência do lote já valia (a tela cobra por `mercadopago-create-pix` e `pagarme-create-charge`, que conferem pelo pedido); faltava só a exibição, corrigida acima. Pagamento dividido está desligado na loja hoje (`split_payment_enabled=false`), mas a conferência foi aplicada mesmo assim.
+
+Pedidos normais depois da publicação (deploy às 20:10 UTC = 17:10 de Brasília em 16/12): nenhum pedido foi pago nem criado depois dela (último pago: 17:04 UTC), então não existe amostra real para comparar. O que foi conferido: 0 erro novo nas funções (acessos reais 200 em carrinho, área de membros, catálogo, checkout e pagamento dividido; os únicos 4xx/5xx das 20:10 foram os testes de fumaça do próprio agente); 0 pedidos marcados, 0 linhas na fila, 0 itens de oferta, 0 eventos com chave; gatilho de baixa só ganhou a condição "sem marca"; prova em banco descartável com pedido normal pagando e baixando com as chaves ligadas e desligadas; respostas de 6 pedidos normais iguais byte a byte antes/depois do deploy de 17/12. A conferência com pedido real pago fica para o primeiro pagamento de amanhã.
+
+Cupom/prêmio abaixo do custo: a fotografia continua vazia (0 linhas em 17/12 00:33 UTC), então não há casos contáveis ainda. Consulta para depois da foto (troque 10 pelo percentual do cupom/prêmio):
+```sql
+SELECT count(*) FROM campanha_oferta_snapshot s JOIN pos_products p ON p.id = s.product_id
+WHERE s.snapshot_date = (SELECT max(snapshot_date) FROM campanha_oferta_snapshot)
+  AND s.store_id = '1c08a9d8-fc12-4657-8ecf-d442f0c0e9f2' AND s.regra_aplicada IS NOT NULL AND s.pares_em_oferta > 0 AND COALESCE(s.tem_foto,false)
+  AND round(s.preco_com_desconto * (1 - 10/100.0), 2) < p.cost_price;
+```
+Regra a decidir pelo Matthews (nada construído): (A) cupom e prêmio em dinheiro/percentual não valem para item de oferta (só frete grátis e prêmio físico); (B) valem, mas param no custo do item; (C) valem sem limite.
+
 ### Não garantido / não exercitado
 - Nenhuma cobrança, Pix ou cancelamento real foi feito: provedor simulado nos testes. O cancelamento real no Mercado Pago precisa ser visto no teste do Matthews.
 - Não há reserva de par: duas clientes podem gerar Pix do último par; a segunda cai no cancelamento ou na marca.
-- Cancelador fora do ar: fila fica pendente sem reprocesso automático até o próximo lote esgotado; o pagamento tardio continua protegido pela marca.
-- Pedido marcado ainda recebe a confirmação automática de pagamento e segue as rotinas de pós-pagamento que não são estoque/Expedição (cashback, convite do catálogo, Meta).
-- Checkout transparente fora do carrinho (`/checkout`) e pagamento dividido não fazem a conferência (c); o valor cobrado no Pix é sempre o do servidor, mas a tela do `/checkout` ainda mostra a conta antiga antes de gerar.
-- Desconto do pedido (cupom/prêmio) pode levar item abaixo do custo independentemente do Pix; a trava de custo cobre só oferta + Pix.
+- Nova tentativa do cancelador depende de a função estar no ar; se ela cair durante a espera, a fila fica parada até a equipe clicar em "Tentar cancelar o Pix" (aparece no painel após 5 min) ou até outro lote esgotar. O pagamento tardio continua protegido pela marca.
+- Pedido marcado ainda dispara a compra para a Meta e o convite do catálogo pós-pagamento (não mexidos: cross-sell e Meta estão fora do pedido).
+- Parte de pagamento dividido já paga quando o lote acaba: vira aviso para a equipe; o pedido só recebe a marca quando todas as partes estiverem pagas.
+- A exibição no `/checkout` e os botões novos do painel não foram vistos no navegador com pedido de oferta real (só teste automático da conta).
+- Desconto do pedido (cupom/prêmio) pode levar item abaixo do custo independentemente do Pix; aguarda decisão acima.
 
 ### Conferir no teste individual do Matthews
 1. Ligar as 3 chaves no evento de teste. Item com oferta de 10%: carrinho mostra Pix com 5%; item acima de 10%: "no Pix" igual ao cartão; misto: Pix só na parte com direito. Valor do QR = valor da tela.
@@ -120,7 +147,7 @@ WHERE s.snapshot_date = (SELECT max(snapshot_date) FROM campanha_oferta_snapshot
 4. Só se ele quiser testar a corrida: pagar um Pix antigo antes do cancelamento → pedido em Pagamentos para conferir como "Pago após lote esgotado", fora da Expedição; estornar pela tela normal.
 
 ### Desfazer
-`docs/campanhas/DESFAZER-OFERTAS-PAGAMENTO-2026-12-16.sql` (desliga as chaves; opcionalmente volta gatilhos/função ao estado anterior, sem apagar histórico).
+`docs/campanhas/DESFAZER-OFERTAS-PAGAMENTO-2026-12-16.sql` (desliga as chaves; opcionalmente volta gatilhos/função ao estado anterior, sem apagar histórico; inclui a revisão de 17/12).
 
 ## Provas e publicação
 - Parte de pagamento: 17 testes novos da regra/cancelamento (provedor simulado), prova SQL `src/test/sizeOfferPayment.database.sql` em banco descartável, respostas reais de 4 pedidos normais iguais byte a byte antes/depois (carrinho e pagamento dividido).

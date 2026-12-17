@@ -1,6 +1,7 @@
 import { withAccessLog } from "../_shared/withAccessLog.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { grantSelfserviceCashback } from "../_shared/selfservice-cashback.ts";
+import { offerHoldActive } from "../_shared/size-offer-pix.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -37,7 +38,7 @@ serve(withAccessLog("livete-payment-confirmation", async (req) => {
     // 1. Fetch order with products
     const { data: order } = await supabase
       .from('orders')
-      .select('id, products, event_id, customer_id, is_paid, stage, free_shipping, shipping_cost, discount_type, discount_value, delivery_method')
+      .select('id, products, event_id, customer_id, is_paid, stage, free_shipping, shipping_cost, discount_type, discount_value, delivery_method, size_offer_hold')
       .eq('id', orderId)
       .single();
 
@@ -57,6 +58,14 @@ serve(withAccessLog("livete-payment-confirmation", async (req) => {
     }
 
     if (!order.is_paid && order.stage !== 'paid') return new Response(JSON.stringify({ handled: false, reason: 'not_paid' }), { headers: corsHeaders });
+    // Ofertas por tamanho: pagamento que chegou depois do lote esgotado fica com a equipe (trocar ou estornar).
+    // Nada de "pagamento confirmado" automático nem cashback enquanto o pedido estiver marcado.
+    if (offerHoldActive((order as any).size_offer_hold)) {
+      console.log(`[livete-payment-confirmation] Order ${orderId} pago após lote esgotado — confirmação automática retida`);
+      return new Response(JSON.stringify({ handled: false, reason: 'size_offer_hold' }), {
+        status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
     let selfserviceCb: any;
     try { selfserviceCb = await grantSelfserviceCashback(supabase, orderId); }
     catch (error) {

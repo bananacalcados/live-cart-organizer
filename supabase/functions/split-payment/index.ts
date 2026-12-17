@@ -9,7 +9,7 @@ import { buildMpHeaders, mpGetPayment } from "../_shared/mp-http.ts";
 import { EXACT_TOLERANCE, expectedOrderAmounts, orderTolerance, requestIp, securityEvent } from "../_shared/webhook-verification.ts";
 import { requireAuth } from "../_shared/requireAuth.ts";
 import { approveSplitPart, splitPaymentEnabled, SPLIT_REF_PREFIX } from "../_shared/split-payment.ts";
-import { hasSizeOfferItem, loadOfferPixRule, offerPixTotals } from "../_shared/size-offer-pix.ts";
+import { hasSizeOfferItem, loadOfferPixRule, offerChargeCheck, offerPixTotals } from "../_shared/size-offer-pix.ts";
 
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -22,8 +22,8 @@ const PUBLIC_COLS = "id, seq, method, amount, discount_amount, charge_amount, in
 
 async function isTargetPaid(sb: any, orderId?: string, saleId?: string) {
   if (orderId) {
-    const { data } = await sb.from("orders").select("is_paid").eq("id", orderId).maybeSingle();
-    return { exists: !!data, paid: !!data?.is_paid };
+    const { data } = await sb.from("orders").select("is_paid, products").eq("id", orderId).maybeSingle();
+    return { exists: !!data, paid: !!data?.is_paid, products: data?.products };
   }
   const { data } = await sb.from("pos_sales").select("status").eq("id", saleId).maybeSingle();
   return { exists: !!data, paid: ["paid", "completed"].includes(String(data?.status || "")) };
@@ -55,14 +55,30 @@ async function loadSplit(sb: any, splitId: string) {
  * então o percentual das partes vira o percentual efetivo do pedido (conta única de _shared/size-offer-pix.ts).
  * Pedido sem item de oferta: devolve o mesmo percentual, sem nenhuma consulta. Na dúvida, não dá desconto de Pix.
  */
-async function offerPixPct(sb: any, ord: any, pct: number): Promise<number> {
-  if (!(pct > 0) || !ord || !hasSizeOfferItem(ord.products)) return pct;
+async function offerPixInfo(sb: any, ord: any, pct: number): Promise<{ pct: number; quote?: { total: number; pix_total: number } }> {
+  if (!(pct > 0) || !ord || !hasSizeOfferItem(ord.products)) return { pct };
   try {
     const rule = await loadOfferPixRule(sb, ord);
-    if (!rule) return pct;
-    return offerPixTotals({ products: ord.products, discountType: ord.discount_type, discountValue: ord.discount_value,
-      shipping: ord.free_shipping ? 0 : Number(ord.shipping_cost || 0), pixPct: pct, rule }).effectivePct;
-  } catch (e) { console.error("[split-payment] regra do Pix da oferta", e); return 0; }
+    if (!rule) return { pct };
+    const t = offerPixTotals({ products: ord.products, discountType: ord.discount_type, discountValue: ord.discount_value,
+      shipping: ord.free_shipping ? 0 : Number(ord.shipping_cost || 0), pixPct: pct, rule });
+    return { pct: t.effectivePct, quote: { total: t.total, pix_total: t.pixTotal } };
+  } catch (e) { console.error("[split-payment] regra do Pix da oferta", e); return { pct: 0 }; }
+}
+
+/**
+ * Ofertas por tamanho (chave do evento): confere o lote antes de cobrar uma parte. Pedido sem item de oferta
+ * não faz nenhuma consulta. Recusa com parte já paga vira aviso para a equipe (Pagamentos para conferir).
+ */
+async function offerPartCheck(sb: any, s: any, products: unknown): Promise<Response | null> {
+  if (!s.order_id || !hasSizeOfferItem(products)) return null;
+  const oc = await offerChargeCheck(sb, String(s.order_id), products);
+  if (oc.ok) return null;
+  if (oc.reason !== "unavailable") {
+    const { data: paid } = await sb.from("payment_splits").select("id").eq("order_id", s.order_id).eq("status", "approved").limit(1).maybeSingle();
+    if (paid) await sb.from("orders").update({ payment_review_required: true }).eq("id", s.order_id).eq("payment_review_required", false);
+  }
+  return json({ error: oc.message, [oc.reason]: true }, 409);
 }
 
 Deno.serve(withAccessLog("split-payment", async (req) => {
@@ -81,6 +97,7 @@ Deno.serve(withAccessLog("split-payment", async (req) => {
       const enabled = await splitPaymentEnabled(sb);
       let { data } = await listParts(sb, orderId, saleId);
       let pix = 0;
+      let offerQuote: { total: number; pix_total: number } | undefined;
       const hasVps = (data || []).some((p: any) => p.method === "vps");
       // VPS + uma única diferença ainda não cobrada: se o valor da venda mudou (ex.: frete),
       // a diferença acompanha o total oficial da venda, lido no servidor.
@@ -106,10 +123,12 @@ Deno.serve(withAccessLog("split-payment", async (req) => {
         if (!hasCashback) {
           const { data: st } = await sb.from("app_settings").select("value").eq("key", "pix_discount_percent").maybeSingle();
           pix = parseFloat(String(st?.value ?? 0)) || 0;
-          pix = await offerPixPct(sb, ord, pix);
+          const info = await offerPixInfo(sb, ord, pix);
+          pix = info.pct; offerQuote = info.quote;
         }
       }
-      return json({ enabled, parts: data || [], pix_discount_pct: pix });
+      // offer_pix só existe para pedido com item de oferta e a regra ligada: valor exato do Pix para a tela do checkout.
+      return json({ enabled, parts: data || [], pix_discount_pct: pix, ...(offerQuote ? { offer_pix: offerQuote } : {}) });
     }
 
     // ── setup: define/redefine partes (só enquanto nenhuma foi paga) ──
@@ -152,7 +171,7 @@ Deno.serve(withAccessLog("split-payment", async (req) => {
         if (!hasCashback) {
           const { data: st } = await sb.from("app_settings").select("value").eq("key", "pix_discount_percent").maybeSingle();
           pixPct = Math.min(20, Math.max(0, parseFloat(String(st?.value ?? 0)) || 0));
-          pixPct = await offerPixPct(sb, ord, pixPct);
+          pixPct = (await offerPixInfo(sb, ord, pixPct)).pct;
         }
       }
       const rows = [];
@@ -203,6 +222,7 @@ Deno.serve(withAccessLog("split-payment", async (req) => {
       if (s.status === "approved") return json({ error: "Parte já paga", already_paid: true }, 409);
       const tgt = await isTargetPaid(sb, s.order_id ?? undefined, s.sale_id ?? undefined);
       if (tgt.paid) return json({ error: "Pedido já pago", already_paid: true }, 409);
+      { const refused = await offerPartCheck(sb, s, (tgt as any).products); if (refused) return refused; }
       const acc = await getActiveMpAccount(sb);
       if (!acc) return json({ error: "Mercado Pago indisponível" }, 503);
       const payer = body.payer || {};
@@ -258,6 +278,7 @@ Deno.serve(withAccessLog("split-payment", async (req) => {
       const tgt = await isTargetPaid(sb, s.order_id ?? undefined, s.sale_id ?? undefined);
       if (tgt.paid) return json({ error: "Pedido já pago", already_paid: true }, 409);
       if (!body.mpCardToken || !body.mpPaymentMethodId) return json({ error: "Dados do cartão inválidos" }, 400);
+      { const refused = await offerPartCheck(sb, s, (tgt as any).products); if (refused) return refused; }
       const acc = await getActiveMpAccount(sb);
       if (!acc) return json({ error: "Mercado Pago indisponível" }, 503);
       const c = body.customer || {};

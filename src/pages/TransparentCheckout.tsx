@@ -1,4 +1,5 @@
 import { SplitPaymentPanel } from "@/components/checkout/SplitPaymentPanel";
+import { offerPixDisplayAmount } from "@/lib/checkout/offerPixDisplay";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -858,6 +859,10 @@ export default function TransparentCheckout() {
   const payableAmount = orderData
     ? Math.max(0, Math.round((orderData.totalAmount - prizeDeduction) * 100) / 100)
     : 0;
+  // Ofertas por tamanho: valor do Pix vindo do servidor (regra por item). Se o total da tela não bate com o do servidor
+  // (prêmio ou frete alterado agora), a tela não promete desconto: a cobrança real nunca fica acima do exibido.
+  const [offerPix, setOfferPix] = useState<{ total: number; pix_total: number } | null>(null);
+  const offerPixAmount = offerPixDisplayAmount(offerPix, payableAmount);
 
   const prizePhoneDigits = customerForm.whatsapp.replace(/\D/g, "");
   useEffect(() => {
@@ -1614,10 +1619,12 @@ export default function TransparentCheckout() {
                       maxInstallments={Math.min(installmentConfig?.max_installments || 6, 12)}
                       onPaid={() => handlePaymentConfirmed({ platform: "mercadopago", method: "split" })}
                       onBalanceChange={({ hasSplit, remaining }) => setSplitBalance(hasSplit ? remaining : null)}
+                      onOfferPix={setOfferPix}
                     >
                     <StepPayment
                       orderId={orderData.id}
                       amount={payableAmount}
+                      pixAmountOverride={offerPixAmount}
                       prizeAppliedCents={Math.round(prizeDeduction * 100)}
                       products={orderData.products}
                       form={customerForm}

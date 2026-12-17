@@ -14,3 +14,11 @@ UPDATE public.events
 -- Passo 3: código — reverter o commit desta entrega e reimplantar mercadopago-create-pix, pagarme-create-charge,
 -- split-payment, live-selfservice, live-member-area, live-catalog, event-order-route-to-pos; apagar a função
 -- campanha-oferta-cancelar-pix. Pedidos já marcados (orders.size_offer_hold) continuam visíveis em Pagamentos para conferir.
+
+-- Revisão de 17/12/2026 (migração 0449): colunas next_attempt_at/expected_reference na fila, reserva com espera,
+-- partes de pagamento dividido na fila e aviso na liberação. Com as chaves desligadas nada disso roda.
+-- Para voltar ao estado de 16/12: reaplicar os CREATE OR REPLACE de campanha_oferta_pix_cancel_claim,
+-- campanha_oferta_lote_esgotado e campanha_oferta_hold_liberar de drizzle/migrations/0448_ofertas_por_tamanho_pagamento.sql
+-- (as colunas novas podem ficar). Código: reverter o commit da revisão e reimplantar split-payment,
+-- livete-payment-confirmation, mercadopago-poll-pending, meta-capi-event, automation-trigger-pos-sale e
+-- campanha-oferta-cancelar-pix.

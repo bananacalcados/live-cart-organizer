@@ -3144,6 +3144,13 @@
       "when": 1797451369018,
       "tag": "0448_ofertas_por_tamanho_pagamento",
       "breakpoints": true
+    },
+    {
+      "idx": 449,
+      "version": "7",
+      "when": 1797468135912,
+      "tag": "0449_ofertas_por_tamanho_pagamento_revisao",
+      "breakpoints": true
     }
   ]
 }

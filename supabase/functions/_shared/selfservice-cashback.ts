@@ -4,13 +4,16 @@ import { appmaxGetPayment, APPMAX_PAID } from "./refund-gateways/appmax.ts";
 import { resolveAustpayConfig, austpayGetTransaction } from "./austpay.ts";
 import { capturedAustpayEvidence } from "./selfservice-payment-evidence.ts";
 import { pickConfirmedGateway, canGrantWithoutGateway } from "./selfservice-cashback-rule.ts";
+import { offerHoldActive } from "./size-offer-pix.ts";
 
 /** Verifies on the gateway that really approved; if verification fails on a system-paid order, grants from paid_at + paid value with a receipt note. */
 export async function grantSelfserviceCashback(sb: any, orderId: string) {
-  const { data: o, error } = await sb.from("orders").select("id,event_id,is_paid,paid_externally,stage,mercadopago_payment_id,appmax_order_id,pagarme_order_id,austpay_transaction_id,vindi_transaction_id,notes,products,discount_type,discount_value,shipping_cost,free_shipping,pos_sale_id,selfservice_cashback_receipt,paid_at,payment_confirmed_source,events(operation_mode)").eq("id", orderId).maybeSingle();
+  const { data: o, error } = await sb.from("orders").select("id,event_id,is_paid,paid_externally,stage,mercadopago_payment_id,appmax_order_id,pagarme_order_id,austpay_transaction_id,vindi_transaction_id,notes,products,discount_type,discount_value,shipping_cost,free_shipping,pos_sale_id,selfservice_cashback_receipt,paid_at,payment_confirmed_source,size_offer_hold,events(operation_mode)").eq("id", orderId).maybeSingle();
   if (error) throw error;
   if (!o || o.events?.operation_mode !== "whatsapp_autoatendimento") return { applicable: false };
   if (!(o.is_paid || o.paid_externally) || o.stage === "cancelled") throw new Error("Pedido ainda não pago");
+  // Ofertas por tamanho: pedido "pago após lote esgotado" não ganha cashback enquanto a equipe não decidir (trocar ou estornar).
+  if (offerHoldActive(o.size_offer_hold)) return { applicable: true, pending: true, held: true };
   const { data: existing } = await sb.from("internal_cashback").select("coupon_code,cashback_amount,min_purchase,expires_at").eq("source_order_id", orderId).maybeSingle();
   if (existing) return { applicable: true, ...existing };
   let amount: number | null = null, paidAt: string | null = null, gateway = "", txId = "", note: string | null = null;

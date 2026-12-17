@@ -30,6 +30,8 @@ interface Props {
   maxInstallments?: number;
   onPaid: () => void;
   onBalanceChange?: (balance: { hasSplit: boolean; remaining: number; paid: number; vps?: number }) => void;
+  /** Valor exato do Pix calculado no servidor, só para pedido com item de oferta por tamanho (senão null). */
+  onOfferPix?: (quote: { total: number; pix_total: number } | null) => void;
   /** Pagamento normal (exibido quando não há divisão). */
   children: ReactNode;
 }
@@ -47,7 +49,7 @@ async function call(body: Record<string, unknown>) {
   return data;
 }
 
-export function SplitPaymentPanel({ orderId, saleId, total, form, maxInstallments = 6, onPaid, onBalanceChange, children }: Props) {
+export function SplitPaymentPanel({ orderId, saleId, total, form, maxInstallments = 6, onPaid, onBalanceChange, onOfferPix, children }: Props) {
   const target = orderId ? { orderId } : { saleId };
   const [enabled, setEnabled] = useState(false);
   const [parts, setParts] = useState<Part[]>([]);
@@ -64,6 +66,8 @@ export function SplitPaymentPanel({ orderId, saleId, total, form, maxInstallment
       setEnabled(!!d.enabled);
       setParts(d.parts || []);
       setPixPct(Number(d.pix_discount_pct) || 0);
+      // Pedido com item de oferta por tamanho: o servidor já manda o valor exato do Pix.
+      onOfferPix?.(d.offer_pix && typeof d.offer_pix.pix_total === "number" ? d.offer_pix : null);
       setLoadError(false);
     } catch {
       // Nunca liberar a cobrança integral quando não conseguimos confirmar se

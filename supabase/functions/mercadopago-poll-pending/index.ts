@@ -12,6 +12,7 @@ import { closePagarmeRefund } from "../_shared/refund-gateways/pagarme-close.ts"
 import { ensureRefundReceipt, RECEIPT_LAYOUT_SINCE } from "../_shared/refund-receipt.ts";
 import { executeReceiptSend, planReceiptSend } from "../_shared/refund-receipt-send.ts";
 import { grantSelfserviceCashback } from "../_shared/selfservice-cashback.ts";
+import { offerHoldActive } from "../_shared/size-offer-pix.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -296,10 +297,13 @@ serve(withAccessLog("mercadopago-poll-pending", async (req) => {
       .eq('operation_mode', 'whatsapp_autoatendimento').eq('is_active', true).limit(20);
     const eventIds = (events || []).map((e) => e.id);
     if (eventIds.length) {
-      const { data: paidOrders } = await supabase.from('orders').select('id')
+      const { data: paidRows } = await supabase.from('orders').select('id, size_offer_hold')
         .in('event_id', eventIds).eq('is_paid', true).neq('stage', 'cancelled')
         .gte('paid_at', since).order('paid_at', { ascending: false }).limit(100);
-      const ids = (paidOrders || []).map((o) => o.id);
+      // Ofertas por tamanho: pedido "pago após lote esgotado" ainda sem decisão da equipe fica fora do reparo
+      // (não recebe confirmação nem cashback automáticos). Pedido normal tem a marca vazia e segue igual.
+      const paidOrders = (paidRows || []).filter((o: any) => !offerHoldActive(o.size_offer_hold));
+      const ids = paidOrders.map((o) => o.id);
       if (ids.length) {
         const { data: credits } = await supabase.from('orders').select('id').in('id', ids)
           .is('selfservice_cashback_receipt', null).order('paid_at', { ascending: false }).limit(4);

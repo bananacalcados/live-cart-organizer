@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  classifyPixForCancel, hasSizeOfferItem, loadOfferPixRule, offerChargeCheck, offerPixTotals, offerWithinPixLimit, processPixCancel,
+  classifyPixForCancel, hasSizeOfferItem, loadOfferPixRule, offerChargeCheck, offerHoldActive, offerPixTotals, offerWithinPixLimit,
+  pixCancelRetryDelayMs, processPixCancel,
 } from "../../supabase/functions/_shared/size-offer-pix";
 
 const P1 = "0b1e7a52-3c5d-4f6a-8b9c-0d1e2f3a4b5c";
@@ -138,5 +139,49 @@ describe("cancelar o Pix quando o lote acaba (provedor simulado)", () => {
     expect(await processPixCancel({ ...base, getPayment: async () => ({ ok: false, error: "consulta HTTP 500" }), cancelPayment })).toMatchObject({ status: "falhou", alert: true });
     expect(cancelPayment).not.toHaveBeenCalled();
     expect(classifyPixForCancel("cancelled")).toBe("closed");
+  });
+  it("parte de pagamento dividido: só cancela a cobrança com a referência da própria parte", async () => {
+    const cancelPayment = vi.fn().mockResolvedValue({ ok: true, status: "cancelled" });
+    const part = { ...base, expectedReference: "split:parte-1" };
+    expect(await processPixCancel({ ...part, getPayment: async () => ({ ok: true, status: "pending", externalReference: "split:parte-1" }), cancelPayment })).toMatchObject({ status: "cancelado", alert: false });
+    expect(await processPixCancel({ ...part, getPayment: async () => ({ ok: true, status: "pending", externalReference: "pedido-1" }), cancelPayment })).toMatchObject({ status: "nao_cancelavel", alert: true });
+    expect(await processPixCancel({ ...part, getPayment: async () => ({ ok: true, status: "approved", externalReference: "split:parte-1" }), cancelPayment })).toMatchObject({ status: "pago", alert: true });
+    expect(cancelPayment).toHaveBeenCalledTimes(1);
+  });
+  it("nova tentativa: espera 45 s, depois 90 s, e na terceira falha para de tentar", () => {
+    expect(pixCancelRetryDelayMs(1)).toBe(45_000);
+    expect(pixCancelRetryDelayMs(2)).toBe(90_000);
+    expect(pixCancelRetryDelayMs(3)).toBeNull();
+    expect(pixCancelRetryDelayMs(7)).toBeNull();
+  });
+});
+
+describe("pedido pago após lote esgotado", () => {
+  it("marca ativa segura confirmação e cashback; sem marca ou já liberado segue normal", () => {
+    expect(offerHoldActive(null)).toBe(false);
+    expect(offerHoldActive(undefined)).toBe(false);
+    expect(offerHoldActive({ motivo: "pago_apos_lote_esgotado" })).toBe(true);
+    expect(offerHoldActive({ motivo: "pago_apos_lote_esgotado", liberado_em: "2026-12-17T00:00:00Z" })).toBe(false);
+  });
+  it("cashback: pedido marcado não consulta provedor nem grava crédito; pedido normal segue para a conta de sempre", async () => {
+    // Caminho em variável: o módulo usa APIs do servidor e não deve entrar na checagem de tipos do app.
+    const modulePath = "../../supabase/functions/_shared/selfservice-cashback";
+    const { grantSelfserviceCashback } = await import(/* @vite-ignore */ modulePath);
+    const order = (hold: unknown) => ({
+      id: "o1", is_paid: true, stage: "paid", size_offer_hold: hold, events: { operation_mode: "whatsapp_autoatendimento" },
+    });
+    const tables: string[] = [];
+    const sb = (hold: unknown) => ({
+      from: (t: string) => {
+        tables.push(t);
+        const q: any = { select: () => q, eq: () => q, maybeSingle: async () => (t === "orders" ? { data: order(hold), error: null } : { data: { coupon_code: "CB1" }, error: null }) };
+        return q;
+      },
+    });
+    expect(await grantSelfserviceCashback(sb({ motivo: "pago_apos_lote_esgotado" }), "o1")).toEqual({ applicable: true, pending: true, held: true });
+    expect(tables).toEqual(["orders"]);
+    tables.length = 0;
+    expect(await grantSelfserviceCashback(sb(null), "o1")).toMatchObject({ applicable: true, coupon_code: "CB1" });
+    expect(tables).toEqual(["orders", "internal_cashback"]);
   });
 });

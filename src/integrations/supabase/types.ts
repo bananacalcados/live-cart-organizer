@@ -3181,8 +3181,10 @@ export type Database = {
           created_at: string
           done_at: string | null
           event_id: string
+          expected_reference: string | null
           id: string
           last_error: string | null
+          next_attempt_at: string
           order_id: string
           payment_id: string
           provider_status: string | null
@@ -3196,8 +3198,10 @@ export type Database = {
           created_at?: string
           done_at?: string | null
           event_id: string
+          expected_reference?: string | null
           id?: string
           last_error?: string | null
+          next_attempt_at?: string
           order_id: string
           payment_id: string
           provider_status?: string | null
@@ -3210,8 +3214,10 @@ export type Database = {
           created_at?: string
           done_at?: string | null
           event_id?: string
+          expected_reference?: string | null
           id?: string
           last_error?: string | null
+          next_attempt_at?: string
           order_id?: string
           payment_id?: string
           provider_status?: string | null
@@ -35023,8 +35029,10 @@ export type Database = {
           created_at: string
           done_at: string | null
           event_id: string
+          expected_reference: string | null
           id: string
           last_error: string | null
+          next_attempt_at: string
           order_id: string
           payment_id: string
           provider_status: string | null

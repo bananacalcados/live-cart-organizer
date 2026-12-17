@@ -12,6 +12,8 @@ CREATE FUNCTION apply_online_order_stock_movement() RETURNS trigger LANGUAGE plp
 BEGIN IF NEW.is_paid AND (TG_OP='INSERT' OR NOT OLD.is_paid) THEN INSERT INTO stock_log VALUES(NEW.id); END IF; RETURN NEW; END $$;
 CREATE TRIGGER trg_online_order_stock_movement AFTER INSERT OR UPDATE OF is_paid ON orders FOR EACH ROW EXECUTE FUNCTION apply_online_order_stock_movement();
 \ir ../../drizzle/migrations/0448_ofertas_por_tamanho_pagamento.sql
+CREATE TABLE payment_splits(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), order_id uuid, seq smallint, method text, status text, gateway text, gateway_tx_id text);
+\ir ../../drizzle/migrations/0449_ofertas_por_tamanho_pagamento_revisao.sql
 
 CREATE FUNCTION pg_temp.item(p uuid) RETURNS jsonb LANGUAGE sql AS $$
  SELECT jsonb_build_array(jsonb_build_object('id','oferta-'||p,'title','PROVA','price',80,'quantity',1,'promo',true,
@@ -106,6 +108,37 @@ BEGIN
  BEGIN PERFORM campanha_oferta_hold_liberar(g); RAISE EXCEPTION 'liberou sem administrador';
  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'Apenas administradores.' THEN RAISE; END IF; END;
  RAISE NOTICE 'OK: fila do cancelamento, conferência antes da cobrança, pagamento em corrida marcado sem baixa e liberação restrita';
+END $$;
+
+-- 9b) Revisão de 17/12: partes de pagamento dividido entram na fila; nova tentativa com espera; travado na 3ª vira aviso.
+DO $$ DECLARE e uuid:='eeeeeeee-0000-4000-8000-000000000001'; p2 uuid:='00000000-0000-4000-8000-000000000002';
+ a uuid; b uuid; s1 uuid:=gen_random_uuid(); s2 uuid:=gen_random_uuid(); q record; n integer;
+BEGIN
+ UPDATE campanha_oferta_snapshot SET lido_em=now() WHERE product_id=p2; -- lote novo de 1 par
+ a:=pg_temp.cart(e,p2); b:=pg_temp.cart(e,p2);
+ INSERT INTO payment_splits(id,order_id,seq,method,status,gateway,gateway_tx_id) VALUES
+   (s1,b,1,'pix','pending','mercadopago','sp-1'), (s2,b,2,'credit','approved','mercadopago','sp-2'),
+   (gen_random_uuid(),b,3,'pix','pending',NULL,NULL);
+ UPDATE orders SET is_paid=true,paid_at=now() WHERE id=a;
+ IF (SELECT count(*) FROM campanha_oferta_pix_cancelamentos WHERE order_id=b)<>2
+   OR NOT EXISTS(SELECT 1 FROM campanha_oferta_pix_cancelamentos WHERE order_id=b AND payment_id='sp-1' AND expected_reference='split:'||s1)
+   OR NOT EXISTS(SELECT 1 FROM campanha_oferta_pix_cancelamentos WHERE order_id=b AND payment_id='sp-2' AND expected_reference='split:'||s2)
+ THEN RAISE EXCEPTION 'partes do pagamento dividido não entraram na fila'; END IF;
+ SELECT count(*) INTO n FROM campanha_oferta_pix_cancel_claim(10);
+ IF n<>2 THEN RAISE EXCEPTION 'reserva das partes errada: %',n; END IF;
+ -- falhou: volta para a fila com espera; antes da hora não é reservada de novo
+ UPDATE campanha_oferta_pix_cancelamentos SET status='pendente', next_attempt_at=now()+interval '45 seconds' WHERE payment_id='sp-1';
+ UPDATE campanha_oferta_pix_cancelamentos SET status='cancelado', done_at=now() WHERE payment_id='sp-2';
+ IF EXISTS(SELECT 1 FROM campanha_oferta_pix_cancel_claim(10) c WHERE c.payment_id='sp-1') THEN RAISE EXCEPTION 'tentou de novo antes da espera'; END IF;
+ UPDATE campanha_oferta_pix_cancelamentos SET next_attempt_at=now()-interval '1 second' WHERE payment_id='sp-1';
+ SELECT * INTO q FROM campanha_oferta_pix_cancel_claim(10) c WHERE c.payment_id='sp-1';
+ IF q.attempts IS DISTINCT FROM 2 OR q.status<>'processando' THEN RAISE EXCEPTION 'segunda tentativa errada: %',q; END IF;
+ -- terceira tentativa travada (função caiu): encerra como falhou e avisa a equipe; nunca tenta a quarta
+ UPDATE campanha_oferta_pix_cancelamentos SET attempts=3, updated_at=now()-interval '10 minutes' WHERE payment_id='sp-1';
+ IF EXISTS(SELECT 1 FROM campanha_oferta_pix_cancel_claim(10) c WHERE c.payment_id='sp-1') THEN RAISE EXCEPTION 'quarta tentativa'; END IF;
+ IF (SELECT status FROM campanha_oferta_pix_cancelamentos WHERE payment_id='sp-1')<>'falhou'
+   OR NOT (SELECT payment_review_required FROM orders WHERE id=b) THEN RAISE EXCEPTION 'tentativa travada não virou aviso'; END IF;
+ RAISE NOTICE 'OK: partes do pagamento dividido na fila, espera entre tentativas, máximo de 3 e aviso ao travar';
 END $$;
 
 -- 10) Falha ao chamar o cancelador não desfaz a invalidação nem a fila, e nunca bloqueia o pagamento.

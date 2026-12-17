@@ -130,8 +130,19 @@ export function classifyPixForCancel(status: unknown): "cancel" | "paid" | "clos
   return "unknown";
 }
 
+/** Pedido "pago após lote esgotado" ainda sem decisão da equipe: nada de confirmação automática nem cashback. */
+export const offerHoldActive = (hold: unknown): boolean =>
+  !!hold && typeof hold === "object" && !(hold as Record<string, unknown>).liberado_em;
+
+/** Espera antes de tentar de novo um cancelamento que falhou: 45 s, depois 90 s; na 3ª falha vira aviso. */
+export const PIX_CANCEL_MAX_ATTEMPTS = 3;
+export const pixCancelRetryDelayMs = (attempts: number): number | null =>
+  attempts >= PIX_CANCEL_MAX_ATTEMPTS ? null : Math.max(1, attempts) * 45_000;
+
 export interface PixCancelDeps {
   orderId: string;
+  /** Referência que a cobrança precisa ter no provedor (parte de pagamento dividido usa a da parte). Padrão: o pedido. */
+  expectedReference?: string | null;
   orderPaid: boolean;
   getPayment: () => Promise<{ ok: boolean; status?: string | null; externalReference?: string | null; error?: string }>;
   cancelPayment: () => Promise<{ ok: boolean; status?: string | null; error?: string }>;
@@ -154,7 +165,7 @@ export async function processPixCancel(d: PixCancelDeps): Promise<PixCancelOutco
   if (!cur.ok) return { status: "falhou", providerStatus: null, error: cur.error || "consulta falhou", alert: true };
   const st = String((cur as any).status || "");
   const ref = (cur as any).externalReference;
-  if (ref && String(ref) !== d.orderId) return { status: "nao_cancelavel", providerStatus: st, error: "cobrança não pertence a este pedido", alert: true };
+  if (ref && String(ref) !== String(d.expectedReference || d.orderId)) return { status: "nao_cancelavel", providerStatus: st, error: "cobrança não pertence a este pedido", alert: true };
   const kind = classifyPixForCancel(st);
   if (kind === "closed") return { status: "cancelado", providerStatus: st, error: null, alert: false };
   if (kind === "paid") return { status: "pago", providerStatus: st, error: null, alert: true };

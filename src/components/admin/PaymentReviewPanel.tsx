@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
-type Row = { id: string; kind: "Pedido" | "Venda PDV"; label: string; created_at: string; note?: string; held?: boolean };
+type Row = { id: string; kind: "Pedido" | "Venda PDV"; label: string; created_at: string; note?: string; held?: boolean; stuck?: boolean };
 
 const CANCEL_NOTE: Record<string, string> = {
   pendente: "Oferta: lote esgotado — cancelamento do Pix ainda não confirmado",
@@ -32,7 +32,18 @@ export function PaymentReviewPanel() {
       const { data: cx } = await (supabase as any).from("campanha_oferta_pix_cancelamentos").select("order_id, status").in("order_id", orderIds).neq("status", "cancelado").limit(100);
       for (const c of (cx as any[]) || []) cancels.set(c.order_id, c.status);
     }
+    // Cancelamento do Pix da oferta que não andou (cancelador fora do ar): aparece aqui mesmo sem outro aviso.
+    const { data: stuckRows } = await (supabase as any).from("campanha_oferta_pix_cancelamentos").select("order_id, created_at")
+      .in("status", ["pendente", "processando"]).lt("created_at", new Date(Date.now() - 5 * 60 * 1000).toISOString())
+      .order("created_at", { ascending: true }).limit(20);
+    const listed = new Set(((o.data as any[]) || []).map((r) => r.id));
+    const stuck = new Map<string, string>();
+    for (const c of (stuckRows as any[]) || []) if (!listed.has(c.order_id) && !stuck.has(c.order_id)) stuck.set(c.order_id, c.created_at);
     const list: Row[] = [
+      ...[...stuck].map(([id, created_at]) => ({
+        id, kind: "Pedido" as const, label: id.slice(0, 8), created_at, stuck: true,
+        note: "Oferta: lote esgotado — o cancelamento automático do Pix não respondeu",
+      })),
       ...((o.data as any[]) || []).map((r) => ({
         id: r.id, kind: "Pedido" as const, label: r.customer?.instagram_handle || r.id.slice(0, 8), created_at: r.created_at,
         held: !!r.size_offer_hold && !r.size_offer_hold.liberado_em,
@@ -53,10 +64,18 @@ export function PaymentReviewPanel() {
 
   // Pedido "pago após lote esgotado" que a loja decidiu atender: libera e manda para a Expedição.
   const release = async (r: Row) => {
-    const { error } = await (supabase as any).rpc("campanha_oferta_hold_liberar", { p_order_id: r.id });
+    const { data, error } = await (supabase as any).rpc("campanha_oferta_hold_liberar", { p_order_id: r.id });
     if (error) { window.alert(error.message || "Não foi possível liberar."); return; }
     await supabase.functions.invoke("event-order-route-to-pos", { body: { order_id: r.id } });
+    if ((data as any)?.conferir_estoque) window.alert("Pedido liberado. Este evento não cria a venda na loja padrão: confira a baixa do par no estoque da Pérola.");
     setRows((prev) => prev.filter((x) => x.id !== r.id));
+  };
+
+  // Tenta de novo o cancelamento do Pix da oferta (só administrador; o servidor confere).
+  const retryCancel = async () => {
+    const { error } = await supabase.functions.invoke("campanha-oferta-cancelar-pix", { body: { source: "painel" } });
+    if (error) { window.alert("Não foi possível tentar agora."); return; }
+    load();
   };
 
   return (
@@ -80,7 +99,8 @@ export function PaymentReviewPanel() {
               </div>
               <div className="flex shrink-0 gap-2">
                 {r.held && <Button size="sm" variant="outline" onClick={() => release(r)}>Liberar para a Expedição</Button>}
-                {!r.held && <Button size="sm" variant="outline" onClick={() => resolve(r)}>Conferido</Button>}
+                {r.stuck && <Button size="sm" variant="outline" onClick={retryCancel}>Tentar cancelar o Pix</Button>}
+                {!r.held && !r.stuck && <Button size="sm" variant="outline" onClick={() => resolve(r)}>Conferido</Button>}
               </div>
             </div>
           ))}
