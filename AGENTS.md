@@ -75,6 +75,7 @@
 - Chat side panels: EmbeddedDialog inside a Dialog root (DialogTitle throws otherwise).
 ## Permanent security rules
 - New public tables: RLS, no anon, explicit policies/grants; backups/temp are service_role-only.
+- Policies wrap permission calls in (select ...): once per query.
 - New SQL functions: revoke PUBLIC/anon EXECUTE, grant explicitly; DEFINER requires has_role/permission check.
 - New edges: withAccessLog + requireAuth/requireStaff/requireInternal/webhook signature; verify_jwt=false ≠ public.
 - Financial values/status never come from the browser; server recalculates.

@@ -466,7 +466,7 @@ export default function Marketing() {
       while (true) {
         const { data, error } = await supabase
           .from('lp_leads')
-          .select('*')
+          .select('id, name, phone, email, instagram, campaign_tag, source, created_at, converted')
           .order('created_at', { ascending: false })
           .range(from, from + pageSize - 1);
         if (error) throw error;

@@ -3214,6 +3214,90 @@
       "when": 1797521864599,
       "tag": "0458_expedition_conflict_no_retry",
       "breakpoints": true
+    },
+    {
+      "idx": 459,
+      "version": "7",
+      "when": 1797522901656,
+      "tag": "0459_rls_initplan_b00_pos_sales_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 460,
+      "version": "7",
+      "when": 1797522933761,
+      "tag": "0460_rls_initplan_b01",
+      "breakpoints": true
+    },
+    {
+      "idx": 461,
+      "version": "7",
+      "when": 1797522954269,
+      "tag": "0461_rls_initplan_b02",
+      "breakpoints": true
+    },
+    {
+      "idx": 462,
+      "version": "7",
+      "when": 1797522976095,
+      "tag": "0462_rls_initplan_b03",
+      "breakpoints": true
+    },
+    {
+      "idx": 463,
+      "version": "7",
+      "when": 1797523001822,
+      "tag": "0463_rls_initplan_b04",
+      "breakpoints": true
+    },
+    {
+      "idx": 464,
+      "version": "7",
+      "when": 1797523021160,
+      "tag": "0464_rls_initplan_b05",
+      "breakpoints": true
+    },
+    {
+      "idx": 465,
+      "version": "7",
+      "when": 1797523046889,
+      "tag": "0465_rls_initplan_b06",
+      "breakpoints": true
+    },
+    {
+      "idx": 466,
+      "version": "7",
+      "when": 1797523073735,
+      "tag": "0466_rls_initplan_b07",
+      "breakpoints": true
+    },
+    {
+      "idx": 467,
+      "version": "7",
+      "when": 1797523092452,
+      "tag": "0467_rls_initplan_b08",
+      "breakpoints": true
+    },
+    {
+      "idx": 468,
+      "version": "7",
+      "when": 1797523118242,
+      "tag": "0468_rls_initplan_b09",
+      "breakpoints": true
+    },
+    {
+      "idx": 469,
+      "version": "7",
+      "when": 1797523155244,
+      "tag": "0469_rls_initplan_b10_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 470,
+      "version": "7",
+      "when": 1797523348830,
+      "tag": "0470_perf_fase2_indices_leituras_completas",
+      "breakpoints": true
     }
   ]
 }
