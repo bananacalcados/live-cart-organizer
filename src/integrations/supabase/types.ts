@@ -4336,11 +4336,14 @@ export type Database = {
           address_state: string | null
           address_street: string | null
           amount: number | null
+          auto_ban_id: string | null
           blocked: boolean
           blocked_at: string | null
           blocked_by: string | null
           chargeback_date: string | null
           contact_notes: string | null
+          coverage_applied: boolean | null
+          coverage_eligible: boolean | null
           cpf_digits: string | null
           created_at: string
           created_by: string | null
@@ -4349,7 +4352,18 @@ export type Database = {
           customer_name: string
           customer_phone: string | null
           customer_unified_id: string | null
+          documentation_deadline: string | null
+          documentation_status: string | null
+          gateway: string | null
           id: string
+          match_status: string | null
+          mp_account_id: string | null
+          mp_case_id: string | null
+          mp_last_synced_at: string | null
+          mp_payload: Json | null
+          mp_payment_id: string | null
+          mp_reason: string | null
+          mp_status: string | null
           order_id: string | null
           phone_key: string | null
           pos_sale_id: string | null
@@ -4371,11 +4385,14 @@ export type Database = {
           address_state?: string | null
           address_street?: string | null
           amount?: number | null
+          auto_ban_id?: string | null
           blocked?: boolean
           blocked_at?: string | null
           blocked_by?: string | null
           chargeback_date?: string | null
           contact_notes?: string | null
+          coverage_applied?: boolean | null
+          coverage_eligible?: boolean | null
           cpf_digits?: string | null
           created_at?: string
           created_by?: string | null
@@ -4384,7 +4401,18 @@ export type Database = {
           customer_name: string
           customer_phone?: string | null
           customer_unified_id?: string | null
+          documentation_deadline?: string | null
+          documentation_status?: string | null
+          gateway?: string | null
           id?: string
+          match_status?: string | null
+          mp_account_id?: string | null
+          mp_case_id?: string | null
+          mp_last_synced_at?: string | null
+          mp_payload?: Json | null
+          mp_payment_id?: string | null
+          mp_reason?: string | null
+          mp_status?: string | null
           order_id?: string | null
           phone_key?: string | null
           pos_sale_id?: string | null
@@ -4405,11 +4433,14 @@ export type Database = {
           address_state?: string | null
           address_street?: string | null
           amount?: number | null
+          auto_ban_id?: string | null
           blocked?: boolean
           blocked_at?: string | null
           blocked_by?: string | null
           chargeback_date?: string | null
           contact_notes?: string | null
+          coverage_applied?: boolean | null
+          coverage_eligible?: boolean | null
           cpf_digits?: string | null
           created_at?: string
           created_by?: string | null
@@ -4418,7 +4449,18 @@ export type Database = {
           customer_name?: string
           customer_phone?: string | null
           customer_unified_id?: string | null
+          documentation_deadline?: string | null
+          documentation_status?: string | null
+          gateway?: string | null
           id?: string
+          match_status?: string | null
+          mp_account_id?: string | null
+          mp_case_id?: string | null
+          mp_last_synced_at?: string | null
+          mp_payload?: Json | null
+          mp_payment_id?: string | null
+          mp_reason?: string | null
+          mp_status?: string | null
           order_id?: string | null
           phone_key?: string | null
           pos_sale_id?: string | null
@@ -38571,6 +38613,11 @@ export type Database = {
         }
         Returns: Json
       }
+      mp_chargeback_match: {
+        Args: { p_ext: string; p_payment: string }
+        Returns: Record<string, unknown>
+      }
+      mp_chargeback_register: { Args: { p: Json }; Returns: Json }
       new_conversation_contact_state: {
         Args: { p_phone: string }
         Returns: {

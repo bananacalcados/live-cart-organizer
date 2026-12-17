@@ -5,6 +5,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { notifyPaymentConfirmed } from "../_shared/payment-confirmed.ts";
 import { normalizeGatewayPaymentLabel, syncOrderPaymentToPosSale } from "../_shared/payment-method-sync.ts";
 import { mpGetPayment } from "../_shared/mp-http.ts";
+import { isChargebackNotification, rawDataId, syncMpChargeback } from "../_shared/mp-chargeback.ts";
 import { type Decision, exactAmountOk, posAmountOk, expectedOrderAmounts, flagReview, isStrictMode, logVerification, observeSignature, orderAmountOk, requestIp, securityEvent } from "../_shared/webhook-verification.ts";
 import { applyMercadoPagoOrderPayment } from "../_shared/mercadopago-order-payment.ts";
 import { processDeletedMercadoPagoPayment } from "../_shared/orphan-payment.ts";
@@ -117,7 +118,9 @@ async function validateMercadoPagoSignature(req: Request, body: string): Promise
 
     // Extract data.id from body
     const parsed = JSON.parse(body);
-    const dataId = parsed?.data?.id;
+    // Id de caso de chargeback passa de 2^53: usa os dígitos exatos do corpo. Pagamentos (até 15 dígitos) não mudam.
+    const bigId = /"data"\s*:\s*\{[^{}]*?"id"\s*:\s*"?(\d{16,})"?/.exec(body)?.[1];
+    const dataId = bigId ?? parsed?.data?.id;
 
     // Build the manifest string as per MP docs
     const manifest = `id:${dataId};request-id:${xRequestId};ts:${ts};`;
@@ -190,6 +193,27 @@ async function handleMercadoPago(req: Request, supabase: any, supabaseUrl: strin
     }
   }
 
+  // Chargeback (contestação): registra, casa com a venda e bloqueia. Fica fora do fluxo de pagamento.
+  {
+    if (isChargebackNotification(notificationType, body)) {
+      try {
+        const caseId = rawDataId(rawBody) || String(qsId || "");
+        const cbPaymentId = /^\d+$/.test(String(body?.data?.payment_id ?? "")) ? String(body.data.payment_id) : undefined;
+        if (/^\d+$/.test(caseId)) {
+          const out = await syncMpChargeback(supabase, { caseId, paymentId: cbPaymentId });
+          console.log("[mercadopago] chargeback", JSON.stringify({ caseId, ...out }).substring(0, 400));
+        } else {
+          console.log("[mercadopago] chargeback sem id de caso, ignorado.");
+        }
+      } catch (e) {
+        console.error("[mercadopago] chargeback error:", e instanceof Error ? e.message : e);
+      }
+      return new Response(JSON.stringify({ ok: true, chargeback: true }), {
+        headers: { ...getCorsHeaders(req), "Content-Type": "application/json" },
+      });
+    }
+  }
+
   if (!paymentId) {
     console.log("No payment ID in MercadoPago webhook, skipping.");
     return new Response(JSON.stringify({ ok: true, skipped: true }), {
@@ -231,6 +255,19 @@ async function handleMercadoPago(req: Request, supabase: any, supabaseUrl: strin
   const mpIdStr = String(paymentId);
 
   console.log(`MercadoPago payment ${paymentId} status=${status}`);
+
+  // Pagamento que virou chargeback: registra pelo id do pagamento. O restante do fluxo segue igual.
+  if (status === "charged_back") {
+    try {
+      const out = await syncMpChargeback(supabase, {
+        paymentId: mpIdStr, payment: mpPayment,
+        account: { account_id: mpAccount.account_id, access_token: accessToken, account_name: mpAccount.account_name },
+      });
+      console.log("[mercadopago] chargeback (pagamento)", JSON.stringify(out).substring(0, 400));
+    } catch (e) {
+      console.error("[mercadopago] chargeback (pagamento) error:", e instanceof Error ? e.message : e);
+    }
+  }
 
   // Boleto sob demanda (PDV chat): external_reference = "boleto:<uuid>"
   const extRefStr = String(mpPayment?.external_reference || "");
