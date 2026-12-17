@@ -3179,6 +3179,13 @@
       "when": 1797476838643,
       "tag": "0453_cashback_nao_usa_em_promocao",
       "breakpoints": true
+    },
+    {
+      "idx": 454,
+      "version": "7",
+      "when": 1797481827972,
+      "tag": "0454_escala_domingo_loja_fechada",
+      "breakpoints": true
     }
   ]
 }

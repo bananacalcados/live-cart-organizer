@@ -1,16 +1,17 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Loader2, Radio, Sparkles, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, DoorClosed, Loader2, Radio, Sparkles, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  addDays, cellKind, escalaApi, fmtDia, fmtHoras, iso, isoDow, mondayOf, parseIso, TIPO_LABEL,
+  addDays, cellKind, escalaApi, fmtDia, fmtHoras, iso, isoDow, lojaFechada, mondayOf, parseIso, TIPO_LABEL,
   type CellKind, type EscalaFuncionario, type EscalaTurno,
 } from "@/lib/escala";
 import { EscalaCellDialog } from "./EscalaCellDialog";
 import { EscalaViolacoes } from "./EscalaViolacoes";
 import { EscalaEquipeDialog } from "./EscalaEquipeDialog";
+import { EscalaDiaEspecialDialog } from "./EscalaDiaEspecialDialog";
 
 const CELL: Record<CellKind, string> = {
   trabalho: "bg-emerald-600/25 text-emerald-100 border-emerald-600/40",
@@ -34,6 +35,7 @@ export function EscalaTab() {
   const [loja, setLoja] = useState("all");
   const [cell, setCell] = useState<{ f: EscalaFuncionario; data: string; turno?: EscalaTurno } | null>(null);
   const [equipe, setEquipe] = useState(false);
+  const [novoEspecial, setNovoEspecial] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const [inicio, fim] = useMemo(() => {
@@ -43,7 +45,7 @@ export function EscalaTab() {
   }, [modo, ref]);
   const dias = useMemo(() => {
     const out: string[] = [];
-    for (let d = inicio; d <= fim; d = addDays(d, 1)) if (isoDow(d) !== 7) out.push(d);
+    for (let d = inicio; d <= fim; d = addDays(d, 1)) out.push(d);
     return out;
   }, [inicio, fim]);
 
@@ -69,12 +71,12 @@ export function EscalaTab() {
     d?.turnos.filter((t) => t.funcionario_id === f.id).forEach((t) => porSemana.set(mondayOf(t.data), (porSemana.get(mondayOf(t.data)) || 0) + t.liquido_min));
     return Math.max(0, ...porSemana.values());
   }
+  const alvoEspecial = lojaParam ?? (d?.permissoes.admin ? null : d?.permissoes.lojas_gerente[0] ?? null);
   async function marcarEspecial(dia: string) {
     const atual = especiais(dia)[0];
-    const alvo = lojaParam ?? (d?.permissoes.admin ? null : d?.permissoes.lojas_gerente[0] ?? null);
     try {
       if (atual) { if (!window.confirm(`Desmarcar "${atual.titulo}"?`)) return; await escalaApi.diaEspecial(dia, atual.titulo, atual.loja_id, true); }
-      else { const t = window.prompt("Nome do evento especial / lançamento:"); if (!t?.trim()) return; await escalaApi.diaEspecial(dia, t.trim(), alvo, false); }
+      else { setNovoEspecial(dia); return; }
       recarregar();
     } catch (e) { toast.error(e instanceof Error ? e.message : "Não foi possível marcar."); }
   }
@@ -92,7 +94,7 @@ export function EscalaTab() {
   if (mes.error) return <div className="p-6 text-zinc-300">{(mes.error as Error).message.includes("acesso") ? "Você não tem acesso à escala." : (mes.error as Error).message}</div>;
   if (!d) return null;
 
-  const titulo = modo === "semana" ? `Semana de ${fmtDia(inicio)} a ${fmtDia(addDays(inicio, 5))}` : parseIso(inicio).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  const titulo = modo === "semana" ? `Semana de ${fmtDia(inicio)} a ${fmtDia(addDays(inicio, 6))}` : parseIso(inicio).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
 
   return (
     <div className="p-3 sm:p-4 space-y-3 text-zinc-200">
@@ -141,10 +143,14 @@ export function EscalaTab() {
                 const esp = especiais(dia);
                 return (
                   <th key={dia} className="p-1 font-medium min-w-[74px] text-center align-top">
-                    <button disabled={!podeEditar} onClick={() => marcarEspecial(dia)} className="w-full disabled:cursor-default" title={podeEditar ? "Marcar/desmarcar evento especial" : undefined}>
+                    <button disabled={!podeEditar} onClick={() => marcarEspecial(dia)} className="w-full disabled:cursor-default" title={podeEditar ? "Marcar/desmarcar evento especial ou loja fechada" : undefined}>
                       <div>{fmtDia(dia)}</div>
                       {liveDias.has(isoDow(dia)) && <div className="text-fuchsia-300 flex items-center justify-center gap-0.5"><Radio className="h-3 w-3" />live</div>}
-                      {esp.map((e) => <div key={e.titulo} className="text-violet-300 flex items-center justify-center gap-0.5 truncate"><Sparkles className="h-3 w-3" />{e.titulo}</div>)}
+                      {esp.map((e) => (
+                        <div key={e.titulo} className={`${e.loja_fechada ? "text-amber-300" : "text-violet-300"} flex items-center justify-center gap-0.5 truncate`}>
+                          {e.loja_fechada ? <DoorClosed className="h-3 w-3" /> : <Sparkles className="h-3 w-3" />}{e.titulo}
+                        </div>
+                      ))}
                     </button>
                   </th>
                 );
@@ -192,6 +198,7 @@ export function EscalaTab() {
                     const presentes = new Set(d.turnos.filter((t) => t.data === dia && t.trabalha && t.loja_id === l.id).map((t) => t.funcionario_id)).size;
                     const mins = d.minimos.filter((m) => m.loja_id === l.id && m.dia_semana === isoDow(dia));
                     const min = mins.length ? Math.max(...mins.map((m) => m.minimo)) : 0;
+                    if (lojaFechada(d.dias_especiais, dia, l.id)) return <td key={dia} className="p-1 text-center text-amber-300/80">fechada</td>;
                     return <td key={dia} className={`p-1 text-center ${presentes < min ? "text-red-400 font-semibold" : "text-zinc-300"}`}>{presentes}/{min}</td>;
                   })}
                   <td />
@@ -218,6 +225,11 @@ export function EscalaTab() {
       {cell && (
         <EscalaCellDialog open onClose={() => setCell(null)} onSaved={recarregar} funcionario={cell.f} data={cell.data} turno={cell.turno}
           lojas={d.lojas} admin={d.permissoes.admin} horaExtraExigeAdmin={d.permissoes.hora_extra_exige_admin} />
+      )}
+      {novoEspecial && (
+        <EscalaDiaEspecialDialog data={novoEspecial} lojaNome={alvoEspecial ? d.lojas.find((l) => l.id === alvoEspecial)?.nome || "a loja" : null}
+          onClose={() => setNovoEspecial(null)}
+          onSave={async (titulo, fechada) => { await escalaApi.diaEspecial(novoEspecial, titulo, alvoEspecial, false, fechada); setNovoEspecial(null); recarregar(); }} />
       )}
       {equipe && <EscalaEquipeDialog open onClose={() => setEquipe(false)} funcionarios={d.funcionarios} lojas={d.lojas} onSaved={recarregar} />}
     </div>

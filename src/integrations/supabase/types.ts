@@ -7861,6 +7861,7 @@ export type Database = {
           created_by: string | null
           data: string
           id: string
+          loja_fechada: boolean
           loja_id: string | null
           titulo: string
         }
@@ -7870,6 +7871,7 @@ export type Database = {
           created_by?: string | null
           data: string
           id?: string
+          loja_fechada?: boolean
           loja_id?: string | null
           titulo: string
         }
@@ -7878,6 +7880,7 @@ export type Database = {
           created_by?: string | null
           data?: string
           id?: string
+          loja_fechada?: boolean
           loja_id?: string | null
           titulo?: string
         }
@@ -36370,6 +36373,7 @@ export type Database = {
       escala_dia_especial: {
         Args: {
           p_data: string
+          p_loja_fechada?: boolean
           p_loja_id?: string
           p_remover?: boolean
           p_titulo: string
@@ -36379,6 +36383,10 @@ export type Database = {
       escala_eh_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       escala_funcionario_salvar: { Args: { p: Json }; Returns: Json }
       escala_h: { Args: { m: number }; Returns: string }
+      escala_loja_fechada: {
+        Args: { p_data: string; p_loja: string }
+        Returns: boolean
+      }
       escala_lojas_gerente: {
         Args: Record<PropertyKey, never>
         Returns: string[]

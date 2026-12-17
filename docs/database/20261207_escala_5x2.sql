@@ -109,7 +109,8 @@ CREATE TABLE public.escala_dias_especiais (
   loja_id uuid REFERENCES public.pos_stores(id),
   titulo text NOT NULL,
   created_by uuid,
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  loja_fechada boolean NOT NULL DEFAULT false
 );
 CREATE UNIQUE INDEX escala_dias_especiais_uidx ON public.escala_dias_especiais (data, coalesce(loja_id, '00000000-0000-0000-0000-000000000000'::uuid));
 CREATE INDEX escala_dias_especiais_loja_idx ON public.escala_dias_especiais (loja_id, data);
@@ -209,7 +210,19 @@ LANGUAGE sql IMMUTABLE SET search_path = public, pg_temp AS $$
   SELECT jsonb_build_object('regra', p_regra, 'gravidade', p_grav, 'funcionario_id', p_fid, 'pessoa', p_nome, 'data', p_data, 'loja_id', p_loja, 'mensagem', p_msg)
 $$;
 
--- Turnos efetivos por pessoa e dia: prévia (alterações) > exceção aprovada > escala base. Domingo é descanso.
+-- Dia de loja fechada (feriado): vale para a loja do registro ou para todas quando o registro não tem loja.
+-- Sem loja informada: fechado só se o registro vale para todas ou se cada loja com equipe tem o seu.
+CREATE OR REPLACE FUNCTION public.escala_loja_fechada(p_data date, p_loja uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM public.escala_dias_especiais d WHERE d.loja_fechada AND d.data = p_data AND (d.loja_id IS NULL OR d.loja_id = p_loja))
+    OR (p_loja IS NULL
+      AND EXISTS (SELECT 1 FROM public.escala_dias_especiais d WHERE d.loja_fechada AND d.data = p_data)
+      AND NOT EXISTS (SELECT 1 FROM public.escala_funcionarios f WHERE f.ativo AND NOT EXISTS (
+        SELECT 1 FROM public.escala_dias_especiais d WHERE d.loja_fechada AND d.data = p_data AND d.loja_id = f.loja_principal_id)))
+$$;
+
+-- Turnos efetivos por pessoa e dia: prévia (alterações) > exceção aprovada > escala base.
+-- Semana de segunda a domingo; domingo sem linha na base é folga.
 CREATE OR REPLACE FUNCTION public.escala_turnos(p_ini date, p_fim date, p_alt jsonb DEFAULT '[]'::jsonb)
 RETURNS TABLE(funcionario_id uuid, data date, trabalha boolean, tipo text, fonte text, loja_id uuid, entrada time, saida time,
               almoco_min integer, almoco_inicio time, excecao_id uuid, base_min integer, liquido_min integer)
@@ -234,7 +247,7 @@ alt AS (
 v AS (
   SELECT g.fid, g.d, ex.id AS e_id,
     CASE WHEN alt.fid IS NOT NULL AND NOT alt.remover THEN 'alteracao' WHEN ex.id IS NOT NULL AND alt.fid IS NULL THEN 'excecao' ELSE 'base' END AS fonte,
-    (b.fid IS NOT NULL AND NOT b.e_folga AND extract(isodow FROM g.d)::int <> 7) AS base_trab,
+    (b.fid IS NOT NULL AND NOT b.e_folga) AS base_trab,
     b.entrada AS b_ent, b.saida AS b_sai, b.almoco_min AS b_alm, b.loja_id AS b_loja, b.almoco_inicio AS b_ali,
     alt.tipo AS a_tipo, alt.loja_id AS a_loja, alt.entrada AS a_ent, alt.saida AS a_sai, alt.almoco_min AS a_alm, alt.almoco_inicio AS a_ali,
     ex.tipo AS e_tipo, ex.loja_id AS e_loja, ex.entrada AS e_ent, ex.saida AS e_sai, ex.almoco_min::int AS e_alm, ex.almoco_inicio AS e_ali
@@ -286,10 +299,15 @@ BEGIN
       coalesce(sum(t.liquido_min), 0) AS mins,
       count(*) FILTER (WHERE t.trabalha) AS dias,
       coalesce(sum(CASE WHEN t.trabalha AND t.tipo = 'hora_extra' THEN greatest(t.liquido_min - t.base_min, 0) END), 0) AS extra,
-      count(*) FILTER (WHERE t.trabalha AND t.tipo = 'hora_extra' AND t.base_min = 0) AS dias_extra
+      count(*) FILTER (WHERE t.trabalha AND t.tipo = 'hora_extra' AND t.base_min = 0) AS dias_extra,
+      count(*) FILTER (WHERE NOT t.trabalha) AS repousos,
+      coalesce(bool_or(t.trabalha AND extract(isodow FROM t.data)::int = 7), false) AS domingo,
+      count(*) FILTER (WHERE NOT t.trabalha AND t.tipo = 'folga' AND extract(isodow FROM t.data)::int <> 7
+                         AND NOT public.escala_loja_fechada(t.data, f.loja_principal_id)) AS folgas_reais
     FROM public.escala_funcionarios f JOIN t ON t.funcionario_id = f.id GROUP BY f.id)
   SELECT coalesce(jsonb_agg(jsonb_build_object('funcionario_id', id, 'nome', nome, 'minutos', mins, 'horas_max', hmax, 'dias', dias,
-    'dias_max', dmax, 'extra_minutos', extra, 'dias_extra', dias_extra) ORDER BY ordem, nome), '[]') INTO pessoas FROM agg;
+    'dias_max', dmax, 'extra_minutos', extra, 'dias_extra', dias_extra, 'repousos', repousos, 'domingo', domingo,
+    'folgas_reais', folgas_reais) ORDER BY ordem, nome), '[]') INTO pessoas FROM agg;
 
   -- a) horas semanais
   viol := viol || coalesce((SELECT jsonb_agg(public.escala_v('a', 'bloqueio', (p->>'funcionario_id')::uuid, p->>'nome', NULL, NULL,
@@ -305,6 +323,21 @@ BEGIN
       format('%s: %s dias trabalhados na semana (máximo %s). Sugestão: trocar a folga (folgar em outro dia) ou lançar como hora extra.',
         p->>'nome', p->>'dias', p->>'dias_max')))
     FROM jsonb_array_elements(pessoas) p WHERE (p->>'dias')::int > (p->>'dias_max')::int), '[]');
+
+  -- j) dois dias de repouso na semana (segunda a domingo); feriado de loja fechada conta. Não repete o bloqueio de dias da regra b.
+  viol := viol || coalesce((SELECT jsonb_agg(public.escala_v('j', 'bloqueio', (p->>'funcionario_id')::uuid, p->>'nome', NULL, NULL,
+      format('%s: só %s dia(s) de repouso na semana (mínimo 2). Dê folga em outro dia; feriado com loja fechada conta como repouso.',
+        p->>'nome', p->>'repousos')))
+    FROM jsonb_array_elements(pessoas) p
+    WHERE (p->>'repousos')::int < 2
+      AND NOT ((p->>'dias')::int > (p->>'dias_max')::int AND (p->>'dias')::int - (p->>'dias_extra')::int > (p->>'dias_max')::int)), '[]');
+
+  -- k) domingo trabalhado sem folga compensatória: precisa de 2 folgas de verdade de segunda a sábado (feriado não compensa)
+  viol := viol || coalesce((SELECT jsonb_agg(public.escala_v('k', 'aviso', (p->>'funcionario_id')::uuid, p->>'nome', we, NULL,
+      format('%s, %s: domingo sem compensação: pagar em dobro. Para compensar, dê uma folga em outro dia da mesma semana.',
+        p->>'nome', public.escala_dia(we))))
+    FROM jsonb_array_elements(pessoas) p
+    WHERE (p->>'domingo')::boolean AND (p->>'folgas_reais')::int < 2), '[]');
 
   -- c) almoço e e) hora extra diária
   viol := viol || coalesce((SELECT jsonb_agg(x.v) FROM (
@@ -338,7 +371,7 @@ BEGIN
   m AS (
     SELECT m.*, gs::date AS dia FROM public.escala_minimos m
     CROSS JOIN generate_series(ws::timestamp, we::timestamp, interval '1 day') gs
-    WHERE m.ativo AND m.dia_semana = extract(isodow FROM gs)::int),
+    WHERE m.ativo AND m.dia_semana = extract(isodow FROM gs)::int AND NOT public.escala_loja_fechada(gs::date, m.loja_id)),
   s AS (
     SELECT m.id AS mid, m.dia, m.loja_id, m.minimo, m.funcao, m.centro_nunca_vazio, sl::time AS hora
     FROM m CROSS JOIN generate_series(m.dia + m.inicio, m.dia + m.fim - interval '1 minute', interval '30 minutes') sl),
@@ -381,7 +414,8 @@ BEGIN
       FROM (SELECT DISTINCT gs::date AS dia, fo.id, fo.funcao, fo.quantidade, fo.inicio, fo.fim, fo.loja_id
             FROM generate_series(ws::timestamp, we::timestamp, interval '1 day') gs
             JOIN public.escala_lives_fixas l ON l.ativo AND l.dia_semana = extract(isodow FROM gs)::int
-            JOIN public.escala_funcoes_obrigatorias fo ON fo.ativo AND fo.dia_semana = extract(isodow FROM gs)::int) r) x
+            JOIN public.escala_funcoes_obrigatorias fo ON fo.ativo AND fo.dia_semana = extract(isodow FROM gs)::int
+            WHERE NOT public.escala_loja_fechada(gs::date, fo.loja_id)) r) x
     WHERE x.n < x.quantidade), '[]');
 
   -- i) uma loja por horário: alteração repetida para a mesma pessoa e dia, ou loja não liberada
@@ -402,7 +436,7 @@ BEGIN
   SELECT coalesce(jsonb_agg(jsonb_build_object('loja_id', x.loja_id, 'data', x.dia, 'presentes', x.p, 'minimo', x.mn) ORDER BY x.loja_id, x.dia), '[]') INTO lojas
   FROM (SELECT y.loja_id, y.dia, y.mn,
           (SELECT count(DISTINCT t.funcionario_id) FROM t WHERE t.data = y.dia AND t.loja_id = y.loja_id) AS p
-        FROM (SELECT m.loja_id, gs::date AS dia, max(m.minimo) AS mn
+        FROM (SELECT m.loja_id, gs::date AS dia, max(CASE WHEN public.escala_loja_fechada(gs::date, m.loja_id) THEN 0 ELSE m.minimo END) AS mn
               FROM public.escala_minimos m CROSS JOIN generate_series(ws::timestamp, we::timestamp, interval '1 day') gs
               WHERE m.ativo AND m.dia_semana = extract(isodow FROM gs)::int GROUP BY m.loja_id, gs::date) y) x;
 
@@ -537,13 +571,15 @@ BEGIN
   SELECT * INTO f FROM public.escala_funcionarios WHERE id = p_funcionario_id AND ativo;
   IF NOT FOUND THEN RAISE EXCEPTION 'Funcionária não encontrada'; END IF;
   IF NOT adm AND NOT (f.loja_principal_id = ANY(lojas)) THEN RAISE EXCEPTION 'Você só pode alterar a escala da sua loja' USING ERRCODE = '42501'; END IF;
-  IF p_dia_semana NOT BETWEEN 1 AND 6 THEN RAISE EXCEPTION 'Dia da semana inválido'; END IF;
+  IF p_dia_semana IS NULL OR p_dia_semana NOT BETWEEN 1 AND 7 THEN RAISE EXCEPTION 'Dia da semana inválido'; END IF;
   IF p_a_partir IS NULL THEN RAISE EXCEPTION 'Informe a partir de quando vale'; END IF;
   IF NOT p_folga AND p_loja_id IS NOT NULL AND NOT (p_loja_id = f.loja_principal_id OR p_loja_id = ANY(f.lojas_permitidas)) THEN
     RAISE EXCEPTION 'Essa pessoa não está liberada para essa loja';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtext('escala_salvar'));
-  ws := p_a_partir - (extract(isodow FROM p_a_partir)::int - 1);
+  -- confere a semana da primeira data em que o novo horário vale
+  ws := p_a_partir + ((p_dia_semana - extract(isodow FROM p_a_partir)::int + 7) % 7);
+  ws := ws - (extract(isodow FROM ws)::int - 1);
   antes := public.escala_validar_core(ws, '[]'::jsonb);
   BEGIN
     UPDATE public.escala_base SET validade_fim = p_a_partir - 1, updated_at = now()
@@ -569,8 +605,9 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'validacoes', jsonb_build_array(res));
 END $$;
 
--- Marca/desmarca dia de evento especial (lançamento).
-CREATE OR REPLACE FUNCTION public.escala_dia_especial(p_data date, p_titulo text, p_loja_id uuid DEFAULT NULL, p_remover boolean DEFAULT false)
+-- Marca/desmarca dia de evento especial (lançamento) ou de loja fechada (feriado).
+CREATE OR REPLACE FUNCTION public.escala_dia_especial(p_data date, p_titulo text, p_loja_id uuid DEFAULT NULL, p_remover boolean DEFAULT false,
+  p_loja_fechada boolean DEFAULT false)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE uid uuid := auth.uid(); adm boolean := public.escala_eh_admin(); antes jsonb;
 BEGIN
@@ -581,11 +618,12 @@ BEGIN
   DELETE FROM public.escala_dias_especiais WHERE data = p_data AND loja_id IS NOT DISTINCT FROM p_loja_id;
   IF NOT p_remover THEN
     IF coalesce(btrim(p_titulo), '') = '' THEN RAISE EXCEPTION 'Informe o nome do evento'; END IF;
-    INSERT INTO public.escala_dias_especiais(data, loja_id, titulo, created_by) VALUES (p_data, p_loja_id, btrim(p_titulo), uid);
+    INSERT INTO public.escala_dias_especiais(data, loja_id, titulo, created_by, loja_fechada)
+    VALUES (p_data, p_loja_id, btrim(p_titulo), uid, coalesce(p_loja_fechada, false));
   END IF;
   INSERT INTO public.escala_log(entidade, acao, loja_id, antes, depois, solicitado_por, aprovado_por)
   VALUES ('dia_especial', CASE WHEN p_remover THEN 'removido' ELSE 'gravado' END, p_loja_id, antes,
-    CASE WHEN p_remover THEN NULL ELSE jsonb_build_object('data', p_data, 'titulo', p_titulo) END, uid, uid);
+    CASE WHEN p_remover THEN NULL ELSE jsonb_build_object('data', p_data, 'titulo', p_titulo, 'loja_fechada', coalesce(p_loja_fechada, false)) END, uid, uid);
   RETURN jsonb_build_object('ok', true);
 END $$;
 
@@ -676,7 +714,8 @@ BEGIN
     'pendentes', coalesce((SELECT jsonb_agg(jsonb_build_object('id', e.id, 'funcionario_id', e.funcionario_id, 'data', e.data, 'tipo', e.tipo,
        'loja_id', e.loja_id, 'entrada', left(e.entrada::text, 5), 'saida', left(e.saida::text, 5), 'motivo', e.motivo) ORDER BY e.data)
        FROM public.escala_excecoes e WHERE e.status = 'proposta' AND e.funcionario_id = ANY(vis) AND e.data BETWEEN p_inicio AND p_fim), '[]'),
-    'dias_especiais', CASE WHEN cardinality(lojas) > 0 THEN coalesce((SELECT jsonb_agg(jsonb_build_object('data', d.data, 'loja_id', d.loja_id, 'titulo', d.titulo))
+    'dias_especiais', CASE WHEN cardinality(lojas) > 0 THEN coalesce((SELECT jsonb_agg(jsonb_build_object('data', d.data, 'loja_id', d.loja_id, 'titulo', d.titulo,
+       'loja_fechada', d.loja_fechada))
        FROM public.escala_dias_especiais d WHERE d.data BETWEEN p_inicio AND p_fim), '[]') ELSE '[]' END,
     'lives', coalesce((SELECT jsonb_agg(jsonb_build_object('dia_semana', l.dia_semana, 'inicio', left(l.inicio::text, 5), 'fim', left(l.fim::text, 5)))
        FROM public.escala_lives_fixas l WHERE l.ativo), '[]'),
@@ -686,20 +725,21 @@ END $$;
 
 -- Execução: nada para anon/PUBLIC; auxiliares internas só para o servidor.
 REVOKE ALL ON FUNCTION public.escala_eh_admin(), public.escala_lojas_gerente(), public.escala_cfg(text, jsonb), public.escala_h(numeric),
-  public.escala_dia(date), public.escala_v(text, text, uuid, text, date, uuid, text), public.escala_turnos(date, date, jsonb),
+  public.escala_dia(date), public.escala_v(text, text, uuid, text, date, uuid, text), public.escala_loja_fechada(date, uuid), public.escala_turnos(date, date, jsonb),
   public.escala_validar_core(date, jsonb), public.escala_marcar_novas(jsonb, jsonb), public.escala_validar(date, jsonb),
   public.escala_salvar(jsonb, text, text), public.escala_aprovar_excecao(uuid, boolean, text),
-  public.escala_base_salvar(uuid, int, date, boolean, uuid, time, time, int, time, text), public.escala_dia_especial(date, text, uuid, boolean),
+  public.escala_base_salvar(uuid, int, date, boolean, uuid, time, time, int, time, text), public.escala_dia_especial(date, text, uuid, boolean, boolean),
   public.escala_funcionario_salvar(jsonb), public.escala_config_salvar(text, jsonb), public.escala_mes(date, date, uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.escala_loja_fechada(date, uuid) FROM authenticated;
 GRANT EXECUTE ON FUNCTION public.escala_eh_admin(), public.escala_lojas_gerente(), public.escala_validar(date, jsonb),
   public.escala_salvar(jsonb, text, text), public.escala_aprovar_excecao(uuid, boolean, text),
-  public.escala_base_salvar(uuid, int, date, boolean, uuid, time, time, int, time, text), public.escala_dia_especial(date, text, uuid, boolean),
+  public.escala_base_salvar(uuid, int, date, boolean, uuid, time, time, int, time, text), public.escala_dia_especial(date, text, uuid, boolean, boolean),
   public.escala_funcionario_salvar(jsonb), public.escala_config_salvar(text, jsonb), public.escala_mes(date, date, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.escala_eh_admin(), public.escala_lojas_gerente(), public.escala_cfg(text, jsonb), public.escala_h(numeric),
-  public.escala_dia(date), public.escala_v(text, text, uuid, text, date, uuid, text), public.escala_turnos(date, date, jsonb),
+  public.escala_dia(date), public.escala_v(text, text, uuid, text, date, uuid, text), public.escala_loja_fechada(date, uuid), public.escala_turnos(date, date, jsonb),
   public.escala_validar_core(date, jsonb), public.escala_marcar_novas(jsonb, jsonb), public.escala_validar(date, jsonb),
   public.escala_salvar(jsonb, text, text), public.escala_aprovar_excecao(uuid, boolean, text),
-  public.escala_base_salvar(uuid, int, date, boolean, uuid, time, time, int, time, text), public.escala_dia_especial(date, text, uuid, boolean),
+  public.escala_base_salvar(uuid, int, date, boolean, uuid, time, time, int, time, text), public.escala_dia_especial(date, text, uuid, boolean, boolean),
   public.escala_funcionario_salvar(jsonb), public.escala_config_salvar(text, jsonb), public.escala_mes(date, date, uuid) TO service_role;
 
 -- ===== Dados iniciais (editáveis) =====

@@ -28,14 +28,14 @@ export interface EscalaMes {
   funcionarios: EscalaFuncionario[];
   turnos: EscalaTurno[];
   pendentes: EscalaPendente[];
-  dias_especiais: { data: string; loja_id: string | null; titulo: string }[];
+  dias_especiais: { data: string; loja_id: string | null; titulo: string; loja_fechada?: boolean }[];
   lives: { dia_semana: number; inicio: string; fim: string }[];
   minimos: { loja_id: string; dia_semana: number; minimo: number; inicio: string; fim: string; funcao: string | null }[];
 }
 export interface Violacao { regra: string; gravidade: "bloqueio" | "aviso"; funcionario_id: string | null; pessoa: string | null; data: string | null; loja_id: string | null; mensagem: string; nova?: boolean }
 export interface Validacao {
   semana: string; bloqueios: number; avisos: number; novos_bloqueios?: number; novos_avisos?: number; violacoes: Violacao[];
-  pessoas: { funcionario_id: string; nome: string; minutos: number; horas_max: number; dias: number; dias_max: number; extra_minutos: number }[];
+  pessoas: { funcionario_id: string; nome: string; minutos: number; horas_max: number; dias: number; dias_max: number; extra_minutos: number; repousos?: number; domingo?: boolean }[];
   lojas: { loja_id: string; data: string; presentes: number; minimo: number }[];
 }
 export interface Alteracao {
@@ -53,6 +53,14 @@ export const mondayOf = (s: string) => addDays(s, 1 - isoDow(s));
 export const DIA_CURTO = ["", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 export const fmtDia = (s: string) => `${DIA_CURTO[isoDow(s)]} ${s.slice(8, 10)}/${s.slice(5, 7)}`;
 export const fmtHoras = (min: number) => { const h = Math.floor(min / 60), m = Math.round(min % 60); return m ? `${h}h${String(m).padStart(2, "0")}` : `${h}h`; };
+
+// Opção "Trabalho" numa data: folga na base vira troca de folga; dia que já é de trabalho vira ajuste (cobertura).
+export const tipoTrabalho = (t?: Pick<EscalaTurno, "base_min">): TipoExcecao => ((t?.base_min ?? 0) > 0 ? "cobertura" : "troca_folga");
+// Primeira data, a partir de `aPartir`, que cai no dia da semana pedido (1 = segunda … 7 = domingo).
+export const primeiraData = (aPartir: string, dow: number) => addDays(aPartir, (dow - isoDow(aPartir) + 7) % 7);
+// Dia de loja fechada vale para a loja do registro, ou para todas quando o registro não tem loja.
+export const lojaFechada = (dias: EscalaMes["dias_especiais"], data: string, lojaId: string) =>
+  dias.some((x) => x.data === data && !!x.loja_fechada && (!x.loja_id || x.loja_id === lojaId));
 
 export type CellKind = "trabalho" | "folga" | "live" | "cobertura" | "ferias" | "atestado" | "hora_extra" | "falta" | "evento";
 const LIVE_FUNCOES: Funcao[] = ["live_apresentadora", "live_whatsapp", "live_anotador"];
@@ -82,6 +90,7 @@ export const escalaApi = {
   base: (a: { funcionario_id: string; dia_semana: number; a_partir: string; folga: boolean; loja_id: string | null; entrada: string | null; saida: string | null; almoco_min: number; almoco_inicio: string | null; justificativa: string | null }) =>
     rpc<SalvarResultado>("escala_base_salvar", { p_funcionario_id: a.funcionario_id, p_dia_semana: a.dia_semana, p_a_partir: a.a_partir, p_folga: a.folga,
       p_loja_id: a.loja_id, p_entrada: a.entrada, p_saida: a.saida, p_almoco_min: a.almoco_min, p_almoco_inicio: a.almoco_inicio, p_justificativa: a.justificativa }),
-  diaEspecial: (data: string, titulo: string, loja: string | null, remover: boolean) => rpc<{ ok: boolean }>("escala_dia_especial", { p_data: data, p_titulo: titulo, p_loja_id: loja, p_remover: remover }),
+  diaEspecial: (data: string, titulo: string, loja: string | null, remover: boolean, lojaFechada = false) =>
+    rpc<{ ok: boolean }>("escala_dia_especial", { p_data: data, p_titulo: titulo, p_loja_id: loja, p_remover: remover, p_loja_fechada: lojaFechada }),
   funcionario: (p: Record<string, unknown>) => rpc<{ ok: boolean }>("escala_funcionario_salvar", { p }),
 };

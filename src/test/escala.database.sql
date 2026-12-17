@@ -82,6 +82,57 @@ DO $$ DECLARE r jsonb; BEGIN
   INSERT INTO results VALUES ('i_passa', nv(jsonb_build_array(alt('Emilly','2026-12-07','cobertura','09:00','18:00',60,'C','13:00')), 'i'));
 END $$;
 
+-- ===== Domingo, repousos e loja fechada =====
+CREATE FUNCTION nv2(sem date, a jsonb, regra text) RETURNS text LANGUAGE sql AS $$
+  SELECT coalesce(string_agg(v->>'gravidade', ',' ORDER BY v->>'gravidade'), 'nenhuma') FROM jsonb_array_elements(
+    escala_marcar_novas(escala_validar_core(sem, '[]'), escala_validar_core(sem, a))->'violacoes') v
+  WHERE v->>'regra' = regra AND (v->>'nova')::boolean $$;
+CREATE FUNCTION folga(n text, d date) RETURNS jsonb LANGUAGE sql AS $$ SELECT jsonb_build_object('funcionario_id', fid(n), 'data', d, 'tipo', 'folga') $$;
+CREATE FUNCTION todas_folga(d date) RETURNS jsonb LANGUAGE sql AS $$ SELECT jsonb_agg(jsonb_build_object('funcionario_id', id, 'data', d, 'tipo', 'folga')) FROM escala_funcionarios $$;
+CREATE FUNCTION nfg(sem date, a jsonb, d date, loja uuid DEFAULT NULL) RETURNS text LANGUAGE sql AS $$
+  SELECT count(*)::text FROM jsonb_array_elements(escala_validar_core(sem, a)->'violacoes') v
+  WHERE v->>'regra' IN ('f','g','h') AND v->>'data' = d::text AND (loja IS NULL OR v->>'loja_id' = loja::text) $$;
+DO $$ DECLARE r jsonb; a jsonb; lp uuid := '1c08a9d8-fc12-4657-8ecf-d442f0c0e9f2'; lc uuid := '4ade7b44-5043-4ab1-a124-7a6ab5468e29'; BEGIN
+  -- domingo é folga por padrão: ninguém tem linha de domingo e ninguém trabalha
+  INSERT INTO results VALUES ('dom_padrao', (SELECT count(*) FROM escala_base WHERE dia_semana = 7) || '|' ||
+    (SELECT count(*) FILTER (WHERE trabalha) || '/' || count(*) FILTER (WHERE tipo = 'folga') FROM escala_turnos('2026-12-13', '2026-12-13')));
+  r := escala_validar_core('2026-12-07', '[]');
+  INSERT INTO results VALUES ('dom_repousos_seed', (SELECT string_agg(DISTINCT p->>'repousos', ',') FROM jsonb_array_elements(r->'pessoas') p WHERE p->>'nome' <> 'Naira'));
+  -- domingo trabalhado sem compensação: 6 dias bloqueia e avisa pagamento em dobro
+  a := jsonb_build_array(alt('Viviane', '2026-12-13', 'troca_folga', '09:00', '13:00', 0));
+  INSERT INTO results VALUES ('dom_sem_comp', nv(a, 'b') || '|' || nv(a, 'j') || '|' || nv(a, 'k'));
+  INSERT INTO results VALUES ('dom_sem_comp_msg', (SELECT v->>'mensagem' FROM jsonb_array_elements(escala_validar_core('2026-12-07', a)->'violacoes') v WHERE v->>'regra' = 'k'));
+  INSERT INTO results VALUES ('dom_conta_horas', (SELECT (p->>'minutos') || '|' || (p->>'dias') FROM jsonb_array_elements(escala_validar_core('2026-12-07', a)->'pessoas') p WHERE p->>'nome' = 'Viviane'));
+  -- com folga compensatória no sábado: nada
+  a := a || folga('Viviane', '2026-12-12');
+  INSERT INTO results VALUES ('dom_com_comp', nv(a, 'a') || '|' || nv(a, 'b') || '|' || nv(a, 'j') || '|' || nv(a, 'k'));
+  -- hora extra no dia de folga deixava só aviso; agora fica com 1 repouso e bloqueia
+  a := jsonb_build_array(alt('Viviane', '2026-12-10', 'hora_extra', '09:00', '11:00', 0));
+  INSERT INTO results VALUES ('repouso_hora_extra', nv(a, 'b') || '|' || nv(a, 'j'));
+
+  -- Natal: 25/12 (sexta) loja fechada. Viviane trabalha a quinta (folga fixa dela) e folga sexta + domingo = 2 repousos
+  a := jsonb_build_array(alt('Viviane', '2026-12-24', 'troca_folga', '09:00', '18:00', 60), folga('Viviane', '2026-12-25'));
+  INSERT INTO results VALUES ('natal_sem_marca_fg', nfg('2026-12-21', todas_folga('2026-12-25'), '2026-12-25'));
+  INSERT INTO escala_dias_especiais(data, loja_id, titulo, loja_fechada) VALUES ('2026-12-25', NULL, 'Natal — lojas fechadas', true);
+  INSERT INTO results VALUES ('natal_repousos', nv2('2026-12-21', a, 'a') || '|' || nv2('2026-12-21', a, 'b') || '|' || nv2('2026-12-21', a, 'j') || '|' ||
+    (SELECT p->>'repousos' FROM jsonb_array_elements(escala_validar_core('2026-12-21', a)->'pessoas') p WHERE p->>'nome' = 'Viviane'));
+  INSERT INTO results VALUES ('natal_fechada_fg', nfg('2026-12-21', todas_folga('2026-12-25'), '2026-12-25'));
+  -- feriado não compensa domingo: folga quinta (fixa) + sexta fechada + trabalha domingo = 2 repousos, sem bloqueio, com aviso
+  a := jsonb_build_array(folga('Viviane', '2026-12-25'), alt('Viviane', '2026-12-27', 'troca_folga', '09:00', '13:00', 0));
+  INSERT INTO results VALUES ('natal_domingo', nv2('2026-12-21', a, 'b') || '|' || nv2('2026-12-21', a, 'j') || '|' || nv2('2026-12-21', a, 'k'));
+
+  -- segunda de live (28/12) com todo mundo de folga: sem a marca cobra mínimos e funções da live; com a marca não cobra
+  INSERT INTO results VALUES ('live_sem_marca', (nfg('2026-12-28', todas_folga('2026-12-28'), '2026-12-28')::int > 0)::text);
+  INSERT INTO escala_dias_especiais(data, loja_id, titulo, loja_fechada) VALUES ('2026-12-28', NULL, 'Teste — lojas fechadas', true);
+  INSERT INTO results VALUES ('live_fechada', nfg('2026-12-28', todas_folga('2026-12-28'), '2026-12-28'));
+  -- evento especial comum (sem loja fechada) continua cobrando
+  INSERT INTO escala_dias_especiais(data, loja_id, titulo) VALUES ('2026-12-29', NULL, 'Lançamento');
+  INSERT INTO results VALUES ('evento_comum_cobra', (nfg('2026-12-28', todas_folga('2026-12-29'), '2026-12-29')::int > 0)::text);
+  -- fechada só no Centro: Centro não cobra, Pérola cobra
+  INSERT INTO escala_dias_especiais(data, loja_id, titulo, loja_fechada) VALUES ('2026-12-30', lc, 'Centro fechado', true);
+  INSERT INTO results VALUES ('so_centro', nfg('2026-12-28', todas_folga('2026-12-30'), '2026-12-30', lc) || '|' || (nfg('2026-12-28', todas_folga('2026-12-30'), '2026-12-30', lp)::int > 0)::text);
+END $$;
+
 -- ===== Permissões =====
 -- Admin grava; bloqueio impede gravação
 INSERT INTO results SELECT 'admin_salva', escala_salvar(jsonb_build_array(alt('Emilly','2026-12-07','cobertura','09:00','18:00',60,'C','13:00')), NULL)->>'ok';
@@ -122,6 +173,33 @@ INSERT INTO results SELECT 'anon_exec', (SELECT has_function_privilege('anon', '
 INSERT INTO results SELECT 'log_registros', count(*)::text FROM escala_log;
 -- Horário fixo: mudar a folga da Sara para sábado sem compensar deixa 6 dias -> desfaz
 INSERT INTO results SELECT 'base_bloqueia', (escala_base_salvar(fid('Sara'), 2, '2026-12-14', false, '1c08a9d8-fc12-4657-8ecf-d442f0c0e9f2', '09:00', '18:00', 60, '11:30')->>'motivo') || '|' || (SELECT count(*) FROM escala_base WHERE funcionario_id = fid('Sara'));
+
+-- ===== Opção "Trabalho" =====
+UPDATE auth.ctx SET uid = '00000000-0000-0000-0000-0000000000a1';
+-- só naquela data, em dia de folga (domingo): vira exceção troca_folga; sem a folga em troca não grava
+INSERT INTO results SELECT 'trabalho_dom_bloqueia', escala_salvar(jsonb_build_array(alt('Viviane','2026-12-20','troca_folga','09:00','13:00',0)), 'x')->>'motivo';
+INSERT INTO results SELECT 'trabalho_dom_salva', escala_salvar(jsonb_build_array(alt('Viviane','2026-12-20','troca_folga','09:00','13:00',0), folga('Viviane','2026-12-19')), NULL)->>'ok';
+INSERT INTO results SELECT 'trabalho_dom_excecao', (SELECT string_agg(tipo || ':' || status, ',' ORDER BY data) FROM escala_excecoes WHERE funcionario_id = fid('Viviane') AND data IN ('2026-12-19','2026-12-20') AND status = 'aprovada')
+;
+INSERT INTO results SELECT 'trabalho_dom_turno', trabalha || ' ' || left(entrada::text, 5) || '-' || left(saida::text, 5) FROM escala_turnos('2026-12-20','2026-12-20') WHERE funcionario_id = fid('Viviane');
+-- só naquela data, em dia que já é de trabalho: ajuste de horário como cobertura
+INSERT INTO results SELECT 'trabalho_ajuste', escala_salvar(jsonb_build_array(alt('Viviane','2026-12-15','cobertura','09:00','18:00',60,'P','13:00')), NULL)->>'ok';
+INSERT INTO results SELECT 'trabalho_ajuste_turno', tipo || ' ' || liquido_min || ' ' || left(almoco_inicio::text, 5) FROM escala_turnos('2026-12-15','2026-12-15') WHERE funcionario_id = fid('Viviane');
+-- toda semana a partir de uma data, inclusive domingo: grava no horário fixo
+INSERT INTO results SELECT 'base_dom_invalido', t_try(format('SELECT escala_base_salvar(%L, 8, %L, true)', fid('Naira'), '2026-12-21'));
+INSERT INTO results SELECT 'base_dom_salva', escala_base_salvar(fid('Naira'), 7, '2026-12-21', false, '4ade7b44-5043-4ab1-a124-7a6ab5468e29', '09:00', '13:00', 0, NULL, NULL)->>'ok';
+INSERT INTO results SELECT 'base_dom_linhas', (SELECT count(*) FROM escala_base WHERE dia_semana = 7 AND NOT e_folga)
+  || '|' || (SELECT count(*) FILTER (WHERE trabalha) FROM escala_turnos('2026-12-20','2027-01-03') WHERE funcionario_id = fid('Naira') AND extract(isodow FROM data) = 7);
+-- horário fixo de domingo para quem já trabalha 5 dias: fica com 1 repouso e não grava
+INSERT INTO results SELECT 'base_dom_bloqueia', escala_base_salvar(fid('Emilly'), 7, '2026-12-21', false, '1c08a9d8-fc12-4657-8ecf-d442f0c0e9f2', '09:00', '13:00', 0, NULL, 'x')->>'motivo';
+INSERT INTO results SELECT 'base_dom_bloqueia_linhas', count(*)::text FROM escala_base WHERE funcionario_id = fid('Emilly') AND dia_semana = 7;
+-- dia especial com loja fechada pela função da tela, e leitura do mês
+INSERT INTO results SELECT 'especial_fechada', escala_dia_especial('2027-01-01', 'Ano-Novo', NULL, false, true)->>'ok';
+INSERT INTO results SELECT 'especial_fechada_lida', (SELECT loja_fechada::text FROM escala_dias_especiais WHERE data = '2027-01-01')
+  || '|' || (SELECT d->>'loja_fechada' FROM jsonb_array_elements(escala_mes('2026-12-28','2027-01-03')->'dias_especiais') d WHERE d->>'data' = '2027-01-01');
+INSERT INTO results SELECT 'especial_padrao', escala_dia_especial('2027-01-05', 'Lançamento', NULL)->>'ok';
+INSERT INTO results SELECT 'especial_padrao_lida', loja_fechada::text FROM escala_dias_especiais WHERE data = '2027-01-05';
+INSERT INTO results SELECT 'anon_exec_novas', has_function_privilege('anon', 'escala_dia_especial(date,text,uuid,boolean,boolean)', 'EXECUTE')::text || '|' || has_function_privilege('anon', 'escala_loja_fechada(date,uuid)', 'EXECUTE')::text;
 
 SELECT 'RESULT_JSON:' || jsonb_object_agg(caso, resultado)::text FROM results;
 ROLLBACK;

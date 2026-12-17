@@ -44,6 +44,46 @@ describe('Escala 5x2: conferência, acesso e gravação', () => {
     expect(r.admin_aprova_status).toBe('aprovada');
     expect(r.base_bloqueia).toBe('bloqueios|6');
   });
+  it('domingo é folga por padrão e entra na semana (segunda a domingo)', () => {
+    expect(r.dom_padrao).toBe('0|0/9');
+    expect(r.dom_repousos_seed).toBe('2');
+    expect(r.dom_conta_horas).toBe('2520|6');
+  });
+  it('domingo trabalhado: sem folga em troca bloqueia (6 dias) e avisa pagamento em dobro; com folga em troca passa limpo', () => {
+    expect(r.dom_sem_comp).toBe('bloqueio|nenhuma|aviso');
+    expect(r.dom_sem_comp_msg).toContain('domingo sem compensação: pagar em dobro');
+    expect(r.dom_com_comp).toBe('nenhuma|nenhuma|nenhuma|nenhuma');
+  });
+  it('menos de 2 repousos na semana bloqueia, mesmo quando o 6º dia é hora extra', () => { expect(r.repouso_hora_extra).toBe('aviso|bloqueio'); });
+  it('Natal: folga na sexta 25/12 (loja fechada) + domingo = 2 repousos, sem bloqueio', () => {
+    expect(r.natal_repousos).toBe('nenhuma|nenhuma|nenhuma|2');
+    expect(r.natal_domingo).toBe('nenhuma|nenhuma|aviso');
+  });
+  it('loja fechada não cobra mínimos nem funções da live; evento comum e a outra loja continuam cobrando', () => {
+    expect(Number(r.natal_sem_marca_fg)).toBeGreaterThan(0);
+    expect(r.natal_fechada_fg).toBe('0');
+    expect(r.live_sem_marca).toBe('true');
+    expect(r.live_fechada).toBe('0');
+    expect(r.evento_comum_cobra).toBe('true');
+    expect(r.so_centro).toBe('0|true');
+    expect(r.especial_fechada).toBe('true');
+    expect(r.especial_fechada_lida).toBe('true|true');
+    expect(r.especial_padrao_lida).toBe('false');
+    expect(r.anon_exec_novas).toBe('false|false');
+  });
+  it('opção Trabalho: cria exceção na data (inclusive domingo) e horário fixo semanal no domingo', () => {
+    expect(r.trabalho_dom_bloqueia).toBe('bloqueios');
+    expect(r.trabalho_dom_salva).toBe('true');
+    expect(r.trabalho_dom_excecao).toBe('folga:aprovada,troca_folga:aprovada');
+    expect(r.trabalho_dom_turno).toBe('true 09:00-13:00');
+    expect(r.trabalho_ajuste).toBe('true');
+    expect(r.trabalho_ajuste_turno).toBe('cobertura 480 13:00');
+    expect(r.base_dom_invalido).toContain('Dia da semana inválido');
+    expect(r.base_dom_salva).toBe('true');
+    expect(r.base_dom_linhas).toBe('1|2');
+    expect(r.base_dom_bloqueia).toBe('bloqueios');
+    expect(r.base_dom_bloqueia_linhas).toBe('0');
+  });
   it('gerente: só a própria loja; hora extra vira proposta; não aprova', () => {
     expect(r.modulo_escala).toBe('1');
     expect(r.gerente_centro).toContain('Você só pode alterar a escala da sua loja');

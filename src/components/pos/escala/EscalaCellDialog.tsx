@@ -5,17 +5,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import {
-  addDays, escalaApi, fmtDia, isoDow, mondayOf, SEM_TURNO, TIPO_LABEL,
+  addDays, escalaApi, fmtDia, fmtHoras, isoDow, mondayOf, primeiraData, SEM_TURNO, TIPO_LABEL, tipoTrabalho,
   type Alteracao, type EscalaFuncionario, type EscalaTurno, type TipoExcecao, type Validacao,
 } from "@/lib/escala";
 import { EscalaViolacoes } from "./EscalaViolacoes";
 
-type Acao = TipoExcecao | "remover" | "base";
-const ACOES: Acao[] = ["troca_folga", "folga", "cobertura", "hora_extra", "atestado", "ferias", "falta", "evento_especial", "remover", "base"];
-const ACAO_LABEL: Record<Acao, string> = { ...TIPO_LABEL, remover: "Voltar ao horário fixo", base: "Mudar horário fixo deste dia da semana" } as Record<Acao, string>;
+type Acao = TipoExcecao | "remover" | "base" | "trabalho";
+const ACOES: Acao[] = ["trabalho", "troca_folga", "folga", "cobertura", "hora_extra", "atestado", "ferias", "falta", "evento_especial", "remover", "base"];
+const ACAO_LABEL: Record<Acao, string> = { ...TIPO_LABEL, trabalho: "Trabalho", remover: "Voltar ao horário fixo", base: "Mudar horário fixo deste dia da semana" } as Record<Acao, string>;
 
 interface Props {
   open: boolean; onClose: () => void; onSaved: () => void;
@@ -24,13 +25,15 @@ interface Props {
 }
 
 export function EscalaCellDialog({ open, onClose, onSaved, funcionario: f, data, turno, lojas, admin, horaExtraExigeAdmin }: Props) {
-  const [acao, setAcao] = useState<Acao>(turno?.trabalha ? "folga" : "troca_folga");
+  const [acao, setAcao] = useState<Acao>(turno?.trabalha ? "folga" : "trabalho");
   const [loja, setLoja] = useState(turno?.loja_id || f.loja_principal_id);
   const [entrada, setEntrada] = useState(turno?.entrada || "09:00");
   const [saida, setSaida] = useState(turno?.saida || "18:00");
   const [almoco, setAlmoco] = useState(String(turno?.trabalha ? turno.almoco_min : 60));
   const [almocoInicio, setAlmocoInicio] = useState(turno?.almoco_inicio || "12:00");
   const [folgarEm, setFolgarEm] = useState("");
+  const [semanal, setSemanal] = useState(false);
+  const [aPartir, setAPartir] = useState(data);
   const [ate, setAte] = useState(data);
   const [motivo, setMotivo] = useState("");
   const [justificativa, setJustificativa] = useState("");
@@ -38,20 +41,26 @@ export function EscalaCellDialog({ open, onClose, onSaved, funcionario: f, data,
   const [busy, setBusy] = useState(false);
 
   const semTurno = acao === "remover" || SEM_TURNO.includes(acao as TipoExcecao);
+  const fixo = acao === "trabalho" && semanal;
+  const gravaBase = acao === "base" || fixo;
   const lojasDaPessoa = lojas.filter((l) => l.id === f.loja_principal_id || f.lojas_permitidas.includes(l.id));
   const semana = mondayOf(data);
-  const diasSemana = useMemo(() => Array.from({ length: 6 }, (_, i) => addDays(semana, i)).filter((d) => d !== data), [semana, data]);
+  const diasSemana = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(semana, i)).filter((d) => d !== data), [semana, data]);
 
   const alteracoes = (): Alteracao[] => {
     if (acao === "remover") return [{ funcionario_id: f.id, data, remover: true }];
     if (acao === "ferias" || acao === "atestado") {
       const out: Alteracao[] = [];
-      for (let d = data; d <= (ate < data ? data : ate) && out.length < 62; d = addDays(d, 1)) if (isoDow(d) !== 7) out.push({ funcionario_id: f.id, data: d, tipo: acao, motivo });
+      for (let d = data; d <= (ate < data ? data : ate) && out.length < 62; d = addDays(d, 1)) out.push({ funcionario_id: f.id, data: d, tipo: acao, motivo });
       return out;
     }
     if (semTurno) return [{ funcionario_id: f.id, data, tipo: acao as TipoExcecao, motivo }];
-    const a: Alteracao[] = [{ funcionario_id: f.id, data, tipo: acao as TipoExcecao, loja_id: loja, entrada, saida, almoco_min: Number(almoco) || 0, almoco_inicio: Number(almoco) > 0 ? almocoInicio : null, motivo }];
-    if (acao === "troca_folga" && folgarEm) a.push({ funcionario_id: f.id, data: folgarEm, tipo: "folga", motivo: motivo || `Troca com ${fmtDia(data)}` });
+    // "Trabalho" toda semana: a prévia usa a primeira data em que o novo horário fixo passa a valer.
+    if (fixo) return [{ funcionario_id: f.id, data: primeiraData(aPartir || data, isoDow(data)), tipo: tipoTrabalho(turno), loja_id: loja, entrada, saida,
+      almoco_min: Number(almoco) || 0, almoco_inicio: Number(almoco) > 0 ? almocoInicio : null }];
+    const tipo = acao === "trabalho" ? tipoTrabalho(turno) : (acao as TipoExcecao);
+    const a: Alteracao[] = [{ funcionario_id: f.id, data, tipo, loja_id: loja, entrada, saida, almoco_min: Number(almoco) || 0, almoco_inicio: Number(almoco) > 0 ? almocoInicio : null, motivo }];
+    if ((acao === "troca_folga" || acao === "trabalho") && folgarEm) a.push({ funcionario_id: f.id, data: folgarEm, tipo: "folga", motivo: motivo || `Troca com ${fmtDia(data)}` });
     return a;
   };
 
@@ -72,8 +81,8 @@ export function EscalaCellDialog({ open, onClose, onSaved, funcionario: f, data,
   async function salvar() {
     setBusy(true);
     try {
-      const r = acao === "base"
-        ? await escalaApi.base({ funcionario_id: f.id, dia_semana: isoDow(data), a_partir: data, folga: false, loja_id: loja, entrada, saida,
+      const r = gravaBase
+        ? await escalaApi.base({ funcionario_id: f.id, dia_semana: isoDow(data), a_partir: fixo ? aPartir || data : data, folga: false, loja_id: loja, entrada, saida,
             almoco_min: Number(almoco) || 0, almoco_inicio: Number(almoco) > 0 ? almocoInicio : null, justificativa: justificativa || null })
         : await escalaApi.salvar(alteracoes(), justificativa || null);
       if (!r.ok) {
@@ -122,9 +131,31 @@ export function EscalaCellDialog({ open, onClose, onSaved, funcionario: f, data,
               </div>
             </>
           )}
-          {acao === "troca_folga" && (
+          {acao === "trabalho" && (
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={semanal} onCheckedChange={(v) => { setSemanal(v === true); reset(); }} />
+                Aplicar toda semana a partir de uma data
+              </label>
+              {semanal ? (
+                <div>
+                  <Label htmlFor="esc-apartir">A partir de</Label>
+                  <Input id="esc-apartir" type="date" value={aPartir} onChange={(e) => { setAPartir(e.target.value); reset(); }} />
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Vira o horário fixo de toda {fmtDia(data).slice(0, 3)}, começando em {fmtDia(primeiraData(aPartir || data, isoDow(data)))}.
+                    {turno?.fonte === "excecao" ? " Este dia já tem uma alteração gravada, que continua valendo nele." : ""}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Vale só em {fmtDia(data)}: {tipoTrabalho(turno) === "troca_folga" ? "grava como trabalho em dia de folga (troca de folga)." : "grava como ajuste do horário deste dia."}
+                </p>
+              )}
+            </div>
+          )}
+          {(acao === "troca_folga" || (acao === "trabalho" && !semanal)) && (
             <div>
-              <Label>Folgar em (troca)</Label>
+              <Label>{acao === "trabalho" ? "Folgar em (compensação)" : "Folgar em (troca)"}</Label>
               <Select value={folgarEm || "__none__"} onValueChange={(v) => { setFolgarEm(v === "__none__" ? "" : v); reset(); }}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -137,9 +168,20 @@ export function EscalaCellDialog({ open, onClose, onSaved, funcionario: f, data,
           {(acao === "ferias" || acao === "atestado") && (
             <div><Label htmlFor="esc-ate">Até</Label><Input id="esc-ate" type="date" value={ate} min={data} onChange={(e) => { setAte(e.target.value); reset(); }} /></div>
           )}
-          {acao !== "base" && acao !== "remover" && <div><Label htmlFor="esc-mot">Motivo</Label><Input id="esc-mot" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></div>}
+          {!gravaBase && acao !== "remover" && <div><Label htmlFor="esc-mot">Motivo</Label><Input id="esc-mot" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></div>}
+          {validacoes && validacoes.map((v) => {
+            const p = v.pessoas.find((x) => x.funcionario_id === f.id);
+            if (!p) return null;
+            const passou = p.minutos - p.extra_minutos > p.horas_max * 60;
+            return (
+              <p key={v.semana} className="text-sm rounded-md border p-2">
+                Semana de {fmtDia(v.semana)}: <strong className={passou ? "text-red-600" : ""}>{fmtHoras(p.minutos)} de {p.horas_max}h</strong>
+                {" · "}{p.dias} dia(s) de trabalho{p.repousos != null ? ` · ${p.repousos} de repouso` : ""}
+              </p>
+            );
+          })}
           {validacoes && <EscalaViolacoes validacoes={validacoes} somenteNovas />}
-          {(temNovoAviso || acao === "base") && (
+          {(temNovoAviso || gravaBase) && (
             <div><Label htmlFor="esc-just">Justificativa {temNovoAviso ? "(obrigatória para gravar com aviso)" : "(se houver aviso)"}</Label>
               <Textarea id="esc-just" rows={2} value={justificativa} onChange={(e) => setJustificativa(e.target.value)} /></div>
           )}
@@ -148,7 +190,7 @@ export function EscalaCellDialog({ open, onClose, onSaved, funcionario: f, data,
           <Button variant="outline" onClick={onClose} disabled={busy}>Cancelar</Button>
           {acao !== "base" && <Button variant="secondary" onClick={conferir} disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin mr-1" />}Conferir</Button>}
           <Button onClick={salvar} disabled={busy || (acao !== "base" && (!validacoes || temNovoBloqueio || (temNovoAviso && !justificativa.trim())))}>
-            {acao === "base" ? "Salvar horário fixo" : "Salvar"}
+            {gravaBase ? "Salvar horário fixo" : "Salvar"}
           </Button>
         </DialogFooter>
       </DialogContent>
