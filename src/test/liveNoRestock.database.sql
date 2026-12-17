@@ -1,0 +1,84 @@
+-- Banco local descartável, dados sintéticos. Nunca toca a produção.
+\set QUIET on
+CREATE SCHEMA auth;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT '00000000-0000-0000-0000-0000000000aa'::uuid $$;
+CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+CREATE FUNCTION public.has_role(uuid, text) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+CREATE FUNCTION public.has_module_access(uuid, text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+CREATE TABLE events(id uuid, default_store_id uuid);
+CREATE TABLE orders(id serial primary key, event_id uuid, products jsonb, is_paid boolean default false, paid_externally boolean default false, stage text default 'incomplete_order', notes text);
+CREATE TABLE live_presenter_products(event_id uuid, code text, created_at timestamptz default now());
+CREATE TABLE product_color_codes(code text, master_id uuid, color text);
+CREATE TABLE product_variants(id uuid, master_id uuid, size text, color text, gtin text, sku text, is_active boolean, shopify_variant_id text);
+CREATE TABLE pos_stores(id uuid, is_active boolean, is_simulation boolean);
+CREATE TABLE pos_products(id uuid default gen_random_uuid(), store_id uuid, barcode text, sku text, stock numeric);
+CREATE TABLE pos_stock_adjustments(product_id uuid, store_id uuid, movement_type text, sale_event text, sale_id uuid, created_at timestamptz);
+CREATE TABLE pos_sales(id uuid, status text, status_cancelamento text, expedition_stage text, created_at timestamptz);
+CREATE TABLE pos_sale_items(id uuid, sale_id uuid, barcode text, sku text, quantity integer);
+\ir liveNoRestock.migration.sql
+
+\set E '00000000-0000-0000-0000-0000000000e1'
+\set E2 '00000000-0000-0000-0000-0000000000e2'
+\set S '00000000-0000-0000-0000-000000000020'
+INSERT INTO pos_stores VALUES (:'S',true,false);
+INSERT INTO events VALUES (:'E',:'S'),(:'E2',:'S');
+-- SR = sem reposição; NM = normal (vende além do estoque). E2 não tem nenhum sem reposição.
+INSERT INTO live_presenter_products(event_id,code,no_restock) VALUES (:'E','SR',true),(:'E','NM',false),(:'E2','SR',false);
+INSERT INTO product_color_codes VALUES ('SR','00000000-0000-0000-0000-000000000010','Preto'),('NM','00000000-0000-0000-0000-000000000011','Bege');
+INSERT INTO product_variants VALUES
+ ('00000000-0000-0000-0000-000000000136','00000000-0000-0000-0000-000000000010','36',' preto ','G36','SKU-SR-36',true,'111'),
+ ('00000000-0000-0000-0000-000000000137','00000000-0000-0000-0000-000000000010','37','Preto','G37','SKU-SR-37',true,'112'),
+ ('00000000-0000-0000-0000-000000000138','00000000-0000-0000-0000-000000000010','38','Preto','G38','SKU-SR-38',true,null),
+ ('00000000-0000-0000-0000-000000000236','00000000-0000-0000-0000-000000000011','36','Bege','N36','SKU-NM-36',true,'211');
+INSERT INTO pos_products(store_id,barcode,sku,stock) VALUES (:'S','G36','SKU-SR-36',1),(:'S','G37','SKU-SR-37',0),(:'S','G38','SKU-SR-38',2),(:'S','N36','SKU-NM-36',0);
+
+CREATE TABLE res(k text primary key, v text);
+CREATE FUNCTION try(p_k text, p_sql text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE st text; dt text; BEGIN
+  BEGIN EXECUTE p_sql; INSERT INTO res VALUES (p_k,'ok');
+  EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS st = RETURNED_SQLSTATE, dt = PG_EXCEPTION_DETAIL;
+    INSERT INTO res VALUES (p_k, st || '|' || SQLERRM || '|' || COALESCE((dt::jsonb->0->>'key') || '/' || (dt::jsonb->0->>'available') || '/' || (dt::jsonb->0->>'wanted'), '')); END;
+END $$;
+CREATE FUNCTION item(p_vid text, p_qty int DEFAULT 1, p_extra jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('id','x-'||p_vid,'shopifyId','gid://shopify/ProductVariant/'||p_vid,'title','TENIS','variant','Preto / '||p_vid,'quantity',p_qty) || p_extra $$;
+
+-- produto normal sem estoque: continua vendendo
+SELECT try('normal_sem_estoque', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E', jsonb_build_array(item('211'))));
+-- sem reposição com 1 par: vários carrinhos para clientes diferentes, nada é reservado
+SELECT try('carrinho_a', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E', jsonb_build_array(item('111'))));
+SELECT try('carrinho_b', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E', jsonb_build_array(item('111'))));
+SELECT try('carrinho_c', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E', jsonb_build_array(item('111'))));
+-- sem par: barrado na criação
+SELECT try('sem_par', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E', jsonb_build_array(item('111'), item('112'))));
+-- 2 unidades com 1 par: barrado
+SELECT try('qtd_maior', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E', jsonb_build_array(item('111',2))));
+-- adicionar item / aumentar quantidade em carrinho aberto
+SELECT try('adicionar_item', format($q$UPDATE orders SET products = products || %L::jsonb WHERE id = 2$q$, jsonb_build_array(item('112'))));
+SELECT try('aumentar_qtd', format($q$UPDATE orders SET products = %L WHERE id = 2$q$, jsonb_build_array(item('111',2))));
+-- por SKU e por variação do ERP (sem id da Shopify)
+SELECT try('por_sku', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E', '[{"id":"a","shopifyId":"","sku":"SKU-SR-37","title":"T","variant":"37","quantity":1}]'));
+SELECT try('por_erp', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E', '[{"id":"b","shopifyId":"","erp_variant_id":"00000000-0000-0000-0000-000000000137","title":"T","variant":"37","quantity":1}]'));
+SELECT try('erp_com_par', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E', '[{"id":"c","shopifyId":"","erp_variant_id":"00000000-0000-0000-0000-000000000138","title":"T","variant":"38","quantity":2}]'));
+-- exceção confirmada pela equipe: entra e fica carimbada com quem e quando
+SELECT try('excecao', format($q$INSERT INTO orders(event_id,products,notes) VALUES (%L, %L, 'exc')$q$, :'E', jsonb_build_array(item('112',1,'{"stockException":{"confirmed":true,"by":"falso","name":"Ana"}}'))));
+INSERT INTO res SELECT 'excecao_carimbo', (products->0->'stockException'->>'by') || '|' || (products->0->'stockException'->>'name') || '|' || ((products->0->'stockException'->>'at') IS NOT NULL)::text FROM orders WHERE notes='exc';
+-- carrinho que já tinha o item: mexer em outra coisa, remover item ou regravar igual não trava
+SELECT try('outra_coluna', $q$UPDATE orders SET notes='x' WHERE notes='exc'$q$);
+SELECT try('regravar_igual', $q$UPDATE orders SET products = products || '[]'::jsonb, stage='awaiting_payment' WHERE id = 2$q$);
+UPDATE pos_products SET stock = 0 WHERE barcode='G36';
+SELECT try('item_antigo_fica', $q$UPDATE orders SET products = products || '[{"id":"z","shopifyId":"gid://shopify/ProductVariant/211","title":"N","variant":"36","quantity":1}]'::jsonb WHERE id = 2$q$);
+SELECT try('remover_item', $q$UPDATE orders SET products = '[]'::jsonb WHERE id = 3$q$);
+SELECT try('novo_apos_zerar', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E', jsonb_build_array(item('111'))));
+-- pedido pago e live sem nenhum produto "sem reposição" não são conferidos
+SELECT try('pago', format($q$INSERT INTO orders(event_id,products,is_paid) VALUES (%L, %L, true)$q$, :'E', jsonb_build_array(item('112'))));
+SELECT try('outra_live', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E2', jsonb_build_array(item('112'))));
+SELECT try('sem_live', format($q$INSERT INTO orders(event_id,products) VALUES (NULL, %L)$q$, jsonb_build_array(item('112'))));
+-- a conta do painel continua igual e a função interna não é exposta
+INSERT INTO res SELECT 'painel', string_agg(code || ':' || (SELECT string_agg((s->>'size') || '=' || (s->>'available_pairs'), ',') FROM jsonb_array_elements(sizes) s), ' ' ORDER BY code) FROM live_presenter_available_pairs(:'E');
+INSERT INTO res VALUES ('interna_auth', has_function_privilege('authenticated','public._live_presenter_pairs(uuid,text[],integer,integer)','execute')::text),
+ ('interna_anon', has_function_privilege('anon','public._live_presenter_pairs(uuid,text[],integer,integer)','execute')::text),
+ ('painel_auth', has_function_privilege('authenticated','public.live_presenter_available_pairs(uuid,integer,integer)','execute')::text),
+ ('painel_anon', has_function_privilege('anon','public.live_presenter_available_pairs(uuid,integer,integer)','execute')::text);
+\t on
+\a
+SELECT 'RESULT_JSON:' || jsonb_object_agg(k, v)::text FROM res;

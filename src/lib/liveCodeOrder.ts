@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { saveWithStockException } from "@/lib/liveNoRestock";
 import { supabase } from "@/integrations/supabase/client";
 import type { DbOrderProduct, DbOrder } from "@/types/database";
 import { useCustomerStore } from "@/stores/customerStore";
@@ -160,8 +161,9 @@ export async function confirmCodeIntentOrder(eventId: string, intent: CodeIntent
     else if (cond.cashback && !ord.cashback_id) patch.cashback_id = cond.cashback.id;
     if (cond.installment_config && !ord.checkout_installment_config) patch.checkout_installment_config = cond.installment_config;
     await assertLiveRegistrationGate(eventId, ord.customer_id, targetId, options.registrationOverride);
-    const { error: upErr } = await db.from("orders").update(patch).eq("id", targetId);
-    if (upErr) throw upErr;
+    const saved = await saveWithStockException(products as DbOrderProduct[], (list) => db.from("orders").update({ ...patch, products: list }).eq("id", targetId) as PromiseLike<{ error: unknown }>);
+    if (saved.declined) throw new Error("Carrinho não alterado: produto sem reposição");
+    if (saved.error) throw saved.error;
     orderId = targetId;
   } else {
     // Mesmo serviço do modal Novo Pedido: cliente pelo @ (+ telefone) e createOrder.

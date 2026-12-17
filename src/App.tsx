@@ -10,6 +10,7 @@ import Login from "./pages/Login";
 import ResetPassword from "./pages/ResetPassword";
 import NotFound from "./pages/NotFound";
 import { TeamChat } from "./components/TeamChat";
+import { StockExceptionDialog } from "./components/events/StockExceptionDialog";
 import { InstallPrompt } from "./components/InstallPrompt";
 import { StickyNotesFloatingButton } from "./components/sticky-notes/StickyNotesFloatingButton";
 import { SecuritySessionLogger } from "./components/SecuritySessionLogger";
@@ -118,6 +119,7 @@ const App = () => (
         <Toaster />
         <Sonner />
         <InstallPrompt />
+        <StockExceptionDialog />
         <BrowserRouter>
           <SecuritySessionLogger />
           <Suspense fallback={<LazyFallback />}>

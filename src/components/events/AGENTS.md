@@ -1,0 +1,1 @@
+- Live "sem reposição": live_presenter_products.no_restock is enforced only by the orders triggers (live_no_restock_guard, error LNR01) over the shared pair count _live_presenter_pairs; carts never reserve pairs. Client writers of orders.products go through saveWithStockException (src/lib/liveNoRestock.ts) so every channel offers the same explicit exception, stamped server-side.

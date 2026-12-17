@@ -15935,6 +15935,7 @@ export type Database = {
           free_shipping: boolean
           id: string
           interest_free_installments: number | null
+          no_restock: boolean
           offer_price: number | null
           promotion_id: string | null
           updated_at: string
@@ -15949,6 +15950,7 @@ export type Database = {
           free_shipping?: boolean
           id?: string
           interest_free_installments?: number | null
+          no_restock?: boolean
           offer_price?: number | null
           promotion_id?: string | null
           updated_at?: string
@@ -15962,6 +15964,7 @@ export type Database = {
           free_shipping?: boolean
           id?: string
           interest_free_installments?: number | null
+          no_restock?: boolean
           offer_price?: number | null
           promotion_id?: string | null
           updated_at?: string
@@ -34963,6 +34966,20 @@ export type Database = {
       _group_draft_signature: { Args: { p_id: string }; Returns: string }
       _ig_handle_clean: { Args: { p: string }; Returns: string }
       _is_group_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
+      _live_item_key: { Args: { p_item: Json }; Returns: string }
+      _live_item_qty: { Args: { p_item: Json }; Returns: number }
+      _live_presenter_pairs: {
+        Args: {
+          p_codes: string[]
+          p_event_id: string
+          p_limit: number
+          p_offset: number
+        }
+        Returns: {
+          code: string
+          sizes: Json
+        }[]
+      }
       _mobile_can_create: { Args: Record<PropertyKey, never>; Returns: boolean }
       _mobile_check_created: {
         Args: { p_master_id: string; p_variant_ids: string[] }

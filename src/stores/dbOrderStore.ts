@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { saveWithStockException } from '@/lib/liveNoRestock';
 import { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { DbOrder, DbOrderProduct, DbCustomer, DiscountType } from '@/types/database';
@@ -190,11 +191,10 @@ export const useDbOrderStore = create<DbOrderStore>()((set, get) => ({
             else merged.push(p);
           }
           if (products.length > 0) {
-            const { error: upErr } = await supabase
-              .from('orders')
-              .update({ products: productsToJson(merged) })
-              .eq('id', open.id);
-            if (upErr) throw upErr;
+            const saved = await saveWithStockException(merged, (list) => supabase.from('orders').update({ products: productsToJson(list) }).eq('id', open.id));
+            if (saved.declined) return null;
+            if (saved.error) throw saved.error;
+            merged.splice(0, merged.length, ...saved.products);
           }
           const order = {
             ...open,
@@ -218,12 +218,12 @@ export const useDbOrderStore = create<DbOrderStore>()((set, get) => ({
 
       // Shipping is now calculated dynamically at checkout — no longer applied from event config
 
-      const { data, error } = await supabase
+      const { data, error, declined } = await saveWithStockException(products, (list) => supabase
         .from('orders')
         .insert({
           event_id: eventId,
           customer_id: customer.id,
-          products: productsToJson(products),
+          products: productsToJson(list),
           stage: 'incomplete_order',
           free_shipping: false,
           shipping_cost: 0,
@@ -232,8 +232,9 @@ export const useDbOrderStore = create<DbOrderStore>()((set, get) => ({
           *,
           customer:customers(*)
         `)
-        .single();
+        .single());
 
+      if (declined) return null;
       if (error) throw error;
 
       // Generate transparent checkout link using the new order ID
@@ -294,12 +295,12 @@ export const useDbOrderStore = create<DbOrderStore>()((set, get) => ({
         dbUpdates.products = productsToJson(updates.products);
       }
 
-      const { data, error } = await supabase
+      const { data, error } = await saveWithStockException(updates.products || [], (list) => supabase
         .from('orders')
-        .update(dbUpdates)
+        .update(updates.products ? { ...dbUpdates, products: productsToJson(list as DbOrderProduct[]) } : dbUpdates)
         .eq('id', orderId)
         .select('*')
-        .maybeSingle();
+        .maybeSingle());
 
       if (error) throw error;
       if (!data) {
@@ -506,16 +507,14 @@ export const useDbOrderStore = create<DbOrderStore>()((set, get) => ({
     }
 
     try {
-      const { error } = await supabase
-        .from('orders')
-        .update({ products: productsToJson(newProducts) })
-        .eq('id', orderId);
-
-      if (error) throw error;
+      const saved = await saveWithStockException(newProducts, (list) => supabase.from('orders').update({ products: productsToJson(list) }).eq('id', orderId));
+      if (saved.declined) return;
+      if (saved.error) throw saved.error;
+      const savedProducts = saved.products;
       
       set((state) => ({
         orders: state.orders.map((o) => 
-          o.id === orderId ? { ...o, products: newProducts } : o
+          o.id === orderId ? { ...o, products: savedProducts } : o
         )
       }));
 
@@ -541,16 +540,14 @@ export const useDbOrderStore = create<DbOrderStore>()((set, get) => ({
     const newProducts = order.products.filter((p) => p.id !== productId);
 
     try {
-      const { error } = await supabase
-        .from('orders')
-        .update({ products: productsToJson(newProducts) })
-        .eq('id', orderId);
-
-      if (error) throw error;
+      const saved = await saveWithStockException(newProducts, (list) => supabase.from('orders').update({ products: productsToJson(list) }).eq('id', orderId));
+      if (saved.declined) return;
+      if (saved.error) throw saved.error;
+      const savedProducts = saved.products;
       
       set((state) => ({
         orders: state.orders.map((o) => 
-          o.id === orderId ? { ...o, products: newProducts } : o
+          o.id === orderId ? { ...o, products: savedProducts } : o
         )
       }));
 
@@ -580,16 +577,14 @@ export const useDbOrderStore = create<DbOrderStore>()((set, get) => ({
     );
 
     try {
-      const { error } = await supabase
-        .from('orders')
-        .update({ products: productsToJson(newProducts) })
-        .eq('id', orderId);
-
-      if (error) throw error;
+      const saved = await saveWithStockException(newProducts, (list) => supabase.from('orders').update({ products: productsToJson(list) }).eq('id', orderId));
+      if (saved.declined) return;
+      if (saved.error) throw saved.error;
+      const savedProducts = saved.products;
       
       set((state) => ({
         orders: state.orders.map((o) => 
-          o.id === orderId ? { ...o, products: newProducts } : o
+          o.id === orderId ? { ...o, products: savedProducts } : o
         )
       }));
     } catch (error) {

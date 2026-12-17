@@ -1,0 +1,38 @@
+import { execFileSync } from 'node:child_process';
+import { beforeAll, describe, expect, it } from 'vitest';
+
+// Produtos "sem reposição" da live: a SQL da migração roda em PostgreSQL descartável, nunca na produção.
+describe('Live: produto sem reposição só entra em carrinho com par', () => {
+  let r: Record<string, string> = {};
+  beforeAll(() => {
+    const out = execFileSync('bash', ['src/test/runLiveShownReappear.sh', 'liveNoRestock.database.sql'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000 });
+    const line = out.split('\n').find((l) => l.trim().startsWith('RESULT_JSON:'));
+    if (!line) throw new Error('simulação SQL sem resultado');
+    r = JSON.parse(line.trim().slice('RESULT_JSON:'.length));
+  }, 120_000);
+
+  it('produto normal continua vendendo além do estoque', () => { expect(r.normal_sem_estoque).toBe('ok'); });
+  it('com 1 par, vários carrinhos para clientes diferentes: carrinho não reserva', () => {
+    expect([r.carrinho_a, r.carrinho_b, r.carrinho_c]).toEqual(['ok', 'ok', 'ok']);
+  });
+  it('sem par daquele número: barrado ao criar, ao adicionar item e ao aumentar a quantidade', () => {
+    expect(r.sem_par).toContain('LNR01'); expect(r.adicionar_item).toContain('/0/1');
+    expect(r.qtd_maior).toContain('/1/2'); expect(r.aumentar_qtd).toContain('/1/2'); expect(r.novo_apos_zerar).toContain('/0/1');
+  });
+  it('reconhece o item pelo SKU e pela variação do ERP', () => {
+    expect(r.por_sku).toContain('LNR01'); expect(r.por_erp).toContain('LNR01'); expect(r.erp_com_par).toBe('ok');
+  });
+  it('exceção confirmada entra e o servidor registra quem e quando', () => {
+    expect(r.excecao).toBe('ok'); expect(r.excecao_carimbo).toBe('00000000-0000-0000-0000-0000000000aa|Ana|true');
+  });
+  it('item que já estava no carrinho não trava outras alterações nem a remoção', () => {
+    expect([r.outra_coluna, r.regravar_igual, r.item_antigo_fica, r.remover_item]).toEqual(['ok', 'ok', 'ok', 'ok']);
+  });
+  it('pedido pago, live sem produto marcado e pedido fora de live não são conferidos', () => {
+    expect([r.pago, r.outra_live, r.sem_live]).toEqual(['ok', 'ok', 'ok']);
+  });
+  it('a conta de pares do painel segue igual e a função interna não é exposta', () => {
+    expect(r.painel).toBe('NM:36=0 SR:36=0,37=0,38=2');
+    expect([r.interna_auth, r.interna_anon, r.painel_anon, r.painel_auth]).toEqual(['false', 'false', 'false', 'true']);
+  });
+});

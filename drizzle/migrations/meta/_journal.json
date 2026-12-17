@@ -3354,6 +3354,13 @@
       "when": 1797542957753,
       "tag": "0478_nfe_received_sefaz_tab",
       "breakpoints": true
+    },
+    {
+      "idx": 479,
+      "version": "7",
+      "when": 1797545339996,
+      "tag": "0479_live_no_restock_guard",
+      "breakpoints": true
     }
   ]
 }

@@ -57,6 +57,7 @@ interface PreparedRow {
   interest_free_installments: number | null;
   available_sizes: string[] | null;
   promotion_id: string | null;
+  no_restock: boolean;
   created_at: string;
 }
 interface ShownRow {
@@ -93,6 +94,8 @@ interface BoardRow extends CodeRow {
   interest_free_installments: number | null;
   available_sizes: string[] | null;
   promotion_id: string | null;
+  /** Sem reposição: só entra em carrinho com par em estoque. */
+  no_restock: boolean;
   sizes: string[];
   shown_at: string | null;
   shown_by: string | null;
@@ -147,7 +150,7 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
     if (source === null) return;
     const [preparedRes, shownRes] = await Promise.all([
       db.from("live_presenter_products")
-        .select("id,code,offer_price,free_shipping,interest_free_installments,available_sizes,promotion_id,created_at")
+        .select("id,code,offer_price,free_shipping,interest_free_installments,available_sizes,promotion_id,no_restock,created_at")
         .eq("event_id", eventId).order("created_at").limit(200),
       db.from("v_live_shown_products")
         .select("id,code,shown_at,shown_by,source,is_current,stopped_at,product_name,color,sale_price,shopify_ok")
@@ -213,6 +216,7 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
         interest_free_installments: p.interest_free_installments,
         available_sizes: p.available_sizes,
         promotion_id: p.promotion_id,
+        no_restock: !!p.no_restock,
         sizes: sizeMap.get(presenterVariantKey(product.master_id, product.color)) || [],
         shown_at: s?.shown_at || null,
         shown_by: s?.shown_by || null,
@@ -238,6 +242,7 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
         interest_free_installments: null,
         available_sizes: null,
         promotion_id: null,
+        no_restock: false,
         sizes: sizeMap.get(presenterVariantKey(product.master_id, product.color)) || [],
         shown_at: s.shown_at,
         shown_by: s.shown_by,
@@ -249,7 +254,7 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
       || Number(!!b.preparedId) - Number(!!a.preparedId)
       || (a.preparedAt || a.shown_at || "").localeCompare(b.preparedAt || b.shown_at || ""));
     const key = merged.map((r) => [r.id, r.is_current, r.offer_price, r.free_shipping,
-      r.interest_free_installments, r.promotion_id, JSON.stringify(r.available_sizes), r.sizes.join(","),
+      r.interest_free_installments, r.promotion_id, r.no_restock, JSON.stringify(r.available_sizes), r.sizes.join(","),
       r.shown_at, r.shopify_ok, imageCache.current.get(r.code) || ""].join(":")).join("|");
     merged.forEach((r) => { r.image = imageCache.current.get(r.code) || null; });
     if (key !== lastKey.current) { lastKey.current = key; setRows(merged); }
@@ -336,6 +341,19 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
     if (error) { toast.error("Não foi possível parar: " + error.message); return; }
     toast.success(`${row.code} saiu do overlay e continua na lista`);
     load();
+  };
+
+  const toggleNoRestock = async (row: BoardRow, value: boolean) => {
+    if (!row.preparedId) return;
+    setBusy(`restock:${row.code}`);
+    setRows((current) => current.map((item) => item.code === row.code ? { ...item, no_restock: value } : item));
+    const { error } = await db.from("live_presenter_products")
+      .update({ no_restock: value, updated_at: new Date().toISOString() }).eq("id", row.preparedId);
+    setBusy(null);
+    if (error) {
+      toast.error("Não foi possível salvar: " + error.message);
+      load();
+    } else toast.success(value ? `${row.code}: só vende com par em estoque` : `${row.code}: volta a vender além do estoque`);
   };
 
   const toggleSize = async (row: BoardRow, size: string) => {
@@ -607,6 +625,13 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
                         })}
                       </div>
                     </div>
+                  )}
+                  {r.preparedId && (
+                    <label className={cn("mt-2 flex cursor-pointer items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-xs font-semibold",
+                      r.no_restock ? "border-destructive/50 bg-destructive/10 text-destructive" : "text-muted-foreground")}>
+                      <span>{r.no_restock ? "Sem reposição: só vende com par" : "Vende além do estoque"}</span>
+                      <Switch checked={r.no_restock} disabled={busy === `restock:${r.code}`} onCheckedChange={(value) => toggleNoRestock(r, value)} aria-label={`Sem reposição ${r.code}`} />
+                    </label>
                   )}
                   {r.is_current ? (
                     <Button size="sm" variant="outline" className="mt-2 h-7 w-full gap-1 text-xs" disabled={busy === r.code} onClick={() => stop(r)} aria-label={`Parar apresentação ${r.code}`}>
