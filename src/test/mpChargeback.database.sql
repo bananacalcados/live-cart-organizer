@@ -49,6 +49,7 @@ ALTER TABLE public.payment_splits ADD COLUMN gateway_tx_id text;
 ALTER TABLE public.pos_checkout_attempts ADD COLUMN transaction_id text, ADD COLUMN created_at timestamptz DEFAULT now();
 CREATE TABLE public.gateway_refunds(id uuid DEFAULT gen_random_uuid(),payment_id text,source text,source_id uuid);
 \ir ../../drizzle/migrations/0455_mp_chargeback_parte1.sql
+\ir ../../drizzle/migrations/0456_mp_chargeback_adota_manual.sql
 CREATE TRIGGER trg_chargebacks_normalize BEFORE INSERT OR UPDATE ON public.chargebacks FOR EACH ROW EXECUTE FUNCTION chargebacks_normalize();
 CREATE TRIGGER trg_log_chargeback_event BEFORE INSERT OR DELETE OR UPDATE ON public.chargebacks FOR EACH ROW EXECUTE FUNCTION log_chargeback_event();
 GRANT ALL ON public.chargebacks, public.chargeback_events TO authenticated;
@@ -121,6 +122,27 @@ BEGIN
   ASSERT NOT (r2->>'banned')::boolean AND (SELECT NOT blocked FROM chargebacks WHERE id=c.id), 'não rebloqueia';
 END $$;
 
+-- 7b) chargeback já lançado à mão para a venda: completa a mesma linha, não duplica nem mexe no bloqueio
+INSERT INTO pos_sales(id,customer_name,customer_phone,mercadopago_payment_id,status,total) VALUES
+ ('bbbbbbbb-0000-0000-0000-0000000000a1','Cliente Manual','5533999990021','9101','completed',300),
+ ('bbbbbbbb-0000-0000-0000-0000000000a2','Cliente Livre','5533999990022','9102','completed',310);
+INSERT INTO chargebacks(source,customer_name,customer_phone,amount,pos_sale_id,blocked) VALUES
+ ('pos','Nome Digitado','5533999990021',300,'bbbbbbbb-0000-0000-0000-0000000000a1',true),
+ ('pos','Sem Bloqueio','5533999990022',310,'bbbbbbbb-0000-0000-0000-0000000000a2',false);
+DO $$ DECLARE r jsonb; r2 jsonb; n int; c chargebacks%ROWTYPE; BEGIN
+  SELECT count(*) INTO n FROM customer_purchase_bans;
+  r := mp_chargeback_register('{"case_id":"901","payment_id":"9101","amount":300,"mp_status":"charged_back"}');
+  SELECT * INTO c FROM chargebacks WHERE id=(r->>'id')::uuid;
+  ASSERT (r->>'adopted_manual')::boolean AND NOT (r->>'created')::boolean AND NOT (r->>'banned')::boolean, 'adota manual: '||r;
+  ASSERT c.source='pos' AND c.customer_name='Nome Digitado' AND c.mp_payment_id='9101' AND c.mp_case_id='901' AND c.match_status='matched' AND c.blocked AND c.auto_ban_id IS NULL, 'linha manual completada';
+  ASSERT (SELECT count(*) FROM chargebacks WHERE pos_sale_id='bbbbbbbb-0000-0000-0000-0000000000a1')=1, 'uma linha só por venda';
+  r2 := mp_chargeback_register('{"case_id":"901","payment_id":"9101","mp_status":"reimbursed"}');
+  ASSERT r2->>'id'=r->>'id' AND (SELECT count(*) FROM chargebacks WHERE pos_sale_id='bbbbbbbb-0000-0000-0000-0000000000a1')=1, 'repetição segue na mesma linha';
+  r := mp_chargeback_register('{"payment_id":"9102","amount":310}');
+  ASSERT (r->>'adopted_manual')::boolean AND NOT (r->>'banned')::boolean AND (SELECT NOT blocked AND auto_ban_id IS NULL FROM chargebacks WHERE id=(r->>'id')::uuid), 'manual sem bloqueio continua sem bloqueio';
+  ASSERT (SELECT count(*) FROM customer_purchase_bans)=n, 'adoção não cria bloqueio';
+END $$;
+
 -- 8) equipe: registro manual continua, campos do Mercado Pago recusados; chamada direta recusada
 SELECT set_config('request.jwt.claim.role','authenticated',false);
 SET ROLE authenticated;
@@ -137,5 +159,6 @@ DO $$ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 UPDATE chargebacks SET contact_notes='ok' WHERE mp_case_id='888';
+UPDATE chargebacks SET status='contacted', blocked=false WHERE mp_case_id='901';
 RESET ROLE;
 SELECT 'mp chargeback OK' AS resultado, count(*) AS linhas, count(*) FILTER (WHERE match_status='matched') AS casados FROM chargebacks WHERE source='mercadopago';

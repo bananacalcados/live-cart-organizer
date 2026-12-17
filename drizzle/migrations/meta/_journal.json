@@ -3193,6 +3193,13 @@
       "when": 1797510473124,
       "tag": "0455_mp_chargeback_parte1",
       "breakpoints": true
+    },
+    {
+      "idx": 456,
+      "version": "7",
+      "when": 1797511710888,
+      "tag": "0456_mp_chargeback_adota_manual",
+      "breakpoints": true
     }
   ]
 }
