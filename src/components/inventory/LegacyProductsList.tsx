@@ -17,7 +17,7 @@ import {
 import {
   Plus, Search, Package, Store as StoreIcon, Loader2, Pencil, RefreshCw,
   Boxes, Tag, Unlink, MoreVertical, ChevronRight, ChevronDown, GitMerge,
-  ShoppingBag, Link2, FolderPlus, Trash2, Save,
+  ShoppingBag, Link2, FolderPlus, Trash2, Save, ImagePlus,
 } from "lucide-react";
 import { ProductMasterForm } from "./ProductMasterForm";
 import { ProductEditDialog } from "./ProductEditDialog";
@@ -369,7 +369,8 @@ export function LegacyProductsList() {
     try {
       const { data, error } = await supabase.functions.invoke("create-master-product-shopify", { body: { master_id: masterId } });
       if (error) throw error;
-      toast.success("Criado na Shopify! ID: " + (data?.shopify_product_id || "?"));
+      toast.success("Criado na Shopify! ID: " + (data?.shopify_product_id || "?") + (data?.photos_sent ? ` · ${data.photos_sent} foto(s) enviada(s)` : ""));
+      if (data?.photos_error) toast.warning("Produto criado, mas as fotos não foram: " + data.photos_error, { duration: 12000 });
       load();
     } catch (err: any) {
       toast.error("Erro ao criar na Shopify: " + err.message);
@@ -386,6 +387,29 @@ export function LegacyProductsList() {
       load();
     } catch (err: any) {
       toast.error("Erro ao desvincular: " + err.message);
+    } finally { setSendingTo(null); }
+  }
+
+  async function pushPhotosToShopify(masterId: string) {
+    const call = async (dryRun: boolean) => {
+      const { data, error } = await supabase.functions.invoke("push-photos-to-shopify", { body: { master_id: masterId, dry_run: dryRun } });
+      if (error) {
+        let detail = error.message;
+        try { const body = await (error as any).context?.json?.(); detail = body?.error || detail; } catch { /* keep generic */ }
+        throw new Error(detail);
+      }
+      return data as any;
+    };
+    setSendingTo(masterId);
+    try {
+      const preview = await call(true);
+      if (!preview?.to_send) { toast.info(preview?.message || "Nenhuma foto nova para enviar. As fotos do cadastro já estão na Shopify."); return; }
+      const colors = Object.entries(preview.by_color || {}).map(([color, n]) => `${color}: ${n}`).join(", ");
+      if (!confirm(`Enviar ${preview.to_send} foto(s) para "${preview.shopify_product_name}" na Shopify?\n${colors}\n\nO anúncio já tem ${preview.already_there} foto(s); nenhuma delas será apagada ou trocada.`)) return;
+      const result = await call(false);
+      toast.success(result?.message || "Fotos enviadas para a Shopify", { duration: 8000 });
+    } catch (err: any) {
+      toast.error("Erro ao enviar fotos: " + err.message, { duration: 12000 });
     } finally { setSendingTo(null); }
   }
 
@@ -785,6 +809,9 @@ export function LegacyProductsList() {
                                   <>
                                     <DropdownMenuItem onClick={() => updateShopify(p.id)}>
                                       <RefreshCw className="h-3.5 w-3.5 mr-2" /> Atualizar dados
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem onClick={() => pushPhotosToShopify(p.id)}>
+                                      <ImagePlus className="h-3.5 w-3.5 mr-2" /> Enviar fotos (só acrescenta, não apaga)
                                     </DropdownMenuItem>
                                     <DropdownMenuItem onClick={() => syncStock(p.id)}>
                                       <Boxes className="h-3.5 w-3.5 mr-2" /> Enviar para a Shopify (cria cores/tamanhos novos e envia o saldo atual do ERP)

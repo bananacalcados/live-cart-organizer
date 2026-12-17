@@ -1,5 +1,6 @@
 import { withAccessLog } from "../_shared/withAccessLog.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { pushColorPhotos } from "../_shared/shopify-photo-push.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -172,12 +173,22 @@ Deno.serve(withAccessLog("create-master-product-shopify", async (req) => {
     }
 
 
+    // Fotos por cor sobem junto com o produto novo; uma falha aqui nunca desfaz a criação.
+    let photos: Record<string, unknown> = { success: false, sent: 0 };
+    try {
+      photos = await pushColorPhotos(supabase, master_id, false);
+    } catch (photoErr) {
+      photos = { success: false, sent: 0, error: photoErr instanceof Error ? photoErr.message : "Fotos não enviadas" };
+    }
+
     return new Response(
       JSON.stringify({
         success: true,
         shopify_product_id: shopifyProductId,
         variants_count: respVariants.length,
         skipped_duplicates: skippedCombos,
+        photos_sent: Number(photos.sent) || 0,
+        photos_error: photos.success ? null : (photos.error ?? null),
 
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }

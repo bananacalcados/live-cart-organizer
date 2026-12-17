@@ -24867,6 +24867,7 @@ export type Database = {
           master_id: string
           photo_id: string
           position: number
+          shopify_sent_product_id: string | null
           source: string
           url_full: string
           url_medium: string
@@ -24884,6 +24885,7 @@ export type Database = {
           master_id: string
           photo_id: string
           position?: number
+          shopify_sent_product_id?: string | null
           source?: string
           url_full: string
           url_medium: string
@@ -24900,6 +24902,7 @@ export type Database = {
           master_id?: string
           photo_id?: string
           position?: number
+          shopify_sent_product_id?: string | null
           source?: string
           url_full?: string
           url_medium?: string

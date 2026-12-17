@@ -3165,6 +3165,13 @@
       "when": 1797470295682,
       "tag": "0451_campanha_por_tamanho_rotina",
       "breakpoints": true
+    },
+    {
+      "idx": 452,
+      "version": "7",
+      "when": 1797474393566,
+      "tag": "0452_fotos_por_cor_enviadas_shopify",
+      "breakpoints": true
     }
   ]
 }

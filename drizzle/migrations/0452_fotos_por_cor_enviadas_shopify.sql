@@ -1,0 +1,2 @@
+ALTER TABLE public.product_color_photos ADD COLUMN IF NOT EXISTS shopify_sent_product_id text;
+COMMENT ON COLUMN public.product_color_photos.shopify_sent_product_id IS 'Anúncio Shopify que já recebeu esta foto (reserva feita antes do envio; evita foto duplicada).';
