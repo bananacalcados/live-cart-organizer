@@ -2,6 +2,7 @@
 \ir sizeCampaign.database.sql
 \ir ../../drizzle/migrations/0472_campanha_tamanho_fotos_no_whatsapp.sql
 \ir ../../drizzle/migrations/0473_campanha_tamanho_fotos_jpg.sql
+\ir ../../drizzle/migrations/0474_campanha_tamanho_fotos_teste_repetido.sql
 
 DO $$ DECLARE adm text:='aaaaaaaa-1111-4000-8000-000000000001'; inst uuid:='99999999-0000-4000-8000-000000000001';
  rid uuid; ev uuid; j jsonb; m1 uuid; m2 uuid; mt uuid; f uuid; n integer; hoje date := current_date; d uuid := gen_random_uuid();
@@ -99,6 +100,13 @@ BEGIN
  INSERT INTO campanha_oferta_publico(campanha,event_id,tamanho,phone,phone_key,nome,classificacao,grupo,dispatch_id)
  VALUES('foto-3',ev,'36','5533988882222','3388882222','Dono','quente','envio',d) RETURNING id INTO m2;
  IF jsonb_array_length(campanha_oferta_fotos_reservar(m2)->'fotos')<>3 THEN RAISE EXCEPTION 'foto de teste bloqueou envio real'; END IF;
+
+ -- 6b) Segundo teste no mesmo dia, mesmo telefone: recebe fotos de novo (o teste se comporta como cliente nova).
+ PERFORM set_config('prova.uid', adm, false);
+ j := campanha_tamanho_teste(rid, '33988882222', '36');
+ PERFORM set_config('prova.uid', '', false);
+ IF (j->>'token')::uuid <> mt OR (SELECT fotos_at IS NOT NULL OR fotos_enviadas<>0 FROM campanha_oferta_publico WHERE id=mt) THEN RAISE EXCEPTION 'teste repetido não zerou as fotos'; END IF;
+ IF campanha_oferta_fotos_reservar(mt)->>'modo'<>'fotos' THEN RAISE EXCEPTION 'segundo teste não recebe fotos'; END IF;
 
  -- 7) Texto de cliente real: só com a mensagem da campanha enviada nas últimas 48h e sem resposta anterior.
  IF (campanha_oferta_texto_pendente('5533988881111', inst)->>'ok')::boolean THEN RAISE EXCEPTION 'texto aceito sem envio comprovado'; END IF;

@@ -3319,6 +3319,13 @@
       "when": 1797532929648,
       "tag": "0473_campanha_tamanho_fotos_jpg",
       "breakpoints": true
+    },
+    {
+      "idx": 474,
+      "version": "7",
+      "when": 1797533673255,
+      "tag": "0474_campanha_tamanho_fotos_teste_repetido",
+      "breakpoints": true
     }
   ]
 }

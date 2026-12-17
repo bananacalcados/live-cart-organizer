@@ -127,3 +127,7 @@ Custo no recebimento: uma busca pequena no banco para cada mensagem recebida que
 - Em aberto: a resposta por botão não é amarrada à mensagem exata da campanha (vale a última campanha da cliente em 30 dias na mesma instância); resolver antes de escalar.
 
 Migrações: `0472_campanha_tamanho_fotos_no_whatsapp`, `0473_campanha_tamanho_fotos_jpg`.
+
+## Revisão independente (fotos)
+- Corrigido (`0474`): repetir o teste individual no mesmo dia com o mesmo telefone não mandava as fotos de novo.
+- Em aberto: (a) o recebimento espera a busca pequena no banco antes de seguir, só para mensagens "sim/quero/👍"; (b) não foi conferido se outra automação (assistente de IA, bots) também responde ao mesmo "sim" — conferir no primeiro teste real.
