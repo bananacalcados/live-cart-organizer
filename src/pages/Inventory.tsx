@@ -11,7 +11,7 @@ import { InventoryVerification } from "@/components/inventory/InventoryVerificat
 import { InventoryPosDivergences } from "@/components/inventory/InventoryPosDivergences";
 import { ProductCaptureTab } from "@/components/inventory/ProductCaptureTab";
 import { ProductsList } from "@/components/inventory/ProductsList";
-import { NfeImporter } from "@/components/inventory/NfeImporter";
+import { NfeEntryTabs } from "@/components/inventory/NfeEntryTabs";
 import { ShopifyLinkManager } from "@/components/inventory/ShopifyLinkManager";
 import { SaleUnmatchedItems } from "@/components/inventory/SaleUnmatchedItems";
 import { InventoryDashboard } from "@/components/inventory/InventoryDashboard";
@@ -206,7 +206,7 @@ export default function Inventory() {
   const [cloneScanQty, setCloneScanQty] = useState(1);
   const [activeTab, setActiveTab] = useState("counting");
   const [pastCounts, setPastCounts] = useState<InventoryCount[]>([]);
-  const [inventoryMode, setInventoryMode] = useState<"dashboard" | "health" | "analytics" | "ai" | "bulk" | "stock" | "capture" | "products" | "nfe" | "labels" | "cycles" | "shopify" | "depara" | "divergencias">("dashboard");
+  const [inventoryMode, setInventoryMode] = useState<"dashboard" | "health" | "analytics" | "ai" | "bulk" | "stock" | "capture" | "products" | "nfe" | "labels" | "cycles" | "shopify" | "depara" | "divergencias">(() => new URLSearchParams(window.location.search).get("modo") === "nfe" ? "nfe" : "dashboard");
 
   // Unknown barcode states
   const [unresolvedBarcodes, setUnresolvedBarcodes] = useState<UnresolvedBarcode[]>([]);
@@ -1416,7 +1416,7 @@ export default function Inventory() {
         ) : inventoryMode === "products" ? (
           <ProductsList />
         ) : inventoryMode === "nfe" ? (
-          <NfeImporter />
+          <NfeEntryTabs />
         ) : inventoryMode === "labels" ? (
           <div className="space-y-3"><LabelPrintQueue /><LabelBatchesHistory stores={stores} initialStoreId={selectedStoreId} /></div>
         ) : inventoryMode === "cycles" ? (

@@ -5,3 +5,4 @@
 - PDV price follows catalog via DB triggers; variant overrides equal/0/blank become NULL. Screens never push prices to pos_products.
 - Photo editor: crops/resizes only through the owner photo service /api/edit (src/lib/productPhotoEdit.ts, 400ms debounced aborting preview); results are saved as new rows with source=edit and the original is never touched.
 - Label print queue: stock_label_print_queue/jobs per store+sheet; writes only via label_queue_* RPCs and plan math in src/lib/labels/printQueue.ts, because apply_stock_label_batch must keep applying stock immediately while only printing is deferred.
+- Notas da SEFAZ: "Lançar no estoque" só entrega o XML ao NfeImporter (mesmo fluxo do arquivo enviado à mão); a trava de duplicidade é a chave única de purchase_invoices e os triggers de nfe_received marcam/desmarcam "Já lançada" nos dois sentidos, então a tela nunca grava estoque_status. Lista só pela RPC nfe_received_list (1 chamada ao abrir, 50 por página).

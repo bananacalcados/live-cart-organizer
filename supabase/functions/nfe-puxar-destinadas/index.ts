@@ -4,13 +4,18 @@
 // da conta está ativo; sem ele a busca responde normalmente, mas sem NF-e.
 // - sem body / {company_id}: busca (cron diário ou botão);
 // - {action:"status"}: última busca e quando a próxima é permitida;
-// - {action:"fetch_xml", nfe_received_id}: baixa o XML completo de uma nota.
+// - {action:"fetch_xml", nfe_received_id}: baixa o XML completo de uma nota;
+// - {action:"file", nfe_received_id, kind: xml|danfe}: link temporário do arquivo (baixa na hora se faltar);
+// - {action:"zip", company_id, from, to}: junta os XMLs do período em lotes pequenos e devolve o link do zip.
+// Os arquivos ficam no bucket privado; o token do Brasil NFe nunca sai do servidor.
 // Nunca manifesta nada: ciência e demais manifestações só saem por ação de um usuário (nfe-manifestar).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { z } from "https://esm.sh/zod@3.23.8";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { zipSync } from "npm:fflate@0.8.2";
 import { withAccessLog } from "../_shared/withAccessLog.ts";
 import { requireStaffOrInternal } from "../_shared/staff-or-internal.ts";
+import { authenticateCronRequest } from "../_shared/cron-auth.ts";
 import {
   BRASILNFE_FISCAL, decodeArquivo, digits, looksLikeNfeXml, mapNotas, MAX_XML_PER_RUN, MIN_INTERVAL_MS, searchWindow,
 } from "../_shared/fiscal/nfe-recebidas.ts";
@@ -21,9 +26,13 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
 const Body = z.object({
-  action: z.enum(["sync", "status", "fetch_xml"]).default("sync"),
+  action: z.enum(["sync", "status", "fetch_xml", "file", "zip"]).default("sync"),
   company_id: z.string().uuid().optional(),
   nfe_received_id: z.string().uuid().optional(),
+  kind: z.enum(["xml", "danfe"]).optional(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  force: z.boolean().optional(),
 }).strict();
 
 type Company = { id: string; cnpj: string; ambiente_nfe: string | null; brasilnfe_token: string | null };
@@ -44,12 +53,78 @@ async function downloadXml(supabase: any, company: Company, row: { id: string; c
   if (!r.ok) throw new Error(`Brasil NFe respondeu ${r.status} ao baixar o XML`);
   const bytes = decodeArquivo(r.text);
   if (!bytes || !looksLikeNfeXml(bytes)) return false;
-  const path = `recebidas/${company.id}/${row.chave_acesso}.xml`;
+  const path = xmlPath(company.id, row.chave_acesso);
   const { error } = await supabase.storage.from(XML_BUCKET)
     .upload(path, new Blob([bytes], { type: "application/xml" }), { upsert: true, contentType: "application/xml" });
   if (error) throw new Error(`guardar XML: ${error.message}`);
   await supabase.from("nfe_received").update({ xml_path: path, xml_baixado_em: new Date().toISOString() }).eq("id", row.id);
   return true;
+}
+
+const xmlPath = (companyId: string, chave: string) => `recebidas/${companyId}/${chave}.xml`;
+const danfePath = (companyId: string, chave: string) => `recebidas/${companyId}/${chave}.pdf`;
+
+async function stored(supabase: any, path: string): Promise<boolean> {
+  const i = path.lastIndexOf("/");
+  const { data } = await supabase.storage.from(XML_BUCKET).list(path.slice(0, i), { search: path.slice(i + 1), limit: 1 });
+  return (data || []).some((f: any) => f.name === path.slice(i + 1));
+}
+
+/** DANFE em PDF, guardado fora do banco. Devolve false quando o provedor não tem o arquivo. */
+async function ensureDanfe(supabase: any, company: Company, chave: string): Promise<boolean> {
+  const path = danfePath(company.id, chave);
+  if (await stored(supabase, path)) return true;
+  const r = await provider(company, "ObterArquivoNotaFiscal", { ChaveNF: chave, FileType: 2, TipoDocumentoFiscal: 0 });
+  if (!r.ok) throw new Error(`Brasil NFe respondeu ${r.status} ao baixar o DANFE`);
+  const bytes = decodeArquivo(r.text);
+  if (!bytes || new TextDecoder().decode(bytes.subarray(0, 5)) !== "%PDF-") return false;
+  const { error } = await supabase.storage.from(XML_BUCKET)
+    .upload(path, new Blob([bytes], { type: "application/pdf" }), { upsert: true, contentType: "application/pdf" });
+  if (error) throw new Error(`guardar DANFE: ${error.message}`);
+  return true;
+}
+
+const MAX_ZIP_NOTAS = 500;
+const spDay = (d: string, end = false) => new Date(`${d}T${end ? "23:59:59.999" : "00:00:00"}-03:00`).toISOString();
+
+/** Zip dos XMLs do período: cada chamada baixa no máximo um lote do provedor; só monta o zip quando não falta nada (ou com force). */
+async function zipPeriod(supabase: any, company: Company, from: string, to: string, force: boolean) {
+  const { data: rows, error } = await supabase.from("nfe_received")
+    .select("id, chave_acesso, xml_path").eq("company_id", company.id)
+    .gte("data_emissao", spDay(from)).lte("data_emissao", spDay(to, true))
+    .order("data_emissao", { ascending: true }).order("id").limit(MAX_ZIP_NOTAS + 1);
+  if (error) throw new Error(error.message);
+  if (!rows?.length) return { ok: false, error: "Nenhuma nota nesse período." };
+  if (rows.length > MAX_ZIP_NOTAS) return { ok: false, error: `Período com mais de ${MAX_ZIP_NOTAS} notas. Escolha um período menor.` };
+
+  let faltam = rows.filter((x: any) => !x.xml_path);
+  if (faltam.length && !force) {
+    let baixados = 0;
+    for (const x of faltam.slice(0, MAX_XML_PER_RUN)) {
+      if (await downloadXml(supabase, company, x)) { x.xml_path = xmlPath(company.id, x.chave_acesso); baixados++; }
+    }
+    faltam = rows.filter((x: any) => !x.xml_path);
+    if (faltam.length) return { ok: true, done: false, total: rows.length, prontos: rows.length - faltam.length, faltam: faltam.length, baixados };
+  }
+
+  const files: Record<string, Uint8Array> = {};
+  const ready = rows.filter((x: any) => x.xml_path);
+  for (let i = 0; i < ready.length; i += 10) {
+    await Promise.all(ready.slice(i, i + 10).map(async (x: any) => {
+      const { data, error: dErr } = await supabase.storage.from(XML_BUCKET).download(x.xml_path);
+      if (dErr || !data) throw new Error(`ler XML guardado: ${dErr?.message || x.chave_acesso}`);
+      files[`${x.chave_acesso}.xml`] = new Uint8Array(await data.arrayBuffer());
+    }));
+  }
+  if (!Object.keys(files).length) return { ok: false, error: "Nenhum XML disponível para esse período ainda." };
+  const zipPath = `recebidas/zips/${company.id}/${from}_${to}.zip`;
+  const { error: upErr } = await supabase.storage.from(XML_BUCKET)
+    .upload(zipPath, new Blob([zipSync(files, { level: 6 })], { type: "application/zip" }), { upsert: true, contentType: "application/zip" });
+  if (upErr) throw new Error(`guardar zip: ${upErr.message}`);
+  const filename = `nfe-entrada-${digits(company.cnpj)}-${from}-a-${to}.zip`;
+  const { data: signed, error: sErr } = await supabase.storage.from(XML_BUCKET).createSignedUrl(zipPath, 300, { download: filename });
+  if (sErr || !signed?.signedUrl) throw new Error(`link do zip: ${sErr?.message || "indisponível"}`);
+  return { ok: true, done: true, url: signed.signedUrl, filename, arquivos: ready.length, sem_xml: faltam.length };
 }
 
 async function syncCompany(supabase: any, company: Company) {
@@ -124,13 +199,19 @@ async function syncCompany(supabase: any, company: Company) {
 Deno.serve(withAccessLog("nfe-puxar-destinadas", async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   // Funcionário com o módulo Estoque/gestão (admin sempre passa), cron ou chamada interna.
-  { const denied = await requireStaffOrInternal(req, ["inventory", "management"], false); if (denied) return denied; }
+  // A agenda gerenciada (bearer protegido da plataforma) só pode rodar a busca, nunca pedir arquivos.
+  let managedCron = false;
+  {
+    const denied = await requireStaffOrInternal(req, ["inventory", "management"], false);
+    if (denied) { if (authenticateCronRequest(req)) return denied; managedCron = true; }
+  }
   try {
     let raw: unknown = {};
     if (req.method === "POST") { try { raw = await req.json(); } catch { raw = {}; } }
     const parsed = Body.safeParse(raw ?? {});
     if (!parsed.success) return json({ ok: false, error: parsed.error.flatten().fieldErrors }, 400);
     const { action, company_id, nfe_received_id } = parsed.data;
+    if (managedCron && action !== "sync") return json({ error: "Unauthorized" }, 401);
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
     if (action === "fetch_xml") {
@@ -143,6 +224,36 @@ Deno.serve(withAccessLog("nfe-puxar-destinadas", async (req) => {
       if (!company?.brasilnfe_token) return json({ ok: false, error: "Empresa sem token do Brasil NFe" }, 400);
       const got = await downloadXml(supabase, company, nfe);
       return json({ ok: got, error: got ? null : "O XML completo desta nota ainda não está disponível." });
+    }
+
+    if (action === "file") {
+      if (!nfe_received_id || !parsed.data.kind) return json({ ok: false, error: "nfe_received_id e kind obrigatórios" }, 400);
+      const { data: nfe } = await supabase.from("nfe_received")
+        .select("id, chave_acesso, xml_path, numero, companies(id, cnpj, ambiente_nfe, brasilnfe_token)").eq("id", nfe_received_id).maybeSingle();
+      if (!nfe) return json({ ok: false, error: "Nota não encontrada" }, 404);
+      const company = nfe.companies as unknown as Company;
+      if (!company?.brasilnfe_token) return json({ ok: false, error: "Empresa sem token do Brasil NFe" }, 400);
+      const isXml = parsed.data.kind === "xml";
+      let path = isXml ? nfe.xml_path : danfePath(company.id, nfe.chave_acesso);
+      if (isXml && !path) {
+        if (!(await downloadXml(supabase, company, nfe))) return json({ ok: false, error: "O XML completo desta nota ainda não está disponível no Brasil NFe." });
+        path = xmlPath(company.id, nfe.chave_acesso);
+      }
+      if (!isXml && !(await ensureDanfe(supabase, company, nfe.chave_acesso))) {
+        return json({ ok: false, error: "O DANFE desta nota ainda não está disponível no Brasil NFe." });
+      }
+      const filename = `${nfe.chave_acesso}.${isXml ? "xml" : "pdf"}`;
+      const { data: signed, error: sErr } = await supabase.storage.from(XML_BUCKET).createSignedUrl(path!, 120, { download: filename });
+      if (sErr || !signed?.signedUrl) return json({ ok: false, error: `Não consegui gerar o link do arquivo: ${sErr?.message || ""}` }, 500);
+      return json({ ok: true, url: signed.signedUrl, filename });
+    }
+
+    if (action === "zip") {
+      const { from, to } = parsed.data;
+      if (!company_id || !from || !to || from > to) return json({ ok: false, error: "Informe empresa e período (de/até)." }, 400);
+      const { data: company } = await supabase.from("companies").select("id, cnpj, ambiente_nfe, brasilnfe_token").eq("id", company_id).maybeSingle();
+      if (!company?.brasilnfe_token) return json({ ok: false, error: "Empresa sem token do Brasil NFe" }, 400);
+      return json(await zipPeriod(supabase, company as Company, from, to, !!parsed.data.force));
     }
 
     let q = supabase.from("companies").select("id, cnpj, trade_name, legal_name, ambiente_nfe, brasilnfe_token").eq("is_active", true);

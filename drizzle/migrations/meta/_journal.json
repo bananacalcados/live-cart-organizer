@@ -3347,6 +3347,13 @@
       "when": 1797542316536,
       "tag": "0477_idx_pos_products_barcode_sku_trgm",
       "breakpoints": true
+    },
+    {
+      "idx": 478,
+      "version": "7",
+      "when": 1797542957753,
+      "tag": "0478_nfe_received_sefaz_tab",
+      "breakpoints": true
     }
   ]
 }

@@ -26,13 +26,18 @@ const fixed = (value: unknown, digits = 2) => {
   return Number.isFinite(n) ? n.toFixed(digits) : (0).toFixed(digits);
 };
 
-export function NfeImporter() {
+/** `externalXml` alimenta o mesmo fluxo do arquivo enviado à mão (usado pela sub-aba "Notas da SEFAZ"). */
+export function NfeImporter({ externalXml, onExternalHandled }: {
+  externalXml?: { xml: string; nonce: number } | null;
+  onExternalHandled?: () => void;
+} = {}) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [excludedLines, setExcludedLines] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const lastExternalNonce = useRef(0);
 
   async function load() {
     setLoading(true);
@@ -53,10 +58,20 @@ export function NfeImporter() {
     load();
   }, []);
 
+  useEffect(() => {
+    if (!externalXml || externalXml.nonce === lastExternalNonce.current) return;
+    lastExternalNonce.current = externalXml.nonce;
+    importXml(externalXml.xml).finally(() => onExternalHandled?.());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalXml]);
+
   async function handleFile(file: File) {
+    await importXml(await file.text());
+  }
+
+  async function importXml(xml: string) {
     setUploading(true);
     try {
-      const xml = await file.text();
       const parsed = parseNfeXml(xml);
       const numberedItems = parsed.items.map((it, idx) => ({ ...it, line_number: it.line_number ?? idx + 1 }));
       const { accepted, rejected } = partitionProductCostRows(numberedItems, (it) => it.unit_cost);

@@ -34995,6 +34995,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      _nfe_received_staff: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       _norm_concrete_gateway: { Args: { p: string }; Returns: string }
       _pm_pmd_sync_in_progress: {
         Args: Record<PropertyKey, never>
@@ -38838,6 +38842,19 @@ export type Database = {
       next_template_variant: {
         Args: { p_count: number; p_scope: string; p_step: number }
         Returns: number
+      }
+      nfe_received_history: { Args: { p_id: string }; Returns: Json }
+      nfe_received_list: {
+        Args: {
+          p_company_id?: string
+          p_estoque?: string
+          p_from?: string
+          p_limit?: number
+          p_offset?: number
+          p_search?: string
+          p_to?: string
+        }
+        Returns: Json
       }
       norm_cpf: { Args: { raw: string }; Returns: string }
       norm_email: { Args: { raw: string }; Returns: string }
