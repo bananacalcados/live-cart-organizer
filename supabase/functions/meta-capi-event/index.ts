@@ -14,6 +14,7 @@ import { withAccessLog } from "../_shared/withAccessLog.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { selfserviceAdvertisingRefused } from "../_shared/selfservice-advertising.ts";
 import { grantSelfserviceCashback } from "../_shared/selfservice-cashback.ts";
+import { offerHoldActive } from "../_shared/size-offer-pix.ts";
 import { normalizeMetaPhone } from "../_shared/meta-phone.ts";
 import { getMetaAttribution } from "../_shared/meta-attribution-memory.ts";
 import {
@@ -184,8 +185,13 @@ Deno.serve(withAccessLog("meta-capi-event", async (req) => {
     let selfserviceSplitValue: number | null = null;
     let selfserviceSignalsSource: string | null = null;
     if (order_id) {
-      const { data: linked, error: linkedError } = await supabase.from("orders").select("id,event_id,customer_id,is_paid,paid_externally,paid_at,selfservice_cashback_receipt,events(operation_mode,capi_advanced_matching)").eq("id", order_id).maybeSingle();
+      const { data: linked, error: linkedError } = await supabase.from("orders").select("id,event_id,customer_id,is_paid,paid_externally,paid_at,selfservice_cashback_receipt,size_offer_hold,events(operation_mode,capi_advanced_matching)").eq("id", order_id).maybeSingle();
       if (linkedError) throw linkedError;
+      // Ofertas por tamanho: pedido "pago após lote esgotado" ainda sem decisão da equipe não é compra para a Meta.
+      // Quando a equipe libera, o próprio banco reenvia este mesmo evento.
+      if (event_name === "Purchase" && offerHoldActive((linked as any)?.size_offer_hold)) {
+        return new Response(JSON.stringify({ ok: true, skipped: true, reason: "size_offer_hold" }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
       selfserviceOrder = linked;
       selfservice = linked?.events?.operation_mode === "whatsapp_autoatendimento";
       if (selfservice) {

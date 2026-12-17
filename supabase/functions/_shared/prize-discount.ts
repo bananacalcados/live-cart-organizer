@@ -34,6 +34,11 @@ export async function resolveAndReservePrize(
     /** Valor dos produtos já com descontos normais aplicados. */
     baseAmount: number;
     shippingAmount?: number;
+    /**
+     * Só pedido com item de oferta por tamanho: parte do pedido que aceita desconto e teto do abatimento
+     * (itens com direito, nunca abaixo do custo). Ausente = conta de sempre.
+     */
+    offerLimit?: { eligibleBase: number; maxDiscount: number } | null;
   },
 ): Promise<ResolvedPrize | null> {
   try {
@@ -55,7 +60,9 @@ export async function resolveAndReservePrize(
       return null;
     }
 
-    const base = Math.max(0, Number(params.baseAmount) || 0);
+    const limit = params.offerLimit || null;
+    const base = limit ? Math.min(Math.max(0, Number(params.baseAmount) || 0), Math.max(0, limit.eligibleBase)) : Math.max(0, Number(params.baseAmount) || 0);
+    const cap = limit ? Math.max(0, limit.maxDiscount) : Infinity;
     const shipping = Math.max(0, Number(params.shippingAmount) || 0);
 
     const candidates: ResolvedPrize[] = (data || [])
@@ -66,9 +73,9 @@ export async function resolveAndReservePrize(
         let discountAmount = 0;
         let freeShipping = false;
         if (p.prize_type === "discount_percent") {
-          discountAmount = round2(base * (value / 100));
+          discountAmount = round2(Math.min(base * (value / 100), cap));
         } else if (p.prize_type === "discount_fixed") {
-          discountAmount = round2(Math.min(value, base));
+          discountAmount = round2(Math.min(value, base, cap));
         } else if (p.prize_type === "free_shipping") {
           freeShipping = shipping > 0;
         }

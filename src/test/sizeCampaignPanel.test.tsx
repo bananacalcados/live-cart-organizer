@@ -1,0 +1,58 @@
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { SizeCampaignPanel } from "@/components/marketing/SizeCampaignPanel";
+
+const h = vi.hoisted(() => ({ rpc: vi.fn(), toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: {
+  rpc: (...a: any[]) => h.rpc(...a),
+  from: () => { const q: any = { select: () => q, eq: () => q, order: () => Promise.resolve({ data: [{ id: "n1", label: "Meta Pérola" }] }), maybeSingle: () => Promise.resolve({ data: null }) }; return q; },
+  auth: { getSession: () => Promise.resolve({ data: { session: null } }) },
+} }));
+vi.mock("sonner", () => ({ toast: h.toast }));
+
+const campaign = {
+  id: "c1", nome: "Ofertas 36", event_id: "e1", slug: "ofertas-abc123", tamanhos: ["36"], whatsapp_number_id: "n1", template_name: "ofertas", template_language: "pt_BR",
+  template_category: "MARKETING", template_components: [], variables_config: {}, header_media_url: null, intervalo_dias: 7, hora: 10, minuto: 0, dias_semana: [1, 2, 3, 4, 5],
+  max_clientes: 200, acumula: "ate_10", controle: false, ativa: false, proxima_execucao: null,
+  historico: [{ dia: "2026-12-10", status: "completed", motivo: null, publico: 120, controle: 0, enviadas: 118, cliques: 30, pedidos: 6, pagos: 4, valor: 559.6 }],
+};
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.rpc.mockImplementation((name: string) => Promise.resolve(
+    name === "campanha_tamanho_painel" ? { data: [campaign], error: null }
+      : name === "campanha_tamanho_resumo" ? { data: { foto: "2026-12-17", foto_de_hoje: true, tamanhos: [{ tamanho: "36", clientes: 1132, produtos: 14, pares: 20 }, { tamanho: "37", clientes: 1141, produtos: 0, pares: 0 }] }, error: null }
+      : { data: {}, error: null }));
+});
+
+describe("tela Campanha por tamanho", () => {
+  it("mostra a campanha desligada com o funil do histórico e só liga depois da confirmação", async () => {
+    render(<SizeCampaignPanel />);
+    expect(await screen.findByText("Desligada: não envia nada.")).toBeTruthy();
+    expect(screen.getByText("118 de 120")).toBeTruthy();
+    expect(screen.getByText(/559,60/)).toBeTruthy();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(screen.getByRole("switch", { name: "Ligar Ofertas 36" }));
+    expect(confirm).toHaveBeenCalled();
+    expect(h.rpc).not.toHaveBeenCalledWith("campanha_tamanho_ligar", expect.anything());
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole("switch", { name: "Ligar Ofertas 36" }));
+    await waitFor(() => expect(h.rpc).toHaveBeenCalledWith("campanha_tamanho_ligar", { p_id: "c1", p_on: true }));
+  });
+
+  it("nova campanha mostra clientes e produtos por número e não salva sem nome, número e mensagem", async () => {
+    render(<SizeCampaignPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: /Nova campanha/ }));
+    expect(screen.getByText("1132 clientes")).toBeTruthy();
+    expect(screen.getByText("14 produtos · 20 pares")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(h.toast.error).toHaveBeenCalledWith("Dê um nome para a campanha.");
+    fireEvent.change(screen.getByLabelText("Nome da campanha"), { target: { value: "Teste" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(h.toast.error).toHaveBeenCalledWith("Marque pelo menos um número.");
+    fireEvent.click(screen.getByText("1132 clientes"));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(h.toast.error).toHaveBeenCalledWith("Escolha o WhatsApp e a mensagem aprovada.");
+    expect(h.rpc).not.toHaveBeenCalledWith("campanha_tamanho_salvar", expect.anything());
+    expect(screen.getByText(/Salvar não envia nada/)).toBeTruthy();
+  });
+});

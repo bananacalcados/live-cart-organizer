@@ -19,7 +19,8 @@ interface Cfg { self_service_slug: string | null; size_offer_enabled: boolean; s
 interface Item { product_id: string; produto: string; cor: string | null; tamanho: string | null; preco_cheio: number; preco_oferta: number; preco_foto: number | null; desconto_pct: number; regra: string | null; pares_restantes: number; imagem: string | null; manual: boolean; hidden: boolean; posicao: number | null }
 
 /** Ofertas por tamanho: chaves do evento, ajustes da equipe sobre a vitrine automática e teste individual. */
-export function SizeOfferPanel({ eventId }: { eventId: string }) {
+/** `simple`: só a lista de produtos por número (usada na tela Campanha por tamanho, que cuida das chaves sozinha). */
+export function SizeOfferPanel({ eventId, simple = false }: { eventId: string; simple?: boolean }) {
   const [cfg, setCfg] = useState<Cfg | null>(null);
   const [size, setSize] = useState("36");
   const [items, setItems] = useState<Item[] | null>(null);
@@ -98,13 +99,13 @@ export function SizeOfferPanel({ eventId }: { eventId: string }) {
 
   return (
     <div className="space-y-3 rounded-md border border-dashed p-3">
-      <div className="flex flex-wrap items-center gap-3">
+      {!simple && <div className="flex flex-wrap items-center gap-3">
         <Switch id="size-offer-on" disabled={!cfg.self_service_slug} checked={enabled} onCheckedChange={(v) => save({ size_offer_enabled: v })} />
         <Label htmlFor="size-offer-on">Ofertas por tamanho: vitrine automática pelo número da cliente</Label>
-      </div>
+      </div>}
       {enabled && (
         <>
-          <p className="text-xs text-muted-foreground">A vitrine mostra a oferta do dia da Loja Pérola (só item com foto). O link público acima também precisa estar ligado.</p>
+          {!simple && <><p className="text-xs text-muted-foreground">A vitrine mostra a oferta do dia da Loja Pérola (só item com foto). O link público acima também precisa estar ligado.</p>
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="space-y-1 text-xs">
               <p className="font-medium">Preço no carrinho</p>
@@ -135,7 +136,7 @@ export function SizeOfferPanel({ eventId }: { eventId: string }) {
               <Switch id="size-offer-cancel-pix" checked={!!cfg.size_offer_cancel_pix_enabled} onCheckedChange={(v) => save({ size_offer_cancel_pix_enabled: v })} />
               <Label htmlFor="size-offer-cancel-pix" className="text-xs">Lote acabou: cancelar o Pix pendente dos outros carrinhos e segurar pagamento que chegar depois</Label>
             </div>
-          </div>
+          </div></>}
 
           <div className="flex flex-wrap items-end gap-2">
             <div className="space-y-1">
@@ -185,13 +186,13 @@ export function SizeOfferPanel({ eventId }: { eventId: string }) {
             <p className="text-xs text-muted-foreground">O preço não pode ficar abaixo do custo nem acima do preço cheio. Item sem foto ou sem custo não entra.</p>
           </div>
 
-          <div className="space-y-1">
+          {!simple && <div className="space-y-1">
             <p className="text-xs font-semibold">Teste individual (só um telefone, não gasta cota de cliente)</p>
             <div className="flex flex-wrap items-center gap-2">
               <Input aria-label="Telefone do teste" className="h-9 w-48" inputMode="tel" placeholder="DDD + número" value={testPhone} onChange={(e) => setTestPhone(e.target.value)} />
               <Button size="sm" variant="outline" onClick={() => void prepareTest()} disabled={busy || testPhone.replace(/\D/g, "").length < 10}>Preparar teste no número {size}</Button>
             </div>
-          </div>
+          </div>}
         </>
       )}
     </div>

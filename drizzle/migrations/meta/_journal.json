@@ -3158,6 +3158,13 @@
       "when": 1797468876974,
       "tag": "0450_ofertas_por_tamanho_liberar_aviso_loja",
       "breakpoints": true
+    },
+    {
+      "idx": 451,
+      "version": "7",
+      "when": 1797470295682,
+      "tag": "0451_campanha_por_tamanho_rotina",
+      "breakpoints": true
     }
   ]
 }

@@ -46,6 +46,7 @@ const GroupsVipManager = lazyNamed(() => import("@/components/marketing/GroupsVi
 const LiveSessionManager = lazyNamed(() => import("@/components/LiveSessionManager"), "LiveSessionManager");
 const DispatchLinksManager = lazyNamed(() => import("@/components/marketing/DispatchLinksManager"), "DispatchLinksManager");
 const MassTemplateDispatcher = lazyNamed(() => import("@/components/marketing/MassTemplateDispatcher"), "MassTemplateDispatcher");
+const SizeCampaignPanel = lazyNamed(() => import("@/components/marketing/SizeCampaignPanel"), "SizeCampaignPanel");
 
 const PrizeManager = lazyNamed(() => import("@/components/marketing/PrizeManager"), "PrizeManager");
 const CatalogLandingPageCreator = lazyNamed(() => import("@/components/marketing/CatalogLandingPageCreator"), "CatalogLandingPageCreator");
@@ -2014,8 +2015,10 @@ export default function Marketing() {
               <TabsList>
                 <TabsTrigger value="massa">Disparo em massa</TabsTrigger>
                 <TabsTrigger value="links">Links de Disparo</TabsTrigger>
+                <TabsTrigger value="tamanho">Campanha por tamanho</TabsTrigger>
               </TabsList>
               <TabsContent value="massa"><MassTemplateDispatcher /></TabsContent>
+              <TabsContent value="tamanho"><SizeCampaignPanel /></TabsContent>
               <TabsContent value="links"><DispatchLinksManager /></TabsContent>
             </Tabs>
           </TabsContent>

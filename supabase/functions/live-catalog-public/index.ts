@@ -9,7 +9,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { normalizeBrPhone } from "../_shared/access-code.ts";
 import { enabledCatalogVariants } from "../_shared/catalog-availability.ts";
 import { phoneKey } from "../_shared/blocked-guard.ts";
-import { buildOfferOrderItem, cleanOfferSize, mapOfferCatalogItem, parseOfferVariantId, type OfferRow } from "../_shared/size-offer.ts";
+import { buildOfferOrderItem, cleanOfferSize, mapOfferCatalogItem, offerCashbackAmount, parseOfferVariantId, type OfferRow } from "../_shared/size-offer.ts";
 
 // Mesma regra de live-catalog/cashback.ts (itens promocionais não contam; mínimo de compra; teto no elegível).
 interface Coupon { id: string; cashback_amount: number; min_purchase: number; expires_at?: string }
@@ -110,7 +110,12 @@ Deno.serve(withAccessLog("live-catalog-public", async (req) => {
       // mais os itens que a equipe acrescentou no catálogo do evento naquela numeração.
       let sizeOffer: { size: string | null; sizes: { size: string; items: number }[] } | null = null;
       if (ev.size_offer_enabled === true) {
-        const size = cleanOfferSize(body.size);
+        let size = cleanOfferSize(body.size);
+        // Link do disparo sem número: o servidor abre a vitrine no número da própria cliente (pelo código de rastreio).
+        if (!size && attr.dispatch_code && !individualTest) {
+          const { data: sz, error: szErr } = await sb.rpc("campanha_oferta_tamanho_por_codigo", { p_event_id: ev.id, p_code: attr.dispatch_code });
+          if (szErr) console.error("[vitrine] número da cliente", szErr); else size = cleanOfferSize(sz);
+        }
         const [sizesRes, offersRes] = await Promise.all([
           sb.rpc("campanha_vitrine_tamanhos", { p_event_id: ev.id }),
           size ? sb.rpc("campanha_vitrine_itens", { p_event_id: ev.id, p_size: size, p_limit: 200 }) : Promise.resolve({ data: [], error: null } as any),
@@ -314,7 +319,17 @@ Deno.serve(withAccessLog("live-catalog-public", async (req) => {
         const c = (data as any[])?.[0];
         coupon = c ? { id: c.id, cashback_amount: Number(c.cashback_amount), min_purchase: Number(c.min_purchase || 0), expires_at: c.expires_at } : null;
       }
-      const r = computeCatalogCashback(o.products || [], coupon);
+      let r = computeCatalogCashback(o.products || [], coupon);
+      // Ofertas por tamanho: cashback vale nos itens normais e nas ofertas de até 10% (opção do evento), nunca abaixo do custo.
+      // Falha na leitura mantém a regra antiga (item de oferta não aceita cashback).
+      if (sizeMode && coupon && Number(coupon.cashback_amount) > 0) {
+        const { data: room, error: roomErr } = await sb.rpc("campanha_oferta_desconto_base", { p_order_id: o.id });
+        if (roomErr) console.error("[vitrine] desconto da oferta", roomErr);
+        else if ((room as any)?.enabled === true) {
+          const amount = offerCashbackAmount(coupon, Number((room as any).base) || 0, Number((room as any).teto) || 0);
+          r = { cashback_id: amount > 0 ? coupon.id : null, amount };
+        }
+      }
       const next = r.amount > 0
         ? { cashback_id: r.cashback_id, cashback_amount: r.amount, discount_type: "fixed", discount_value: r.amount }
         : { cashback_id: null, cashback_amount: 0, discount_type: null, discount_value: 0 };

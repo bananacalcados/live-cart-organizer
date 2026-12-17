@@ -13,7 +13,7 @@ import { resolvePayerEmail } from "../_shared/payer-email.ts";
 import { enrichPayerIdentity, isRealFullName } from "../_shared/payer-identity.ts";
 import { resolveAndReservePrize } from "../_shared/prize-discount.ts";
 import { assertNoChargebackBlock } from "../_shared/chargeback-guard.ts";
-import { hasSizeOfferItem, offerChargeCheck } from "../_shared/size-offer-pix.ts";
+import { hasSizeOfferItem, offerChargeCheck, offerDiscountRoom } from "../_shared/size-offer-pix.ts";
 import { resolveCardOrder, type CardGateway } from "../_shared/gateway-split.ts";
 import { cachedPaymentResponse } from "../_shared/payment-proof.ts";
 import { categorizeAppmaxTokenizeError, categorizeDecline, friendlyCardFailure, hasGatewayFallback, normalizeFailureCode, type DeclineCategory } from "../_shared/card-failure.ts";
@@ -1412,6 +1412,8 @@ serve(withAccessLog("pagarme-create-charge", async (req) => {
         phone: params.customer?.phone || null,
         baseAmount: Math.max(0, subtotalPrize - baseDiscount),
         shippingAmount: shippingPrize,
+        // Só pedido com item de oferta (sem consulta para os demais): prêmio vale nos itens com direito e nunca abaixo do custo.
+        offerLimit: orderSource === "orders" ? await offerDiscountRoom(supabase, String(params.orderId), products) : null,
       });
       if (prize) {
         prizeInfo = {

@@ -111,14 +111,42 @@ export async function loadOfferPixRule(sb: any, order: { event_id?: string | nul
  * Conferência do lote na hora de cobrar (Pix ou cartão). Pedido sem item de oferta: nenhuma consulta, segue.
  * Com a chave do evento ligada e o lote esgotado/alterado, devolve o motivo para a cobrança ser recusada.
  */
-export async function offerChargeCheck(sb: any, orderId: string, products: unknown): Promise<{ ok: true } | { ok: false; reason: "offer_ended" | "offer_changed" | "unavailable"; message: string }> {
+export async function offerChargeCheck(sb: any, orderId: string, products: unknown): Promise<{ ok: true } | { ok: false; reason: "offer_ended" | "offer_changed" | "offer_reserved" | "offer_discount" | "unavailable"; message: string }> {
   if (!hasSizeOfferItem(products)) return { ok: true };
   const { data, error } = await sb.rpc("campanha_oferta_cobranca_check", { p_order_id: orderId });
   if (error) return { ok: false, reason: "unavailable", message: "Não foi possível conferir a oferta agora. Tente de novo em instantes." };
   if (!data || (data as any).ok !== false) return { ok: true };
-  return (data as any).reason === "offer_ended"
-    ? { ok: false, reason: "offer_ended", message: "O lote promocional deste produto acabou. Atualize o carrinho para ver o que continua disponível." }
-    : { ok: false, reason: "offer_changed", message: "A oferta mudou. Confira seu carrinho antes de pagar." };
+  return offerCheckRefusal((data as any).reason);
+}
+
+/** Motivo da recusa devolvido pelo banco → texto para a cliente. Motivo desconhecido cai em "a oferta mudou". */
+export function offerCheckRefusal(reason: unknown): { ok: false; reason: "offer_ended" | "offer_changed" | "offer_reserved" | "offer_discount"; message: string } {
+  if (reason === "offer_ended") return { ok: false, reason, message: "O lote promocional deste produto acabou. Atualize o carrinho para ver o que continua disponível." };
+  // Reserva de par: outra cliente já está com a cobrança deste último par aberta; a reserva dela vence sozinha.
+  if (reason === "offer_reserved") return { ok: false, reason, message: "Outra cliente está pagando este último par agora. Se o pagamento dela não entrar, o par volta em alguns minutos: tente de novo." };
+  if (reason === "offer_discount") return { ok: false, reason, message: "Um desconto deste pedido não vale para produto em oferta. Já acertamos o valor: atualize o carrinho e confira antes de pagar." };
+  return { ok: false, reason: "offer_changed", message: "A oferta mudou. Confira seu carrinho antes de pagar." };
+}
+
+/**
+ * Quanto de prêmio/cupom o pedido com item de oferta ainda aceita (regra "só até 10%" e nunca abaixo do custo).
+ * Pedido sem item de oferta: null, sem nenhuma consulta — quem chama segue a conta de sempre.
+ * Erro de leitura fecha a favor da loja: nenhum abatimento extra.
+ */
+export async function offerDiscountRoom(sb: any, orderId: string, products: unknown): Promise<{ eligibleBase: number; maxDiscount: number } | null> {
+  if (!hasSizeOfferItem(products)) return null;
+  const { data, error } = await sb.rpc("campanha_oferta_desconto_base", { p_order_id: orderId });
+  if (error) return { eligibleBase: 0, maxDiscount: 0 };
+  if (!data || (data as any).enabled !== true) return null;
+  return offerDiscountRoomFrom(data);
+}
+
+export function offerDiscountRoomFrom(d: any): { eligibleBase: number; maxDiscount: number } {
+  const used = Math.max(0, Number(d?.permitido) || 0);
+  return {
+    eligibleBase: r2(Math.max(0, (Number(d?.base) || 0) - used)),
+    maxDiscount: r2(Math.max(0, (Number(d?.teto) || 0) - used)),
+  };
 }
 
 /** O que fazer com um Pix do Mercado Pago de um carrinho que perdeu o lote. */

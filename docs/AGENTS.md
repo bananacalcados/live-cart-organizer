@@ -15,3 +15,4 @@
 - Size-offer cohort tests use a persistent individual token and never enter real exposure metrics; scale dispatch association is explicit, never inferred from the latest unrelated message.
 - Offer lot invalidation only marks indexed open-cart ledger rows; cart reads materialize removals and paid observations never fail, because payment functions remain frozen.
 - Reusable offer integration proofs run in a disposable socket-only database with synthetic fixtures, because live inventory must never be required for routine tests.
+- Size campaign routines (campanha_tamanho_*) are woken only by the daily snapshot insert and send through a normal scheduled dispatch (audience_source 'oferta_tamanho') gated at promotion time; campaign events are backdated so "newest event" readers never pick them, and routines are born off.

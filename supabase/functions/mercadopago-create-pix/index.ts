@@ -10,7 +10,7 @@ import { logCheckoutFailure } from "../_shared/checkout-failure-log.ts";
 import { resolveAndReservePrize } from "../_shared/prize-discount.ts";
 import { assertNoChargebackBlock } from "../_shared/chargeback-guard.ts";
 import { getAustpayConfig, isAustpayEnabled } from "../_shared/austpay.ts";
-import { loadOfferPixRule, offerChargeCheck, offerPixTotals, type OfferPixResult } from "../_shared/size-offer-pix.ts";
+import { loadOfferPixRule, offerChargeCheck, offerDiscountRoom, offerPixTotals, type OfferPixResult } from "../_shared/size-offer-pix.ts";
 
 /**
  * Degrau seguinte da cascata de PIX: tenta a AustPay quando o Mercado Pago
@@ -286,6 +286,8 @@ serve(withAccessLog("mercadopago-create-pix", async (req) => {
       phone: prizePhone,
       baseAmount: Math.max(0, subtotal - discountAmount),
       shippingAmount,
+      // Só pedido com item de oferta (sem consulta para os demais): prêmio vale nos itens com direito e nunca abaixo do custo.
+      offerLimit: order ? await offerDiscountRoom(supabase, String(orderId), products) : null,
     });
     if (prize) {
       discountAmount += prize.discountAmount;

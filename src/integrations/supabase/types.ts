@@ -3304,6 +3304,34 @@ export type Database = {
           },
         ]
       }
+      campanha_oferta_reservas: {
+        Row: {
+          created_at: string
+          event_id: string | null
+          expires_at: string
+          order_id: string
+          product_id: string
+          quantity: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          event_id?: string | null
+          expires_at: string
+          order_id: string
+          product_id: string
+          quantity: number
+        }
+        Update: {
+          created_at?: string
+          event_id?: string | null
+          expires_at?: string
+          order_id?: string
+          product_id?: string
+          quantity?: number
+        }
+        Relationships: []
+      }
       campanha_oferta_snapshot: {
         Row: {
           calculado_em: string | null
@@ -3547,6 +3575,153 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      campanha_tamanho_execucoes: {
+        Row: {
+          adiamentos: number
+          campanha: string | null
+          controle: number
+          created_at: string
+          dia: string
+          dispatch_id: string | null
+          id: string
+          motivo: string | null
+          publico: number
+          rotina_id: string
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          adiamentos?: number
+          campanha?: string | null
+          controle?: number
+          created_at?: string
+          dia: string
+          dispatch_id?: string | null
+          id?: string
+          motivo?: string | null
+          publico?: number
+          rotina_id: string
+          status: string
+          updated_at?: string
+        }
+        Update: {
+          adiamentos?: number
+          campanha?: string | null
+          controle?: number
+          created_at?: string
+          dia?: string
+          dispatch_id?: string | null
+          id?: string
+          motivo?: string | null
+          publico?: number
+          rotina_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "campanha_tamanho_execucoes_rotina_id_fkey"
+            columns: ["rotina_id"]
+            isOneToOne: false
+            referencedRelation: "campanha_tamanho_rotinas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      campanha_tamanho_rotinas: {
+        Row: {
+          acumula: string
+          ativa: boolean
+          controle: boolean
+          created_at: string
+          created_by: string | null
+          dias_semana: number[]
+          event_id: string
+          has_dynamic_vars: boolean
+          header_media_url: string | null
+          hora: number
+          id: string
+          intervalo_dias: number
+          max_clientes: number
+          minuto: number
+          nome: string
+          proxima_data: string | null
+          tamanhos: string[]
+          template_category: string | null
+          template_components: NonNullable<Json>
+          template_language: string
+          template_name: string
+          ultima_execucao_em: string | null
+          updated_at: string
+          variables_config: NonNullable<Json>
+          whatsapp_number_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          acumula?: string
+          ativa?: boolean
+          controle?: boolean
+          created_at?: string
+          created_by?: string | null
+          dias_semana?: number[]
+          event_id: string
+          has_dynamic_vars?: boolean
+          header_media_url?: string | null
+          hora?: number
+          id?: string
+          intervalo_dias?: number
+          max_clientes?: number
+          minuto?: number
+          nome: string
+          proxima_data?: string | null
+          tamanhos: string[]
+          template_category?: string | null
+          template_components?: NonNullable<Json>
+          template_language?: string
+          template_name: string
+          ultima_execucao_em?: string | null
+          updated_at?: string
+          variables_config?: NonNullable<Json>
+          whatsapp_number_id: string
+        }
+        Update: {
+          acumula?: string
+          ativa?: boolean
+          controle?: boolean
+          created_at?: string
+          created_by?: string | null
+          dias_semana?: number[]
+          event_id?: string
+          has_dynamic_vars?: boolean
+          header_media_url?: string | null
+          hora?: number
+          id?: string
+          intervalo_dias?: number
+          max_clientes?: number
+          minuto?: number
+          nome?: string
+          proxima_data?: string | null
+          tamanhos?: string[]
+          template_category?: string | null
+          template_components?: NonNullable<Json>
+          template_language?: string
+          template_name?: string
+          ultima_execucao_em?: string | null
+          updated_at?: string
+          variables_config?: NonNullable<Json>
+          whatsapp_number_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "campanha_tamanho_rotinas_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       campanhas_auto: {
         Row: {
@@ -9492,6 +9667,7 @@ export type Database = {
           size_offer_enabled: boolean
           size_offer_pix_rule_enabled: boolean
           size_offer_price_mode: string
+          size_offer_stack_mode: string
           start_date: string | null
           store_ids: string[] | null
           updated_at: string
@@ -9575,6 +9751,7 @@ export type Database = {
           size_offer_enabled?: boolean
           size_offer_pix_rule_enabled?: boolean
           size_offer_price_mode?: string
+          size_offer_stack_mode?: string
           start_date?: string | null
           store_ids?: string[] | null
           updated_at?: string
@@ -9657,6 +9834,7 @@ export type Database = {
           size_offer_enabled?: boolean
           size_offer_pix_rule_enabled?: boolean
           size_offer_price_mode?: string
+          size_offer_stack_mode?: string
           start_date?: string | null
           store_ids?: string[] | null
           updated_at?: string
@@ -35018,9 +35196,17 @@ export type Database = {
         Args: { p_order_id: string }
         Returns: Json
       }
+      campanha_oferta_desconto_base: {
+        Args: { p_order_id: string }
+        Returns: Json
+      }
       campanha_oferta_hold_liberar: {
         Args: { p_order_id: string }
         Returns: Json
+      }
+      campanha_oferta_item_acumula: {
+        Args: { p_item: Json; p_modo: string }
+        Returns: boolean
       }
       campanha_oferta_pix_cancel_claim: {
         Args: { p_limit?: number }
@@ -35205,6 +35391,33 @@ export type Database = {
           vendas_60d: number
           vendas_90d: number
         }[]
+      }
+      campanha_oferta_tamanho_por_codigo: {
+        Args: { p_code: string; p_event_id: string }
+        Returns: string
+      }
+      campanha_tamanho_executar: { Args: { p_rotina: string }; Returns: string }
+      campanha_tamanho_ligar: {
+        Args: { p_id: string; p_on: boolean }
+        Returns: Json
+      }
+      campanha_tamanho_limpar_envio: {
+        Args: { p_dispatch_id: string; p_motivo: string }
+        Returns: undefined
+      }
+      campanha_tamanho_painel: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      campanha_tamanho_proxima_data: {
+        Args: { p_dias: number[]; p_from: string }
+        Returns: string
+      }
+      campanha_tamanho_resumo: { Args: { p_event_id?: string }; Returns: Json }
+      campanha_tamanho_salvar: { Args: { p: Json }; Returns: Json }
+      campanha_tamanho_teste: {
+        Args: { p_id: string; p_phone: string; p_size: string }
+        Returns: Json
       }
       campanha_vitrine_itens: {
         Args: {
