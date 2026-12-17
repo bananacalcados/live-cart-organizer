@@ -239,6 +239,8 @@ Deno.serve(withAccessLog("live-campaign-trigger", async (req) => {
           .select("channel_preference")
           .eq("whatsapp_number_id", lookupNumberId)
           .eq("is_active", true)
+          // Evento de campanha por tamanho usa o mesmo WhatsApp oficial, mas não é live: não decide o canal.
+          .eq("size_offer_enabled", false)
           .order("updated_at", { ascending: false })
           .limit(1)
           .maybeSingle();

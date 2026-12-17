@@ -52,3 +52,9 @@ Opção por campanha: "só em oferta de até 10%" (padrão) ou "não".
 
 ## Desligar / desfazer
 Desligar a campanha na tela basta para parar tudo. Para tirar a rotina do banco sem apagar histórico: `DROP TRIGGER trg_campanha_tamanho_rotinas ON campanha_oferta_snapshot; DROP TRIGGER trg_campanha_tamanho_disparo_gate ON dispatch_history;`. A reserva e o acerto de desconto só rodam com a conferência do lote ligada no evento.
+
+## Revisão independente (17/12)
+Sem achados. Três perguntas abertas:
+- Evento só com a vitrine ligada à mão (sem a conferência do lote) não acerta desconto já acima do permitido antes do prêmio. Eventos criados pela tela sempre ligam a conferência.
+- A reserva é feita antes de falar com o banco/cartão: cobrança recusada ainda segura o par por até 30 min (vence sozinha).
+- Evento da campanha usa o mesmo WhatsApp oficial das lives: `live-campaign-trigger` passou a ignorar evento de oferta ao decidir o canal da live. Pedidos da campanha aparecem nas telas do PDV como pedidos de evento (esperado).
