@@ -271,15 +271,20 @@ export async function buildLetterPdf(d: CbDocData, input: { text: string; custom
 }
 
 /** Modelo inicial (editável) da explicação. Só cita o que existe nos dados. */
-export function defaultDisputeText(d: CbDocData): string {
+export function defaultDisputeText(d: CbDocData, attached?: string[]): string {
   const s = d.shipment;
   const parts: string[] = [];
-  parts.push(`A compra foi feita pela própria cliente ${val(d.customer.name)}${d.customer.cpf ? `, CPF ${fmtCpf(d.customer.cpf)}` : ""}, em ${fmtDate(d.order_date)}, no valor de ${brl(d.total ?? d.amount)}${d.origin ? `, pelo canal ${d.origin}` : ""}.`);
+  parts.push(`A compra foi feita em nome de ${val(d.customer.name)}${d.customer.cpf ? `, CPF ${fmtCpf(d.customer.cpf)}` : ""}, em ${fmtDate(d.order_date)}, no valor de ${brl(d.total ?? d.amount)}${d.origin ? `, pelo canal ${d.origin}` : ""}.`);
   if (d.payment.method) parts.push(`O pagamento foi feito por ${d.payment.method}${d.payment_id ? ` (pagamento Mercado Pago ${d.payment_id})` : ""}.`);
   if (s?.pickup) parts.push(`O produto foi retirado na loja${s.shipped_at ? ` em ${fmtDate(s.shipped_at)}` : ""}.`);
   else if (s?.delivered_at) parts.push(`O produto foi entregue no endereço informado pela cliente (${addressLine(d.address)}) em ${fmtDate(s.delivered_at)}, conforme o rastreio ${val(s.code)} da ${val(s.carrier)}.`);
   else if (s?.code) parts.push(`O produto foi enviado para o endereço informado pela cliente (${addressLine(d.address)})${s.shipped_at ? ` em ${fmtDate(s.shipped_at)}` : ""}, com o rastreio ${s.code} da ${val(s.carrier)}.`);
   if (d.invoice?.numero) parts.push(`A venda tem a nota fiscal nº ${d.invoice.numero}${d.invoice.serie ? `, série ${d.invoice.serie}` : ""}.`);
-  parts.push("Seguem em anexo o pedido, a nota fiscal e o comprovante de envio/entrega. Pedimos a reversão do chargeback.");
+  // A frase dos anexos cita só o que realmente vai (lista real) ou o que os dados permitem gerar.
+  const docs = attached
+    ? attached.map((a) => a.toLowerCase())
+    : ["o pedido", d.invoice?.numero ? "a nota fiscal" : "", s && !s.pickup && s.code ? (s.delivered_at ? "o rastreio com a entrega" : "o rastreio do envio") : ""].filter(Boolean);
+  const list = docs.length > 1 ? `${docs.slice(0, -1).join(", ")} e ${docs[docs.length - 1]}` : docs[0];
+  parts.push(`${list ? `${docs.length > 1 ? "Seguem" : "Segue"} em anexo: ${list}. ` : ""}Pedimos a reversão do chargeback.`);
   return parts.join("\n\n");
 }

@@ -8,7 +8,7 @@ import { syncMpChargeback } from "../_shared/mp-chargeback.ts";
 import { loadChargebackContext, loadDanfePdf, fetchCorreiosAr } from "../_shared/chargeback-context.ts";
 import { buildOrderPdf, buildTrackingPdf, defaultDisputeText, addressLine } from "../_shared/chargeback-pdf.ts";
 import { MP_DOC_MAX_BYTES, MP_DOC_MAX_FILES } from "../_shared/mp-chargeback-dispute.ts";
-import { listDisputeFiles } from "../_shared/chargeback-files.ts";
+import { CB_BUCKET, listDisputeFiles } from "../_shared/chargeback-files.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "https://esm.sh/zod@3.25.76";
@@ -87,7 +87,16 @@ Deno.serve(withAccessLog("mp-chargeback-panel", async (req) => {
       if (manualTwin) {
         const { data: kept, error } = await db.rpc("chargeback_merge_into", { p_keep: manualTwin.id, p_drop: row.id, p_actor: actor });
         if (error) return fail(error.message);
-        return reply({ ok: true, id: kept, merged: true, banned: false });
+        // Os arquivos já anexados acompanham o registro que ficou.
+        let filesLeft = 0;
+        const store = db.storage.from(CB_BUCKET);
+        const { data: old } = await store.list(row.id, { limit: 100 });
+        for (const f of old || []) {
+          if (!f?.name || !f.metadata) continue;
+          const { error: moveError } = await store.move(`${row.id}/${f.name}`, `${manualTwin.id}/${f.name}`);
+          if (moveError) { filesLeft++; console.error("mp-chargeback-panel move", moveError.message); }
+        }
+        return reply({ ok: true, id: kept, merged: true, banned: false, files_left: filesLeft });
       }
       if (row.mp_case_id || row.mp_payment_id) {
         // Mesma função da Parte 1: preenche os dados da venda e aplica o bloqueio automático uma única vez.
@@ -131,14 +140,15 @@ Deno.serve(withAccessLog("mp-chargeback-panel", async (req) => {
       // Envio que ficou sem resposta: o próprio Mercado Pago diz se recebeu.
       if (row.dispute_status === "sending") {
         const { data: now } = await db.from("chargebacks").select("documentation_status").eq("id", row.id).maybeSingle();
-        const received = now?.documentation_status && now.documentation_status !== "pending";
+        // Só estes estados provam que o Mercado Pago recebeu documentos.
+        const received = ["review_pending", "valid", "invalid"].includes(String(now?.documentation_status || ""));
         const stale = !row.dispute_claimed_at || Date.now() - new Date(row.dispute_claimed_at).getTime() > 120_000;
         if (received) {
           await db.from("chargebacks").update({ dispute_status: "sent", dispute_sent_at: row.dispute_claimed_at || new Date().toISOString() }).eq("id", row.id).eq("dispute_status", "sending");
           await db.from("chargeback_events").insert({ chargeback_id: row.id, action: "dispute_sent", note: "Mercado Pago confirmou o recebimento da documentação", actor_id: actor });
         } else if (stale) {
           await db.from("chargebacks").update({ dispute_status: "failed" }).eq("id", row.id).eq("dispute_status", "sending");
-          await db.from("chargeback_events").insert({ chargeback_id: row.id, action: "dispute_failed", note: "Mercado Pago não recebeu a documentação; envio liberado para nova tentativa", actor_id: actor });
+          await db.from("chargeback_events").insert({ chargeback_id: row.id, action: "dispute_failed", note: now?.documentation_status === "pending" ? "Mercado Pago não recebeu a documentação; envio liberado para nova tentativa" : "Mercado Pago não registrou documentação recebida neste caso", actor_id: actor });
         }
       }
       return reply({ ok: true, changed: !!result.changed, skipped: result.skipped ?? null });

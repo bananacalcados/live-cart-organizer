@@ -49,7 +49,10 @@ Deno.test("modelo da explicação só cita o que existe", () => {
   const full = defaultDisputeText(doc);
   assert(full.includes("AP762121731BR") && full.includes("5310") && full.includes("30/11/2026"));
   const bare = defaultDisputeText({ ...doc, invoice: null, shipment: null });
-  assert(!bare.includes("nota fiscal nº") && !bare.includes("rastreio "));
+  assert(!bare.includes("nota fiscal") && !bare.includes("rastreio") && bare.includes("Segue em anexo: o pedido."));
+  assert(full.includes("a nota fiscal e o rastreio com a entrega"));
+  assert(defaultDisputeText(doc, []).endsWith("Pedimos a reversão do chargeback.") && !defaultDisputeText(doc, []).includes("em anexo"));
+  assert(defaultDisputeText(doc, ["Pedido do cliente"]).includes("Segue em anexo: pedido do cliente."));
   const pickup = defaultDisputeText({ ...doc, shipment: { ...doc.shipment!, pickup: true, delivered_at: null } });
   assert(pickup.includes("retirado na loja"));
 });

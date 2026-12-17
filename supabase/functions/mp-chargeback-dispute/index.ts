@@ -58,7 +58,7 @@ const DOC_STATUS_LABEL: Record<string, string> = {
 async function letterFor(ctx: CbContext, files: StoredFile[]) {
   const c = ctx.cb.dispute_customer || {};
   return await buildLetterPdf(ctx.doc, {
-    text: String(ctx.cb.dispute_text || "").trim() || defaultDisputeText(ctx.doc),
+    text: String(ctx.cb.dispute_text || "").trim() || defaultDisputeText(ctx.doc, files.map((f) => f.label)),
     customer: {
       name: c.name ?? ctx.doc.customer.name, cpf: c.cpf ?? ctx.doc.customer.cpf, phone: c.phone ?? ctx.doc.customer.phone,
       email: c.email ?? ctx.doc.customer.email, address: c.address ?? addressLine(ctx.doc.address),
@@ -262,14 +262,21 @@ Deno.serve(withAccessLog("mp-chargeback-dispute", async (req) => {
       await syncMpChargeback(db, { caseId: row.mp_case_id, paymentId: row.mp_payment_id || undefined }).catch(() => null);
       return reply({ ok: true, sent: true, files: snapshot });
     }
+    if (outcome.kind === "rejected" && outcome.already_submitted) {
+      // O Mercado Pago já tinha os documentos (envio anterior sem resposta): conta como enviada.
+      await db.from("chargebacks").update({
+        dispute_status: "sent", dispute_sent_at: new Date().toISOString(), dispute_sent_by: actor, dispute_files: snapshot, dispute_response: response,
+      }).eq("id", row.id).eq("dispute_status", "sending");
+      await event("dispute_sent", "Mercado Pago informou que a documentação deste caso já tinha sido recebida");
+      await syncMpChargeback(db, { caseId: row.mp_case_id, paymentId: row.mp_payment_id || undefined }).catch(() => null);
+      return reply({ ok: true, sent: true, already_submitted: true, files: snapshot });
+    }
     if (outcome.kind === "rejected") {
       await db.from("chargebacks").update({ dispute_status: "failed", dispute_response: response, dispute_attempt: attempt + 1 })
         .eq("id", row.id).eq("dispute_status", "sending");
-      await event("dispute_failed", outcome.already_submitted ? "Mercado Pago recusou: o caso já tinha documentação enviada" : `Mercado Pago recusou o envio (HTTP ${outcome.status})`);
+      await event("dispute_failed", `Mercado Pago recusou o envio (HTTP ${outcome.status})`);
       await syncMpChargeback(db, { caseId: row.mp_case_id, paymentId: row.mp_payment_id || undefined }).catch(() => null);
-      return fail(outcome.already_submitted
-        ? "O Mercado Pago informou que este caso já tem documentação enviada."
-        : "O Mercado Pago recusou o envio. Nada foi recebido; confira os arquivos e tente de novo.", 409, { mp_status: outcome.status });
+      return fail("O Mercado Pago recusou o envio. Nada foi recebido; confira os arquivos e tente de novo.", 409, { mp_status: outcome.status });
     }
     // Resposta incerta: fica reservado; não reenviar sozinho.
     await db.from("chargebacks").update({ dispute_response: response }).eq("id", row.id).eq("dispute_status", "sending");
