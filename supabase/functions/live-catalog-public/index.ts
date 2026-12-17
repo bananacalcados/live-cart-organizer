@@ -280,7 +280,12 @@ Deno.serve(withAccessLog("live-catalog-public", async (req) => {
       o=saved;
     } else {
       const up = await sb.from("orders").update({ products }).eq("id", o.id).eq("is_paid", false).select(ORDER_COLS).single();
-      if (up.error) throw up.error;
+      if (up.error) {
+        // Carrinho recém-criado que ficou vazio não fica aberto na live.
+        if (created) await sb.from("orders").update({ stage: "cancelled" }).eq("id", o.id).eq("is_paid", false).eq("products", "[]");
+        if ((up.error as any).code === "LNR01") return json({ ok: false, error: "unavailable" }, 400);
+        throw up.error;
+      }
       o = up.data;
     }
     if (sizeMode) {

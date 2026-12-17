@@ -28,6 +28,14 @@ describe('Live: produto sem reposição só entra em carrinho com par', () => {
   it('item que já estava no carrinho não trava outras alterações nem a remoção', () => {
     expect([r.outra_coluna, r.regravar_igual, r.item_antigo_fica, r.remover_item]).toEqual(['ok', 'ok', 'ok', 'ok']);
   });
+  it('várias linhas do mesmo par somam: não passa de quantos pares existem', () => {
+    expect(r.duas_linhas).toBe('ok'); expect(r.terceira_linha).toContain('/2/3'); expect(r.tres_de_uma_vez).toContain('/2/3');
+  });
+  it('exceção antiga não libera aumento depois, e só a equipe logada abre exceção', () => {
+    expect(r.aumento_apos_excecao).toContain('LNR01'); expect(r.excecao_sem_login).toContain('LNR01'); expect(r.excecao_nao_equipe).toContain('LNR01');
+    expect(r.outra_alteracao_mantem).toBe('ok'); expect(r.excecao_intacta).toBe('00000000-0000-0000-0000-0000000000aa|1');
+    expect(r.nova_excecao).toBe('ok'); expect(r.nova_excecao_carimbo).toBe('00000000-0000-0000-0000-0000000000bb|Bia|2');
+  });
   it('pedido pago, live sem produto marcado e pedido fora de live não são conferidos', () => {
     expect([r.pago, r.outra_live, r.sem_live]).toEqual(['ok', 'ok', 'ok']);
   });

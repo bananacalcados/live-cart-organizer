@@ -266,7 +266,12 @@ Deno.serve(withAccessLog("live-catalog", async (req) => {
       if (idx >= 0) products[idx] = { ...products[idx], quantity: Number(products[idx].quantity || 1) + qty };
       else products.push({ id: products.some((p: any) => p.id === itemId) ? `${itemId}-cat` : itemId, shopifyId: /^gid:\/\/shopify\/ProductVariant\//.test(String(V.variant_id)) ? V.variant_id : "", sku: V.sku || null, ...(V.erp_variant_id ? { erp_variant_id: V.erp_variant_id, erp_master_id: V.erp_master_id || P.erp_master_id || null } : {}), title: P.title, variant: V.title, price: Number(P.offer_price ?? P.original_price), quantity: qty, image: V.image || P.image_url || null, catalog_product_id: P.id, promo });
       const up = await sb.from("orders").update({ products }).eq("id", o.id).eq("is_paid", false).select(ORDER_COLS).single();
-      if (up.error) throw up.error;
+      if (up.error) {
+        // Carrinho recém-criado que ficou vazio não fica aberto na live.
+        if (created) await sb.from("orders").update({ stage: "cancelled" }).eq("id", o.id).eq("is_paid", false).eq("products", "[]");
+        if ((up.error as any).code === "LNR01") return json({ ok: false, error: "unavailable" }, 400);
+        throw up.error;
+      }
       const coupon = await loadCoupon(o.id, phone);
       const s = await syncCashback(up.data, coupon);
       if (created) await notifyNewCart(s.o.id);

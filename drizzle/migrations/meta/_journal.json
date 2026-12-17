@@ -3361,6 +3361,13 @@
       "when": 1797545339996,
       "tag": "0479_live_no_restock_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 480,
+      "version": "7",
+      "when": 1797545634698,
+      "tag": "0480_live_no_restock_guard_totals",
+      "breakpoints": true
     }
   ]
 }
