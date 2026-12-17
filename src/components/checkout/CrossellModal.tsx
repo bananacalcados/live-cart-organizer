@@ -100,7 +100,10 @@ export default function CrossellModal({
         },
       });
       if (error || (data as any)?.error) {
-        throw new Error((data as any)?.error || error?.message || "Erro ao adicionar");
+        // Recusa do servidor vem com status de erro: a mensagem amigável está no corpo da resposta.
+        let refused: string | undefined;
+        try { refused = (await (error as any)?.context?.json?.())?.error; } catch { /* sem corpo legível */ }
+        throw new Error((data as any)?.error || refused || error?.message || "Erro ao adicionar");
       }
       setAdded((prev) => new Set(prev).add(block.variant_id));
       onCartChanged((data as any).products || []);

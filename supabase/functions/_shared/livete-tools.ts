@@ -258,7 +258,12 @@ export async function executeToolCall(
       await supabase.rpc('update_order_stage', { p_order_id: orderId, p_stage: nextStage });
 
       if (['aguardando_pix', 'aguardando_cartao', 'aguardando_boleto', 'aguardando_pagamento_loja'].includes(nextStage)) {
-        await supabase.from('orders').update({ stage: 'awaiting_payment' }).eq('id', orderId);
+        const { error: stageError } = await supabase.from('orders').update({ stage: 'awaiting_payment' }).eq('id', orderId);
+        if (stageError) {
+          // LNR01: carrinho cancelado com produto "sem reposição" sem par não volta para pagamento.
+          console.error('[advance_stage] etapa recusada:', stageError);
+          return { success: false, error: (stageError as { code?: string }).code === 'LNR01' ? 'Essa numeração acabou, não consigo seguir com esse pedido' : 'Não consegui avançar o pedido agora' };
+        }
       } else if (nextStage === 'cancelado') {
         await supabase.from('orders').update({ stage: 'cancelled' }).eq('id', orderId);
       }

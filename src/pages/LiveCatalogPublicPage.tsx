@@ -206,7 +206,7 @@ export default function LiveCatalogPublicPage() {
           setLines((ls) => ls.filter((l) => !d.sold_out.includes(l.pid)));
           setStep("cart");
         }
-        toast.error(d?.error || "Confira os dados");
+        toast.error(d?.error === "unavailable" ? "Essa numeração não está mais disponível" : d?.error || "Confira os dados");
         return;
       }
       setLines([]);

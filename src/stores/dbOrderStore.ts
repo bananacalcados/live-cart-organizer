@@ -296,10 +296,16 @@ export const useDbOrderStore = create<DbOrderStore>()((set, get) => ({
       }
 
       // Sem itens na alteração (ex.: só a etapa, na volta de cancelado), a exceção marca os itens atuais do pedido.
-      const baseProducts: DbOrderProduct[] = updates.products || get().orders.find((o) => o.id === orderId)?.products || [];
+      let baseProducts: DbOrderProduct[] = updates.products || [];
+      const local = get().orders.find((o) => o.id === orderId);
+      if (!updates.products && updates.stage && updates.stage !== 'cancelled' && (!local || local.stage === 'cancelled')) {
+        // Itens direto do banco: a cópia da tela pode estar velha e não pode sobrescrever o carrinho.
+        const { data: current } = await supabase.from('orders').select('products').eq('id', orderId).maybeSingle();
+        baseProducts = (current?.products as unknown as DbOrderProduct[]) || [];
+      }
       const { data, error, declined } = await saveWithStockException(baseProducts, (list) => supabase
         .from('orders')
-        .update(updates.products || list !== baseProducts ? { ...dbUpdates, products: productsToJson(list as DbOrderProduct[]) } : dbUpdates)
+        .update(updates.products || (list !== baseProducts && baseProducts.length > 0) ? { ...dbUpdates, products: productsToJson(list as DbOrderProduct[]) } : dbUpdates)
         .eq('id', orderId)
         .select('*')
         .maybeSingle(), { editing: true });
@@ -451,7 +457,12 @@ export const useDbOrderStore = create<DbOrderStore>()((set, get) => ({
 
     try {
       // Carrinho cancelado que volta para etapa aberta é conferido de novo: mesmo aviso e mesma exceção.
-      const baseProducts = order.products || [];
+      let baseProducts = order.products || [];
+      if (previousStage === 'cancelled' && newStage !== 'cancelled') {
+        // Itens direto do banco: a cópia da tela pode estar velha e não pode sobrescrever o carrinho.
+        const { data: current } = await supabase.from('orders').select('products').eq('id', orderId).maybeSingle();
+        if (Array.isArray(current?.products)) baseProducts = current.products as unknown as DbOrderProduct[];
+      }
       const saved = await saveWithStockException(baseProducts, (list) => supabase
         .from('orders')
         .update(list === baseProducts ? updates : { ...updates, products: productsToJson(list) })
