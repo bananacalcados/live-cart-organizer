@@ -20,7 +20,7 @@ function Linha({ f, lojas, onSaved }: { f: EscalaFuncionario; lojas: { id: strin
   async function salvar() {
     setBusy(true);
     try {
-      await escalaApi.funcionario({ id: f.id, horas_semanais_max: Number(horas), max_dias_semana: Number(dias), funcoes, lojas_permitidas: permitidas,
+      await escalaApi.funcionario({ id: f.id, horas_semanais_max: Number(horas), max_dias_semana: Math.min(5, Math.max(1, Number(dias) || 5)), funcoes, lojas_permitidas: permitidas,
         disponibilidade_flexivel: flex, login_email: email.trim() });
       toast.success(`${f.nome} atualizada.`); onSaved();
     } catch (e) { toast.error(e instanceof Error ? e.message : "Não foi possível salvar."); }
@@ -31,7 +31,7 @@ function Linha({ f, lojas, onSaved }: { f: EscalaFuncionario; lojas: { id: strin
       <div className="flex flex-wrap items-end gap-2">
         <strong className="w-28">{f.nome}</strong>
         <label className="text-xs">Horas/semana<Input className="w-20 h-8" type="number" value={horas} onChange={(e) => setHoras(e.target.value)} /></label>
-        <label className="text-xs">Dias máx.<Input className="w-16 h-8" type="number" value={dias} onChange={(e) => setDias(e.target.value)} /></label>
+        <label className="text-xs">Dias máx.<Input className="w-16 h-8" type="number" min={1} max={5} value={dias} onChange={(e) => setDias(e.target.value)} /></label>
         <label className="text-xs flex-1 min-w-[180px]">Login (e-mail)<Input className="h-8" value={email} placeholder="sem login" onChange={(e) => setEmail(e.target.value)} /></label>
         <Button size="sm" onClick={salvar} disabled={busy}>Salvar</Button>
       </div>
