@@ -3305,6 +3305,20 @@
       "when": 1797527185954,
       "tag": "0471_nfe_recebidas_sefaz_direto",
       "breakpoints": true
+    },
+    {
+      "idx": 472,
+      "version": "7",
+      "when": 1797532869191,
+      "tag": "0472_campanha_tamanho_fotos_no_whatsapp",
+      "breakpoints": true
+    },
+    {
+      "idx": 473,
+      "version": "7",
+      "when": 1797532929648,
+      "tag": "0473_campanha_tamanho_fotos_jpg",
+      "breakpoints": true
     }
   ]
 }

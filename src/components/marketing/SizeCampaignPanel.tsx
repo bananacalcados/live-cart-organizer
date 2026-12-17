@@ -23,18 +23,25 @@ const dateTime = (iso: string | null) => iso ? new Date(iso).toLocaleString("pt-
 const day = (d: string) => d.split("-").reverse().slice(0, 2).join("/");
 
 interface SizeRow { tamanho: string; clientes: number; produtos: number; pares: number }
-interface Run { dia: string; status: string; motivo: string | null; publico: number; controle: number; enviadas: number; cliques: number; pedidos: number; pagos: number; valor: number }
+interface Run { dia: string; status: string; motivo: string | null; publico: number; controle: number; enviadas: number; aceitaram?: number; fotos?: number; cliques: number; pedidos: number; pagos: number; valor: number }
 interface Campaign {
   id: string; nome: string; event_id: string; slug: string | null; tamanhos: string[]; whatsapp_number_id: string; template_name: string; template_language: string;
   template_category: string | null; template_components: any[]; variables_config: Record<string, any>; header_media_url: string | null;
   intervalo_dias: number; hora: number; minuto: number; dias_semana: number[]; max_clientes: number; acumula: "ate_10" | "nao"; controle: boolean;
   ativa: boolean; proxima_execucao: string | null; historico: Run[];
+  ao_aceitar?: "link" | "fotos"; fotos_qtd?: number; fotos_repetir_dias?: number;
 }
 interface Form {
   id: string | null; nome: string; tamanhos: string[]; whatsapp_number_id: string; template_name: string; intervalo_dias: string; horario: string;
   dias_semana: number[]; max_clientes: string; acumula: "ate_10" | "nao"; controle: boolean; header_media_url: string;
+  ao_aceitar: "link" | "fotos"; fotos_qtd: string; fotos_repetir_dias: string;
 }
-const EMPTY: Form = { id: null, nome: "", tamanhos: [], whatsapp_number_id: "", template_name: "", intervalo_dias: "7", horario: "10:00", dias_semana: [1, 2, 3, 4, 5], max_clientes: "200", acumula: "ate_10", controle: false, header_media_url: "" };
+const EMPTY: Form = { id: null, nome: "", tamanhos: [], whatsapp_number_id: "", template_name: "", intervalo_dias: "7", horario: "10:00", dias_semana: [1, 2, 3, 4, 5], max_clientes: "200", acumula: "ate_10", controle: false, header_media_url: "", ao_aceitar: "link", fotos_qtd: "6", fotos_repetir_dias: "30" };
+// Rascunho pronto da primeira campanha (pedido do Matthews em 17/12): só preenche o formulário; nada é salvo nem enviado sem ele clicar.
+const DRAFT_34 = {
+  nome: "Ofertas número 34", tamanho: "34", instancia: "Meta Centro", template: "confirma_liv",
+  texto: "com o número 34. Separei alguns pares do seu número e posso te mandar as fotos por aqui. Quer ver?",
+};
 
 /** Campanha por tamanho: uma tela só para escolher números, mensagem e rotina. Abre com 3 leituras, sem atualização automática. */
 export function SizeCampaignPanel() {
@@ -92,8 +99,15 @@ export function SizeCampaignPanel() {
       id: c.id, nome: c.nome, tamanhos: c.tamanhos, whatsapp_number_id: c.whatsapp_number_id, template_name: c.template_name, intervalo_dias: String(c.intervalo_dias),
       horario: `${String(c.hora).padStart(2, "0")}:${String(c.minuto).padStart(2, "0")}`, dias_semana: c.dias_semana, max_clientes: String(c.max_clientes),
       acumula: c.acumula, controle: c.controle, header_media_url: c.header_media_url || "",
+      ao_aceitar: c.ao_aceitar === "fotos" ? "fotos" : "link", fotos_qtd: String(c.fotos_qtd ?? 6), fotos_repetir_dias: String(c.fotos_repetir_dias ?? 30),
     });
     setChoices(choicesFromConfig(templateSlots(c.template_components), c.variables_config, c.slug));
+  };
+  const openDraft34 = () => {
+    const n = numbers.find((x) => (x.label || "").trim().toLowerCase() === DRAFT_34.instancia.toLowerCase());
+    setForm({ ...EMPTY, nome: DRAFT_34.nome, tamanhos: [DRAFT_34.tamanho], whatsapp_number_id: n?.id || "", template_name: n ? DRAFT_34.template : "", ao_aceitar: "fotos" });
+    setChoices({ body_1: { kind: "nome" }, body_2: { kind: "texto", text: DRAFT_34.texto } });
+    if (!n) toast.info("Escolha o WhatsApp oficial e a mensagem aprovada.");
   };
   const set = (patch: Partial<Form>) => setForm((f) => (f ? { ...f, ...patch } : f));
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -107,17 +121,26 @@ export function SizeCampaignPanel() {
     const missing = missingVariable(slots, choices);
     if (missing) { toast.error(missing); return; }
     if (slots.headerMedia && !form.header_media_url.trim()) { toast.error("Essa mensagem tem imagem: informe o link da imagem."); return; }
+    const fotosQtd = Number(form.fotos_qtd), fotosDias = Number(form.fotos_repetir_dias);
+    if (form.ao_aceitar === "fotos" && (!(fotosQtd >= 1 && fotosQtd <= 10) || !(fotosDias >= 1 && fotosDias <= 365))) { toast.error("Fotos: de 1 a 10 por cliente, e de 1 a 365 dias para repetir um produto."); return; }
     const [h, m] = form.horario.split(":").map(Number);
     setBusy(true);
-    const { error } = await db.rpc("campanha_tamanho_salvar", { p: {
+    const { data: saved, error } = await db.rpc("campanha_tamanho_salvar", { p: {
       id: form.id, nome: form.nome.trim(), tamanhos: form.tamanhos, whatsapp_number_id: form.whatsapp_number_id,
       template_name: template.name, template_language: template.language, template_category: template.category || null, template_components: template.components,
       variables_config: buildVariablesConfig(slots, choices), header_media_url: form.header_media_url.trim() || null,
       intervalo_dias: Number(form.intervalo_dias), hora: h, minuto: m || 0, dias_semana: form.dias_semana, max_clientes: Number(form.max_clientes),
       acumula: form.acumula, controle: form.controle,
     } });
+    if (error) { setBusy(false); toast.error(errText(error)); return; }
+    // A opção "ao aceitar" é gravada à parte e só quando mudou (campanha nova nasce com "link").
+    const before = editing ? { m: editing.ao_aceitar || "link", q: editing.fotos_qtd ?? 6, d: editing.fotos_repetir_dias ?? 30 } : { m: "link", q: 6, d: 30 };
+    const qtd = form.ao_aceitar === "fotos" ? fotosQtd : before.q, dias = form.ao_aceitar === "fotos" ? fotosDias : before.d;
+    if (saved?.id && (before.m !== form.ao_aceitar || before.q !== qtd || before.d !== dias)) {
+      const r = await db.rpc("campanha_tamanho_aceite", { p_id: saved.id, p_modo: form.ao_aceitar, p_qtd: qtd, p_dias: dias });
+      if (r.error) { setBusy(false); toast.error(`Campanha salva, mas a opção de fotos não: ${errText(r.error)}`); await load(); return; }
+    }
     setBusy(false);
-    if (error) { toast.error(errText(error)); return; }
     toast.success(form.id ? "Campanha salva." : "Campanha criada. Ela começa desligada.");
     setForm(null);
     await load();
@@ -168,7 +191,12 @@ export function SizeCampaignPanel() {
               {" "}{photo.date ? `Ofertas lidas em ${day(photo.date)}${photo.today ? " (hoje)" : ""}.` : "Ainda não há ofertas lidas: a leitura acontece de madrugada."}
             </CardDescription>
           </div>
-          {!form && <Button onClick={() => open()}><Plus className="mr-1 h-4 w-4" />Nova campanha</Button>}
+          {!form && (
+            <div className="flex flex-wrap gap-2">
+              {campaigns.length === 0 && <Button variant="outline" onClick={openDraft34}>Usar rascunho “Ofertas número 34”</Button>}
+              <Button onClick={() => open()}><Plus className="mr-1 h-4 w-4" />Nova campanha</Button>
+            </div>
+          )}
         </CardHeader>
         {!form && (
           <CardContent className="space-y-3">
@@ -179,7 +207,7 @@ export function SizeCampaignPanel() {
                   <Switch id={`on-${c.id}`} checked={c.ativa} onCheckedChange={(v) => void switchOn(c, v)} aria-label={`Ligar ${c.nome}`} />
                   <Label htmlFor={`on-${c.id}`} className="text-base font-semibold">{c.nome}</Label>
                   <Badge variant={c.ativa ? "default" : "secondary"}>{c.ativa ? "Ligada" : "Desligada"}</Badge>
-                  <span className="text-sm text-muted-foreground">Números {c.tamanhos.join(", ")} · a cada {c.intervalo_dias} dia(s) · até {c.max_clientes} clientes por envio</span>
+                  <span className="text-sm text-muted-foreground">Números {c.tamanhos.join(", ")} · a cada {c.intervalo_dias} dia(s) · até {c.max_clientes} clientes por envio · ao aceitar: {c.ao_aceitar === "fotos" ? `${c.fotos_qtd ?? 6} fotos no WhatsApp` : "link da vitrine"}</span>
                 </div>
                 <p className="text-sm">{c.ativa ? <>Próximo envio: <strong>{dateTime(c.proxima_execucao)}</strong> (se houver ofertas lidas no dia)</> : "Desligada: não envia nada."}</p>
                 <div className="flex flex-wrap gap-2">
@@ -190,13 +218,14 @@ export function SizeCampaignPanel() {
                 {c.historico.length > 0 && (
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">
-                      <thead><tr className="text-left text-xs text-muted-foreground"><th className="py-1 pr-3">Dia</th><th className="pr-3">Situação</th><th className="pr-3">Enviadas</th><th className="pr-3">Cliques</th><th className="pr-3">Pedidos</th><th className="pr-3">Pagos</th><th>Valor</th></tr></thead>
+                      <thead><tr className="text-left text-xs text-muted-foreground"><th className="py-1 pr-3">Dia</th><th className="pr-3">Situação</th><th className="pr-3">Enviadas</th><th className="pr-3">Aceitaram</th><th className="pr-3">Fotos</th><th className="pr-3">Cliques</th><th className="pr-3">Pedidos</th><th className="pr-3">Pagos</th><th>Valor</th></tr></thead>
                       <tbody>
                         {c.historico.map((h) => (
                           <tr key={h.dia} className="border-t">
                             <td className="py-1 pr-3">{day(h.dia)}</td>
                             <td className="pr-3">{RUN_STATUS[h.status] || h.status}{h.motivo ? ` — ${RUN_REASON[h.motivo] || h.motivo}` : ""}</td>
                             <td className="pr-3">{h.enviadas}{h.publico ? ` de ${h.publico}` : ""}</td>
+                            <td className="pr-3">{h.aceitaram ?? 0}</td><td className="pr-3">{h.fotos ?? 0}</td>
                             <td className="pr-3">{h.cliques}</td><td className="pr-3">{h.pedidos}</td><td className="pr-3">{h.pagos}</td><td>{brl(h.valor)}</td>
                           </tr>
                         ))}
@@ -274,7 +303,7 @@ export function SizeCampaignPanel() {
                   <p className="whitespace-pre-wrap">{(template.components || []).find((c: any) => String(c.type).toUpperCase() === "BODY")?.text}</p>
                   {problem ? <p className="font-medium text-destructive">{problem}</p> : (
                     <p className="text-muted-foreground">
-                      {slots.quickReplies.length > 0 && `Botões: ${slots.quickReplies.join(" / ")}. Quem tocar em “quero” recebe o link das ofertas do número dela. `}
+                      {slots.quickReplies.length > 0 && `Botões: ${slots.quickReplies.join(" / ")}. Quem tocar em “quero” recebe ${form.ao_aceitar === "fotos" ? "as fotos dos produtos do número dela" : "o link das ofertas do número dela"}. `}
                       {slots.urlButtons.length > 0 && "Botão de link: abre a vitrine já no número de cada cliente."}
                     </p>
                   )}
@@ -306,7 +335,31 @@ export function SizeCampaignPanel() {
             </section>
 
             <section className="space-y-3">
-              <h3 className="font-semibold">4. Rotina</h3>
+              <h3 className="font-semibold">4. Quando a cliente aceitar</h3>
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="space-y-1">
+                  <Label>Ao aceitar</Label>
+                  <Select value={form.ao_aceitar} onValueChange={(v) => set({ ao_aceitar: v as Form["ao_aceitar"] })}>
+                    <SelectTrigger className="w-64" aria-label="Ao aceitar"><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="link">Enviar o link da vitrine</SelectItem><SelectItem value="fotos">Enviar fotos no WhatsApp</SelectItem></SelectContent>
+                  </Select>
+                </div>
+                {form.ao_aceitar === "fotos" && (
+                  <>
+                    <div className="space-y-1"><Label htmlFor="sc-fotos">Fotos por cliente (até 10)</Label><Input id="sc-fotos" className="w-32" type="number" min={1} max={10} value={form.fotos_qtd} onChange={(e) => set({ fotos_qtd: e.target.value })} /></div>
+                    <div className="space-y-1"><Label htmlFor="sc-fotos-dias">Não repetir o mesmo produto por (dias)</Label><Input id="sc-fotos-dias" className="w-32" type="number" min={1} max={365} value={form.fotos_repetir_dias} onChange={(e) => set({ fotos_repetir_dias: e.target.value })} /></div>
+                  </>
+                )}
+              </div>
+              <p className="text-sm text-muted-foreground">
+                {form.ao_aceitar === "fotos"
+                  ? "Ela recebe uma foto por produto do número dela, com preço de/por e o link para comprar aquele par, e no fim o link para ver todos. Também vale se ela responder escrevendo “sim”, “quero” ou “pode mandar”."
+                  : "Ela recebe o link da vitrine já no número dela."}
+              </p>
+            </section>
+
+            <section className="space-y-3">
+              <h3 className="font-semibold">5. Rotina</h3>
               <div className="flex flex-wrap items-end gap-3">
                 <div className="space-y-1"><Label htmlFor="sc-int">Repetir a cada (dias)</Label><Input id="sc-int" className="w-28" type="number" min={1} max={90} value={form.intervalo_dias} onChange={(e) => set({ intervalo_dias: e.target.value })} /></div>
                 <div className="space-y-1"><Label htmlFor="sc-hora">Horário</Label><Input id="sc-hora" className="w-28" type="time" min="08:00" max="19:59" value={form.horario} onChange={(e) => set({ horario: e.target.value })} /></div>

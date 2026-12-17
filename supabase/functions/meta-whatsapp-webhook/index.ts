@@ -7,7 +7,7 @@ import { logRouting } from "../_shared/routing-log.ts";
 import { classifySendError } from "../_shared/meta-send-error.ts";
 import { saveMetaAttribution, buildFbc } from "../_shared/meta-attribution-memory.ts";
 import { routeStatusesForBatch } from "./status-batch.ts";
-import { classifyOfferButton } from "../_shared/size-offer.ts";
+import { classifyOfferButton, classifyOfferText } from "../_shared/size-offer.ts";
 import { internalCallHeaders } from "../_shared/requireAuth.ts";
 
 const corsHeaders = {
@@ -547,13 +547,23 @@ serve(withAccessLog("meta-whatsapp-webhook", async (req) => {
 
               // Ofertas por tamanho: botões "quero receber / não quero" do template. Só chama para esses
               // textos/payloads; a função confere a chave do evento e não faz nada com ela desligada.
-              if (msg.type === 'button' && classifyOfferButton(messageText, buttonPayload)) {
+              const offerButton = msg.type === 'button' && !!classifyOfferButton(messageText, buttonPayload);
+              // Resposta escrita positiva ("sim", "quero", 👍): só segue se o banco confirmar que esta cliente
+              // recebeu há pouco uma campanha com "enviar fotos" nesta instância (uma busca pequena; sem campanha = nada).
+              let offerText = false;
+              if (!offerButton && msg.type === 'text' && whatsappNumberDbId && classifyOfferText(messageText)) {
+                try {
+                  const { data: offerPending } = await supabase.rpc('campanha_oferta_texto_pendente', { p_phone: phone, p_whatsapp_number_id: whatsappNumberDbId });
+                  offerText = (offerPending as any)?.ok === true;
+                } catch (_) { /* nunca atrapalha o recebimento */ }
+              }
+              if (offerButton || offerText) {
                 try {
                   const offerHeaders = await internalCallHeaders();
                   fetch(`${supabaseUrl}/functions/v1/campanha-oferta-botao`, {
                     method: 'POST',
                     headers: { ...offerHeaders, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ phone, text: messageText, payload: buttonPayload, whatsapp_number_id: whatsappNumberDbId || null, message_id: messageId }),
+                    body: JSON.stringify({ phone, text: messageText, payload: buttonPayload, whatsapp_number_id: whatsappNumberDbId || null, message_id: messageId, source: offerText ? 'text' : 'button' }),
                   }).catch((err) => console.error('[oferta-botao] erro não-crítico:', err));
                 } catch (offerErr) {
                   console.error('[oferta-botao] erro não-crítico:', offerErr);

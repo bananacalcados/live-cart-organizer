@@ -80,3 +80,33 @@ describe("ofertas por tamanho", () => {
     expect(offerTitle({ produto: "Bolsa Tiracolo", cor: null, tamanho: null })).toBe("Bolsa Tiracolo");
   });
 });
+
+import { classifyOfferText, offerPhotoCaption, offerProductUrl, offerWindowOpen } from "../../supabase/functions/_shared/size-offer";
+
+describe("ofertas por tamanho — fotos no WhatsApp", () => {
+  it("resposta escrita: só sim/quero/pode mandar/👍 sozinhos contam", () => {
+    for (const t of ["sim", "Sim!", "QUERO", "quero sim 😍", "Pode mandar", "pode mandar sim", "manda", "👍", "👍🏽"]) expect(classifyOfferText(t)).toBe("quero");
+    for (const t of ["", "não", "nao quero", "sim, mas não agora", "quero saber do meu pedido", "ok", "oi", "quanto custa?", "pode", "😍", "sim ".repeat(20)]) expect(classifyOfferText(t)).toBeNull();
+  });
+
+  it("legenda mostra nome, número, de/por e o link daquele par", () => {
+    const url = offerProductUrl("ofertas-abc123", "34", PID, "ab12cd");
+    expect(url).toBe(`https://checkout.bananacalcados.com.br/pedido/ofertas-abc123/vitrine?n=34&d=ab12cd&utm_source=disparo&p=${PID}`);
+    const c = offerPhotoCaption({ produto: "BOTA BEIRA RIO FANNY - Preto 34", cor: "Preto", tamanho: "34", preco_cheio: 1239.99, preco_oferta: 120 }, url);
+    expect(c).toBe(`*BOTA BEIRA RIO FANNY*\nPreto · nº 34\nDe ~R$ 1.239,99~ por *R$ 120,00*\n\nComprar: ${url}\nOu responda nesta foto que a gente te atende 💛`);
+  });
+
+  it("sem desconto real não inventa preço riscado; teste leva o código do teste", () => {
+    const c = offerPhotoCaption({ produto: "TENIS X", cor: null, tamanho: "34", preco_cheio: 100, preco_oferta: 100 }, "L");
+    expect(c).toContain("Por *R$ 100,00*");
+    expect(c).not.toContain("~");
+    expect(offerProductUrl("s", "34", PID, null, "tok")).toBe(`https://checkout.bananacalcados.com.br/pedido/s/vitrine?n=34&p=${PID}&t=tok`);
+  });
+
+  it("só envia dentro da conversa aberta pela resposta dela", () => {
+    const now = Date.parse("2026-12-17T18:00:00Z");
+    expect(offerWindowOpen("2026-12-17T17:59:00Z", now)).toBe(true);
+    expect(offerWindowOpen("2026-12-16T18:30:00Z", now)).toBe(false);
+    expect(offerWindowOpen(null, now)).toBe(false);
+  });
+});

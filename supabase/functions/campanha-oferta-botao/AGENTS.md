@@ -1,2 +1,3 @@
 - Offer-button replies require a verified incoming message, exact event instance and atomic pre-send claim; test members simulate opt-out without suppressing the real phone, because tests must not alter real customer permissions.
 - Never retry uncertain sends or resolve tracking from unrelated dispatches; bind the campaign explicitly before scale, because a button must preserve its actual acquisition source.
+- Photo replies are a per-campaign option (default link): products are reserved in campanha_oferta_fotos before sending, each photo re-checks price/lot and uses the JPG photo, uncertain sends stay "incerto"; typed acceptance needs campanha_oferta_texto_pendente plus first-reply-after-campaign, because a loose "sim" in an ongoing chat must stay with the team.

@@ -55,4 +55,15 @@ describe("tela Campanha por tamanho", () => {
     expect(h.rpc).not.toHaveBeenCalledWith("campanha_tamanho_salvar", expect.anything());
     expect(screen.getByText(/Salvar não envia nada/)).toBeTruthy();
   });
+
+  it("rascunho do 34 só preenche o formulário (número 34, fotos no WhatsApp) e não salva nem envia nada", async () => {
+    h.rpc.mockImplementation((name: string) => Promise.resolve(name === "campanha_tamanho_painel" ? { data: [], error: null } : { data: { tamanhos: [{ tamanho: "34", clientes: 313, produtos: 61, pares: 109 }] }, error: null }));
+    render(<SizeCampaignPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: /Usar rascunho/ }));
+    expect((screen.getByLabelText("Nome da campanha") as HTMLInputElement).value).toBe("Ofertas número 34");
+    expect(screen.getAllByRole("button", { pressed: true }).some((b) => b.textContent?.includes("313 clientes"))).toBe(true);
+    expect((screen.getByLabelText("Fotos por cliente (até 10)") as HTMLInputElement).value).toBe("6");
+    expect(h.rpc).not.toHaveBeenCalledWith("campanha_tamanho_salvar", expect.anything());
+    expect(h.rpc).not.toHaveBeenCalledWith("campanha_tamanho_aceite", expect.anything());
+  });
 });

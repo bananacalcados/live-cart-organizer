@@ -1,4 +1,5 @@
-// Ofertas por tamanho: trata o toque nos botões "quero receber / não quero" do template.
+// Ofertas por tamanho: trata a resposta da cliente ao template — botões "quero receber / não quero" e,
+// só em campanha com "enviar fotos", resposta escrita positiva ("sim", "quero", "pode mandar", 👍).
 // Chamada só de dentro (webhook oficial do WhatsApp). A chave do evento (size_offer_buttons_enabled)
 // é conferida no banco; com ela desligada nada acontece. Nunca repete envio: a reserva é feita antes.
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
@@ -9,7 +10,7 @@ import { requireStaffOrInternal } from "../_shared/staff-or-internal.ts";
 import { internalCallHeaders } from "../_shared/requireAuth.ts";
 import { phoneKey } from "../_shared/blocked-guard.ts";
 import { registerOptOut } from "../_shared/opt-out.ts";
-import { classifyOfferButton, offerVitrineUrl } from "../_shared/size-offer.ts";
+import { classifyOfferButton, classifyOfferText, offerPhotoCaption, offerProductUrl, offerVitrineUrl, offerWindowOpen } from "../_shared/size-offer.ts";
 
 const Body = z.object({
   phone: z.string().min(8).max(30),
@@ -17,8 +18,11 @@ const Body = z.object({
   payload: z.string().max(200).nullish(),
   whatsapp_number_id: z.string().uuid().nullish(),
   message_id: z.string().min(1).max(200),
+  source: z.enum(["button", "text"]).nullish(),
 });
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const PHOTO_GAP_MS = 2500;
 
 Deno.serve(withAccessLog("campanha-oferta-botao", async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -27,30 +31,56 @@ Deno.serve(withAccessLog("campanha-oferta-botao", async (req) => {
   const parsed = Body.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return json({ error: parsed.error.flatten().fieldErrors }, 400);
   const { phone, text, payload, whatsapp_number_id, message_id } = parsed.data;
+  const isText = parsed.data.source === "text";
 
-  const kind = classifyOfferButton(text, payload);
+  const kind = isText ? classifyOfferText(text) : classifyOfferButton(text, payload);
   if (!kind) return json({ ok: true, handled: false, reason: "nao_e_botao_de_oferta" });
 
   const SB_URL = Deno.env.get("SUPABASE_URL")!;
   const sb = createClient(SB_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   try {
     if (!whatsapp_number_id) return json({ok:true,handled:false,reason:"sem_instancia"});
-    const {data:incoming,error:incomingError}=await sb.from("whatsapp_messages").select("phone,message,direction,button_payload,whatsapp_number_id").eq("message_id",message_id).eq("whatsapp_number_id",whatsapp_number_id).eq("direction","incoming").limit(1).maybeSingle();
+    const {data:incoming,error:incomingError}=await sb.from("whatsapp_messages").select("phone,message,direction,button_payload,whatsapp_number_id,created_at").eq("message_id",message_id).eq("whatsapp_number_id",whatsapp_number_id).eq("direction","incoming").limit(1).maybeSingle();
     if(incomingError) throw incomingError;
-    if(!incoming || phoneKey(incoming.phone)!==phoneKey(phone) || classifyOfferButton(incoming.message,incoming.button_payload)!==kind) return json({ok:true,handled:false,reason:"resposta_nao_comprovada"});
+    const proven = !!incoming && phoneKey(incoming.phone)===phoneKey(phone) && (isText
+      ? !incoming.button_payload && classifyOfferText(incoming.message)===kind
+      : classifyOfferButton(incoming.message,incoming.button_payload)===kind);
+    if(!proven) return json({ok:true,handled:false,reason:"resposta_nao_comprovada"});
     // A resposta só pode sair na instância explicitamente configurada neste evento.
     const {data: member,error: memberError}=await sb.from("campanha_oferta_publico").select("event_id").eq("phone_key", phoneKey(phone)).eq("grupo","envio").order("created_at",{ascending:false}).limit(1).maybeSingle();
     if(memberError) throw memberError;
     if(!member) return json({ok:true,handled:false,reason:"sem_campanha"});
     const {data: ev}=await sb.from("events").select("whatsapp_number_id").eq("id",member.event_id).maybeSingle();
     if(ev?.whatsapp_number_id!==whatsapp_number_id) return json({ok:true,handled:false,reason:"instancia_diferente"});
+
+    if (isText) {
+      // Texto só vale para quem recebeu a campanha há pouco, ainda não respondeu, e se esta for a PRIMEIRA
+      // mensagem dela depois da campanha. Qualquer outra situação fica para a equipe responder.
+      const { data: pend, error: pendError } = await sb.rpc("campanha_oferta_texto_pendente", { p_phone: phone, p_whatsapp_number_id: whatsapp_number_id });
+      if (pendError) throw pendError;
+      if (!(pend as any)?.ok) return json({ ok: true, handled: false, reason: "texto_sem_campanha_pendente" });
+      const { data: since, error: sinceError } = await sb.from("whatsapp_messages").select("message_id")
+        .eq("phone", incoming!.phone).eq("whatsapp_number_id", whatsapp_number_id).eq("direction", "incoming")
+        .gte("created_at", (pend as any).desde).order("created_at", { ascending: false }).limit(2);
+      if (sinceError) throw sinceError;
+      if ((since || []).length !== 1 || since![0].message_id !== message_id) return json({ ok: true, handled: false, reason: "texto_nao_e_a_primeira_resposta" });
+    }
+    // Mensagem livre só dentro da conversa aberta pela resposta dela; fora disso não envia nada.
+    if (kind === "quero" && !offerWindowOpen(incoming!.created_at, Date.now())) return json({ ok: true, handled: false, reason: "janela_fechada" });
+
     const { data: claim, error } = await sb.rpc("campanha_oferta_botao_claim", { p_phone: phone, p_kind: kind, p_message_id: message_id });
     if (error) throw error;
     const c = (claim || {}) as any;
     if (c.action !== "send_link" && c.action !== "opt_out") return json({ ok: true, handled: false, reason: c.reason || "sem_acao" });
-    if (!whatsapp_number_id) return json({ ok: true, handled: false, reason: "sem_instancia" });
 
-    let message = "";
+    const headers = { ...(await internalCallHeaders()), "Content-Type": "application/json" };
+    const send = async (body: Record<string, unknown>) => {
+      const r = await fetch(`${SB_URL}/functions/v1/meta-whatsapp-send`, { method: "POST", headers, body: JSON.stringify({ phone, whatsapp_number_id, ...body }) });
+      const out = await r.json().catch(() => null) as any;
+      if (!r.ok) console.error(`[campanha-oferta-botao] envio falhou [${r.status}]: ${JSON.stringify(out).slice(0, 400)}`);
+      return { ok: r.ok && !!out?.messageId, status: r.status, messageId: out?.messageId as string | undefined, error: r.ok ? null : JSON.stringify(out?.details || out).slice(0, 300) };
+    };
+
     if (c.action === "opt_out") {
       // Teste individual não grava descadastro real, para o número de teste continuar recebendo.
       if (!c.is_test) {
@@ -58,24 +88,61 @@ Deno.serve(withAccessLog("campanha-oferta-botao", async (req) => {
         if(!registered) return json({ok:false,error:"descadastro_nao_gravado"},503);
       }
       if (!c.first) return json({ ok: true, handled: true, action: "opt_out", repeated: true });
-      message = c.is_test
+      const r = await send({ message: c.is_test
         ? "Combinado! (teste) Aqui o descadastro seria gravado e você não receberia mais ofertas."
-        : "Combinado! Não vou mais te mandar ofertas por aqui. 💛";
-    } else {
-      let url = offerVitrineUrl(String(c.slug), c.size ? String(c.size) : null, c.code ? String(c.code) : null);
-      if(c.is_test) url += `${url.includes("?") ? "&" : "?"}t=${c.member_id}`;
-      message = `Oba! 😍 Separei as ofertas do seu número (${c.size}):\n${url}\n\nSe você calça outro número, é só trocar lá na página.`;
+        : "Combinado! Não vou mais te mandar ofertas por aqui. 💛" });
+      return json({ ok: true, handled: true, action: "opt_out", sent: r.ok, is_test: !!c.is_test });
     }
 
-    const headers = await internalCallHeaders();
-    const r = await fetch(`${SB_URL}/functions/v1/meta-whatsapp-send`, {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({ phone, message, whatsapp_number_id }),
-    });
-    const sendBody = await r.text();
-    if (!r.ok) console.error(`[campanha-oferta-botao] envio falhou [${r.status}]: ${sendBody.slice(0, 400)}`);
-    return json({ ok: true, handled: true, action: c.action, sent: r.ok, is_test: !!c.is_test });
+    const slug = String(c.slug), size = c.size ? String(c.size) : null, code = c.code ? String(c.code) : null;
+    let allUrl = offerVitrineUrl(slug, size, code);
+    if (c.is_test) allUrl += `${allUrl.includes("?") ? "&" : "?"}t=${c.member_id}`;
+
+    // Opção da campanha "enviar fotos": reserva os produtos antes de enviar. Qualquer falha aqui cai no link de sempre.
+    let photos: any[] = [];
+    const { data: plan, error: planError } = await sb.rpc("campanha_oferta_fotos_reservar", { p_member_id: c.member_id, p_tipo: isText ? "texto" : "botao" });
+    if (planError) console.error("[campanha-oferta-botao] reserva das fotos falhou:", planError.message);
+    else if ((plan as any)?.modo === "fotos") photos = (plan as any).fotos || [];
+
+    let sentPhotos = 0;
+    if (photos.length) {
+      let failures = 0;
+      for (let i = 0; i < photos.length && failures < 2; i++) {
+        if (i > 0) await sleep(PHOTO_GAP_MS);
+        const fotoId = photos[i].id as string;
+        // Preço e lote conferidos na hora de cada foto.
+        const { data: chk } = await sb.rpc("campanha_oferta_foto_conferir", { p_foto_id: fotoId });
+        const row = chk as any;
+        if (!row?.ok) continue;
+        const caption = offerPhotoCaption(row, offerProductUrl(slug, size, String(row.product_id), code, c.is_test ? String(c.member_id) : null));
+        // Marca como incerto ANTES de chamar: sem confirmação do WhatsApp a foto nunca é reenviada.
+        const { data: mine } = await sb.from("campanha_oferta_fotos").update({ status: "incerto" }).eq("id", fotoId).eq("status", "reservado").select("id");
+        if (!mine?.length) continue;
+        const r = await send({ type: "image", mediaUrl: row.imagem, caption });
+        if (r.ok) {
+          sentPhotos++; failures = 0;
+          await sb.from("campanha_oferta_fotos").update({ status: "enviado", message_id: r.messageId, sent_at: new Date().toISOString() }).eq("id", fotoId);
+          // Aparece na conversa para a equipe atender quem responder na foto.
+          await sb.from("whatsapp_messages").insert({ phone: incoming!.phone, message: caption, direction: "outgoing", status: "sent", message_id: r.messageId,
+            media_type: "image", media_url: row.imagem, is_group: false, whatsapp_number_id });
+        } else {
+          failures++;
+          // Recusa clara do WhatsApp (4xx) = não saiu. Sem resposta clara continua "incerto".
+          if (r.status >= 400 && r.status < 500) await sb.from("campanha_oferta_fotos").update({ status: "falhou", erro: r.error }).eq("id", fotoId);
+        }
+      }
+      await sb.rpc("campanha_oferta_fotos_fechar", { p_member_id: c.member_id });
+      if (sentPhotos > 0) await sleep(PHOTO_GAP_MS);
+    }
+
+    const message = sentPhotos > 0
+      ? `Esses são alguns pares do seu número (${size}) com desconto 😍 O preço vale enquanto durar o lote.\n\nVer todos: ${allUrl}`
+      : `Oba! 😍 Separei as ofertas do seu número (${size}):\n${allUrl}\n\nSe você calça outro número, é só trocar lá na página.`;
+    const last = await send({ message });
+    if (last.ok && sentPhotos > 0) {
+      await sb.from("whatsapp_messages").insert({ phone: incoming!.phone, message, direction: "outgoing", status: "sent", message_id: last.messageId, is_group: false, whatsapp_number_id });
+    }
+    return json({ ok: true, handled: true, action: sentPhotos > 0 ? "send_photos" : "send_link", photos: sentPhotos, sent: last.ok, is_test: !!c.is_test });
   } catch (e) {
     console.error("[campanha-oferta-botao]", e);
     return json({ ok: false, error: "falha" }, 500);

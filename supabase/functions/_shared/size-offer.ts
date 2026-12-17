@@ -135,3 +135,49 @@ export function offerVitrineUrl(slug: string, size: string | null, code?: string
   const s = q.toString();
   return `${SITE}/pedido/${slug}/vitrine${s ? `?${s}` : ""}`;
 }
+
+// ---- Fotos no WhatsApp (opção da campanha por tamanho) ---------------------------------------
+
+/** Lista curta e conservadora: a mensagem inteira precisa ser uma destas. Na dúvida não é aceite e fica para a equipe. */
+const TEXTO_QUERO = new Set([
+  "sim", "sim quero", "quero", "quero sim", "quero ver", "quero receber", "quero as fotos", "quero ver as fotos",
+  "pode mandar", "pode mandar sim", "sim pode mandar", "pode enviar", "pode sim", "manda", "manda sim", "mande", "sim por favor",
+]);
+const SO_JOINHA = /^(?:\u{1F44D}[\u{1F3FB}-\u{1F3FF}]?\s*)+$/u;
+
+/** Resposta positiva escrita (não é botão). Só "sim/quero/pode mandar/👍" sozinhos; frase maior ou com "não" nunca conta. */
+export function classifyOfferText(text: unknown): "quero" | null {
+  const raw = String(text ?? "").trim();
+  if (!raw || raw.length > 40) return null;
+  if (SO_JOINHA.test(raw)) return "quero";
+  const n = norm(raw);
+  if (!n || /\bnao\b/.test(n)) return null;
+  return TEXTO_QUERO.has(n) ? "quero" : null;
+}
+
+export const offerBrl = (v: unknown) => {
+  const [int, dec] = Number(v || 0).toFixed(2).split(".");
+  return `R$ ${int.replace(/\B(?=(\d{3})+(?!\d))/g, ".")},${dec}`;
+};
+
+/** Link que abre a vitrine do número dela já com AQUELE produto aberto para comprar (parâmetro que a vitrine já entende). */
+export function offerProductUrl(slug: string, size: string | null, productId: string, code?: string | null, testToken?: string | null): string {
+  const base = offerVitrineUrl(slug, size, code);
+  let url = `${base}${base.includes("?") ? "&" : "?"}p=${encodeURIComponent(productId)}`;
+  if (testToken) url += `&t=${encodeURIComponent(testToken)}`;
+  return url;
+}
+
+/** Legenda da foto: nome, cor e número, "de/por" e como comprar. Sem desconto real, mostra só o preço. */
+export function offerPhotoCaption(r: Pick<OfferRow, "produto" | "cor" | "tamanho" | "preco_cheio" | "preco_oferta">, buyUrl: string): string {
+  const cheio = Number(r.preco_cheio), oferta = Number(r.preco_oferta);
+  const detalhe = [String(r.cor || "").trim(), r.tamanho ? `nº ${String(r.tamanho).trim()}` : ""].filter(Boolean).join(" · ");
+  const preco = cheio > oferta ? `De ~${offerBrl(cheio)}~ por *${offerBrl(oferta)}*` : `Por *${offerBrl(oferta)}*`;
+  return [`*${offerTitle(r)}*`, detalhe, preco, "", `Comprar: ${buyUrl}`, "Ou responda nesta foto que a gente te atende 💛"].filter((l, i) => l || i === 3).join("\n");
+}
+
+/** Só segue com o envio enquanto a conversa aberta pela resposta dela está dentro das 24h (margem de 1h). */
+export const offerWindowOpen = (incomingAtIso: unknown, nowMs: number) => {
+  const t = Date.parse(String(incomingAtIso || ""));
+  return Number.isFinite(t) && nowMs - t >= 0 && nowMs - t < 23 * 3600 * 1000;
+};
