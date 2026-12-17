@@ -588,7 +588,7 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
                   {r.preparedId && r.sizes.length > 0 && (
                     <div className="mt-2 border-t pt-1.5">
                       <p className="mb-1 text-[10px] font-medium text-muted-foreground">Numerações liberadas</p>
-                      <div className="flex flex-wrap gap-1">
+                      <div className={cn("flex flex-wrap", showAvailablePairs ? "gap-1.5" : "gap-1")}>
                         {r.sizes.map((size) => {
                           const allowed = isPresenterSizeAllowed(r.available_sizes, size);
                           const pairs = pairsByCode.get(r.code)?.get(size.trim().toLocaleUpperCase("pt-BR"));
@@ -596,11 +596,12 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
                           return (
                             <Button key={size} type="button" variant="outline" aria-pressed={allowed} aria-label={`${allowed ? "Bloquear" : "Liberar"} numeração ${size} de ${r.code}`}
                               disabled={busy === `sizes:${r.code}`} onClick={() => toggleSize(r, size)}
-                              className={cn("h-auto min-w-9 gap-1 rounded-md border px-1.5 py-1 text-sm font-extrabold leading-none transition-colors",
+                              className={cn("h-auto gap-1 rounded-md border font-extrabold leading-none transition-colors",
+                                showAvailablePairs ? "min-w-12 gap-1.5 px-2.5 py-2 text-xl" : "min-w-9 px-1.5 py-1 text-sm",
                                 allowed && !empty ? "border-primary/40 bg-primary/15 text-foreground" : "border-border bg-muted text-muted-foreground line-through",
                                 !allowed && "opacity-50")}>
                               {size}
-                              {showAvailablePairs && <span className="whitespace-nowrap text-xs font-semibold tabular-nums">· {pairs ?? "—"} {pairs === 1 ? "par" : "pares"}</span>}
+                              {showAvailablePairs && <span className="whitespace-nowrap text-base font-bold tabular-nums">· {pairs ?? "—"} {pairs === 1 ? "par" : "pares"}</span>}
                             </Button>
                           );
                         })}
