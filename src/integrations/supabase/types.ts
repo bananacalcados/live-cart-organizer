@@ -34694,6 +34694,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      _cashback_num: { Args: { p: string }; Returns: number }
       _central_group_context: {
         Args: { p_link: string; p_type: string }
         Returns: Json
@@ -35471,6 +35472,12 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      cashback_base_elegivel: { Args: { p_products: Json }; Returns: number }
+      cashback_item_promocional: { Args: { p_item: Json }; Returns: boolean }
+      cashback_regra_promocao_ativa: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       cashback_return_stats: {
         Args: { p_days?: number }
         Returns: {
@@ -35480,6 +35487,11 @@ export type Database = {
           return_sales: number
           used_count: number
         }[]
+      }
+      cashback_uso_no_pedido: { Args: { p_order_id: string }; Returns: Json }
+      cashback_uso_permitido: {
+        Args: { p_minimo: number; p_products: Json; p_valor: number }
+        Returns: number
       }
       catalog_available_cashback: {
         Args: { p_order_id: string; p_phone: string }

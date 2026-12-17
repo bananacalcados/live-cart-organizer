@@ -26,6 +26,7 @@ interface State {
   cashback: { amount: number; min_purchase: number; expires_at: string } | null;
   cashback_pending: boolean;
   min_purchase_hint: number | null;
+  cashback_promo_only?: boolean;
   cart: Cart | null;
   last_paid_order_id: string | null;
 }
@@ -165,7 +166,10 @@ export default function LiveCatalogPage() {
               <Loader2 className="h-4 w-4 animate-spin text-primary" /> Seu cashback está sendo liberado…
             </div>
           ) : null}
-          {st.min_purchase_hint && st.cashback && (
+          {st.cashback_promo_only && st.cashback && (
+            <p className="mt-2 text-xs font-medium text-muted-foreground">Seu cashback não vale para produtos em promoção. Ele continua guardado para a próxima compra.</p>
+          )}
+          {st.min_purchase_hint && st.cashback && !st.cashback_promo_only && (
             <p className="mt-2 text-xs text-muted-foreground">Use seu cashback em compras acima de {brl(st.min_purchase_hint)} em produtos de preço normal.</p>
           )}
         </div>

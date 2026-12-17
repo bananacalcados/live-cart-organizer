@@ -3,7 +3,6 @@ import {
   VITRINE_TOKEN, buildTestComponents, buildVariablesConfig, choicesFromConfig, missingVariable, templateProblem, templateSlots,
 } from "@/lib/marketing/sizeCampaign";
 import { offerCheckRefusal, offerDiscountRoom, offerDiscountRoomFrom } from "../../supabase/functions/_shared/size-offer-pix";
-import { offerCashbackAmount } from "../../supabase/functions/_shared/size-offer";
 import { resolveAndReservePrize } from "../../supabase/functions/_shared/prize-discount";
 
 const P1 = "0b1e7a52-3c5d-4f6a-8b9c-0d1e2f3a4b5c";
@@ -65,13 +64,6 @@ describe("reserva de par e descontos acumulados", () => {
     rpc.mockResolvedValueOnce({ data: null, error: { message: "fora do ar" } });
     expect(await offerDiscountRoom({ rpc }, "o1", offer)).toEqual({ eligibleBase: 0, maxDiscount: 0 });
     expect(offerDiscountRoomFrom({ base: 0, teto: 0, permitido: 0 })).toEqual({ eligibleBase: 0, maxDiscount: 0 });
-  });
-
-  it("cashback usado: vale só na parte com direito, respeita compra mínima e para no custo", () => {
-    expect(offerCashbackAmount({ cashback_amount: 30, min_purchase: 0 }, 0, 0)).toBe(0); // só oferta acima de 10%
-    expect(offerCashbackAmount({ cashback_amount: 30, min_purchase: 0 }, 100, 100)).toBe(30); // misto: item normal de R$ 100
-    expect(offerCashbackAmount({ cashback_amount: 80, min_purchase: 0 }, 90, 50)).toBe(50); // oferta de 10%: para no custo
-    expect(offerCashbackAmount({ cashback_amount: 30, min_purchase: 150 }, 100, 100)).toBe(0);
   });
 
   const prizeDb = (rows: any[]) => {

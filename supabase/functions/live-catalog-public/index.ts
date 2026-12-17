@@ -9,18 +9,9 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { normalizeBrPhone } from "../_shared/access-code.ts";
 import { enabledCatalogVariants } from "../_shared/catalog-availability.ts";
 import { phoneKey } from "../_shared/blocked-guard.ts";
-import { buildOfferOrderItem, cleanOfferSize, mapOfferCatalogItem, offerCashbackAmount, parseOfferVariantId, type OfferRow } from "../_shared/size-offer.ts";
+import { buildOfferOrderItem, cleanOfferSize, mapOfferCatalogItem, parseOfferVariantId, type OfferRow } from "../_shared/size-offer.ts";
 
-// Mesma regra de live-catalog/cashback.ts (itens promocionais não contam; mínimo de compra; teto no elegível).
-interface Coupon { id: string; cashback_amount: number; min_purchase: number; expires_at?: string }
-function computeCatalogCashback(items: { price: number; quantity: number; promo?: boolean }[], coupon: Coupon | null) {
-  const r2c = (n: number) => Math.round(n * 100) / 100;
-  const eligible = r2c(items.filter((i) => !i.promo).reduce((s, i) => s + Number(i.price || 0) * Number(i.quantity || 1), 0));
-  if (!coupon || Number(coupon.cashback_amount) <= 0) return { cashback_id: null as string | null, amount: 0 };
-  const min = Number(coupon.min_purchase || 0);
-  if (eligible <= 0 || eligible < min) return { cashback_id: null as string | null, amount: 0 };
-  return { cashback_id: coupon.id as string | null, amount: r2c(Math.min(Number(coupon.cashback_amount), eligible)) };
-}
+import { CASHBACK_PROMO_KEY, cashbackPromoRuleOn, computeCatalogCashback, type CashbackCoupon as Coupon } from "../_shared/cashback-eligible.ts";
 
 const MODE = "whatsapp_autoatendimento";
 const cors = {
@@ -319,17 +310,13 @@ Deno.serve(withAccessLog("live-catalog-public", async (req) => {
         const c = (data as any[])?.[0];
         coupon = c ? { id: c.id, cashback_amount: Number(c.cashback_amount), min_purchase: Number(c.min_purchase || 0), expires_at: c.expires_at } : null;
       }
-      let r = computeCatalogCashback(o.products || [], coupon);
-      // Ofertas por tamanho: cashback vale nos itens normais e nas ofertas de até 10% (opção do evento), nunca abaixo do custo.
-      // Falha na leitura mantém a regra antiga (item de oferta não aceita cashback).
-      if (sizeMode && coupon && Number(coupon.cashback_amount) > 0) {
-        const { data: room, error: roomErr } = await sb.rpc("campanha_oferta_desconto_base", { p_order_id: o.id });
-        if (roomErr) console.error("[vitrine] desconto da oferta", roomErr);
-        else if ((room as any)?.enabled === true) {
-          const amount = offerCashbackAmount(coupon, Number((room as any).base) || 0, Number((room as any).teto) || 0);
-          r = { cashback_id: amount > 0 ? coupon.id : null, amount };
-        }
+      // Item em promoção (inclusive oferta por tamanho, em qualquer faixa) nunca aceita uso de cashback.
+      let strict = false;
+      if (coupon) {
+        const { data: flag } = await sb.from("app_settings").select("value").eq("key", CASHBACK_PROMO_KEY).maybeSingle();
+        strict = cashbackPromoRuleOn((flag as any)?.value);
       }
+      const r = computeCatalogCashback(o.products || [], coupon, strict);
       const next = r.amount > 0
         ? { cashback_id: r.cashback_id, cashback_amount: r.amount, discount_type: "fixed", discount_value: r.amount }
         : { cashback_id: null, cashback_amount: 0, discount_type: null, discount_value: 0 };

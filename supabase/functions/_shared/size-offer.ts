@@ -77,7 +77,7 @@ export function mapOfferCatalogItem(r: OfferRow) {
   };
 }
 
-/** Item gravado no pedido: preço da oferta decidido no servidor + marca da oferta. Nunca gera cashback (promo). */
+/** Item gravado no pedido: preço da oferta decidido no servidor + marca da oferta. `promo` = não aceita USO de cashback (ganhar, pode). */
 export function buildOfferOrderItem(r: OfferRow, quantity: number, nowIso: string) {
   return {
     id: `oferta-${r.product_id}`,
@@ -134,14 +134,4 @@ export function offerVitrineUrl(slug: string, size: string | null, code?: string
   if (code && /^[a-z0-9]{6,8}$/.test(code)) { q.set("d", code); q.set("utm_source", "disparo"); }
   const s = q.toString();
   return `${SITE}/pedido/${slug}/vitrine${s ? `?${s}` : ""}`;
-}
-
-/**
- * Cashback usado em pedido com item de oferta: `base` é o valor dos itens com direito (normais + ofertas de até 10%)
- * e `teto` o máximo que pode ser abatido sem deixar item de oferta abaixo do custo. Compra mínima vale sobre a base.
- */
-export function offerCashbackAmount(coupon: { cashback_amount: number; min_purchase?: number | null } | null, base: number, teto: number): number {
-  const value = Number(coupon?.cashback_amount) || 0;
-  if (value <= 0 || !(base > 0) || base < Number(coupon?.min_purchase || 0)) return 0;
-  return Math.max(0, Math.round(Math.min(value, base, teto) * 100) / 100);
 }

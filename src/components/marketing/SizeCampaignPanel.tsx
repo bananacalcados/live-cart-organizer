@@ -321,7 +321,7 @@ export function SizeCampaignPanel() {
               <p className="text-sm text-muted-foreground">A mesma cliente não recebe de novo antes desse intervalo. Nunca envia durante live nem junto de outro disparo: espera e tenta de novo.</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
-                  <Label>Acumula descontos (cashback, cupom, prêmio)</Label>
+                  <Label>Acumula descontos (cupom e prêmio)</Label>
                   <Select value={form.acumula} onValueChange={(v) => set({ acumula: v as Form["acumula"] })}>
                     <SelectTrigger aria-label="Acumula descontos"><SelectValue /></SelectTrigger>
                     <SelectContent><SelectItem value="ate_10">Só em oferta de até 10%</SelectItem><SelectItem value="nao">Não</SelectItem></SelectContent>

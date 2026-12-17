@@ -20,6 +20,8 @@ export function OrderCashbackBox({ order, phone }: { order: DbOrder; phone: stri
   const [busy, setBusy] = useState<string | null>(null);
   const [appliedId, setAppliedId] = useState<string | null>((order as any).cashback_id ?? null);
   const [appliedAmount, setAppliedAmount] = useState<number>(Number((order as any).cashback_amount) || 0);
+  // Regra geral (chave desligada por padrão): cashback só abate itens fora de promoção. O servidor garante o valor ao gravar.
+  const [promoRule, setPromoRule] = useState<{ ativa: boolean; base: number } | null>(null);
 
   useEffect(() => {
     setAppliedId((order as any).cashback_id ?? null);
@@ -30,37 +32,48 @@ export function OrderCashbackBox({ order, phone }: { order: DbOrder; phone: stri
     if (phone.replace(/\D/g, "").length < 8) { setList([]); return; }
     setLoading(true);
     const { data } = await supabase.rpc("available_cashbacks_for_order" as any, { p_phone: phone, p_order_id: order.id });
-    setList(((data as any[]) || []).map((r) => ({ ...r, cashback_amount: Number(r.cashback_amount), min_purchase: Number(r.min_purchase) })));
+    const rows = ((data as any[]) || []).map((r) => ({ ...r, cashback_amount: Number(r.cashback_amount), min_purchase: Number(r.min_purchase) }));
+    setList(rows);
+    if (rows.length > 0 && !order.is_paid) {
+      const { data: rule } = await supabase.rpc("cashback_uso_no_pedido" as any, { p_order_id: order.id });
+      setPromoRule(rule && (rule as any).ativa === true ? { ativa: true, base: Number((rule as any).base) || 0 } : null);
+    } else setPromoRule(null);
     setLoading(false);
   };
-  useEffect(() => { load(); }, [phone, order.id]);
+  const productsKey = JSON.stringify((order.products || []).map((p: any) => [p.id, p.price, p.quantity, p.promo, p.promotion, p.basePrice]));
+  useEffect(() => { load(); }, [phone, order.id, productsKey]);
 
   const subtotal = (order.products || []).reduce((s, p) => s + (Number(p.price) || 0) * (Number(p.quantity) || 0), 0);
   const currentDiscount = order.discount_type && order.discount_value
     ? order.discount_type === "percentage" ? subtotal * (Number(order.discount_value) / 100) : Number(order.discount_value)
     : 0;
   const otherDiscount = Math.max(0, currentDiscount - appliedAmount);
-  const baseForMin = Math.max(0, subtotal - otherDiscount);
+  const baseForMin = promoRule ? Math.min(Math.max(0, subtotal - otherDiscount), promoRule.base) : Math.max(0, subtotal - otherDiscount);
+  const promoOnly = !!promoRule && promoRule.base <= 0;
 
   const writeDiscount = async (cbId: string | null, cbAmount: number) => {
     const newDiscount = Math.round((otherDiscount + cbAmount) * 100) / 100;
-    const { error } = await supabase.from("orders").update({
+    const { data, error } = await supabase.from("orders").update({
       discount_type: newDiscount > 0 ? "fixed" : null,
       discount_value: newDiscount > 0 ? newDiscount : 0,
       cashback_id: cbId,
       cashback_amount: cbAmount,
-    } as any).eq("id", order.id);
+    } as any).eq("id", order.id).select("cashback_id, cashback_amount").maybeSingle();
     if (error) throw error;
+    // O que vale é o que o servidor gravou (pode ter reduzido o cashback por item em promoção).
+    return { id: ((data as any)?.cashback_id ?? cbId) as string | null, amount: data ? Number((data as any).cashback_amount) || 0 : cbAmount };
   };
 
   const apply = async (cb: Cb) => {
-    if (baseForMin < cb.min_purchase) { toast.error(`Compra mínima de ${brl(cb.min_purchase)} para este cashback`); return; }
+    if (promoOnly) { toast.error("Cashback não vale para itens em promoção. Ele continua guardado para a próxima compra."); return; }
+    if (baseForMin < cb.min_purchase) { toast.error(`Compra mínima de ${brl(cb.min_purchase)} ${promoRule ? "em itens fora de promoção " : ""}para este cashback`); return; }
     setBusy(cb.id);
     try {
       const amount = Math.min(cb.cashback_amount, baseForMin);
-      await writeDiscount(cb.id, amount);
-      setAppliedId(cb.id); setAppliedAmount(amount);
-      toast.success(`Cashback de ${brl(amount)} abatido. Fica usado quando o pedido for pago.`);
+      const saved = await writeDiscount(cb.id, amount);
+      setAppliedId(saved.amount > 0 ? saved.id : null); setAppliedAmount(saved.amount);
+      if (saved.amount > 0) toast.success(`Cashback de ${brl(saved.amount)} abatido. Fica usado quando o pedido for pago.`);
+      else toast.error("Cashback não vale para itens em promoção. Ele continua guardado para a próxima compra.");
     } catch (e: any) { toast.error(e.message || "Falha ao abater cashback"); }
     finally { setBusy(null); }
   };
@@ -91,7 +104,7 @@ export function OrderCashbackBox({ order, phone }: { order: DbOrder; phone: stri
             <div className="min-w-0">
               <span className="block text-2xl font-black text-cashback">{brl(cb.cashback_amount)}</span>
               <span className="block text-xs font-semibold"> mín. {brl(cb.min_purchase)} · até {new Date(cb.expires_at).toLocaleDateString("pt-BR")}</span>
-              {!reachesMin && !isApplied && <span className="block text-destructive">Pedido abaixo do mínimo</span>}
+              {!reachesMin && !isApplied && <span className="block text-destructive">{promoOnly ? "Não vale em promoção" : "Pedido abaixo do mínimo"}</span>}
             </div>
             {order.is_paid ? (
               isApplied ? <span className="text-muted-foreground">Usado</span> : null
@@ -114,6 +127,11 @@ export function OrderCashbackBox({ order, phone }: { order: DbOrder; phone: stri
             <Button size="sm" variant="outline" className="h-8 px-3 text-sm font-bold" onClick={remove} disabled={!!busy}>Remover</Button>
           )}
         </div>
+      )}
+      {promoRule && !order.is_paid && (
+        <p className="text-xs font-semibold">
+          {promoOnly ? "Este pedido só tem itens em promoção: o cashback não pode ser usado e continua guardado." : `Cashback vale só nos itens fora de promoção (${brl(promoRule.base)} neste pedido).`}
+        </p>
       )}
       <p className="text-xs font-medium">1 cashback por pedido. Só fica marcado como usado quando o pedido é pago.</p>
     </div>

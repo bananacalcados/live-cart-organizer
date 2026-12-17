@@ -5,6 +5,7 @@ import { withAccessLog } from "../_shared/withAccessLog.ts";
 // O primeiro item de um carrinho novo enfileira UMA mensagem com o link de pagamento; itens seguintes não.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { computeCatalogCashback, yourPrice, type Coupon } from "./cashback.ts";
+import { CASHBACK_PROMO_KEY, cashbackPromoRuleOn } from "../_shared/cashback-eligible.ts";
 import { enabledCatalogVariants } from "../_shared/catalog-availability.ts";
 import { resolveEventNumber } from "../_shared/event-sender.ts";
 import { hasSizeOfferItem, loadOfferPixRule, offerPixTotals } from "../_shared/size-offer-pix.ts";
@@ -112,7 +113,7 @@ Deno.serve(withAccessLog("live-catalog", async (req) => {
     };
     /** Aplica a regra do cashback; só grava se algo mudou. */
     const syncCashback = async (o: any, coupon: Coupon | null) => {
-      const r = computeCatalogCashback(o.products || [], coupon);
+      const r = computeCatalogCashback(o.products || [], coupon, cashbackStrict);
       // Pedido criado pela equipe: desconto/cashback dele é preservado.
       if (o.origin !== "catalog") return { o, r: { ...r, min_purchase_hint: null } };
       const next = r.amount > 0
@@ -125,7 +126,10 @@ Deno.serve(withAccessLog("live-catalog", async (req) => {
       if (error) throw error;
       return { o: data as any, r };
     };
-    const { data: pixRow } = await sb.from("app_settings").select("value").eq("key", "pix_discount_percent").maybeSingle();
+    const { data: settingRows } = await sb.from("app_settings").select("key, value").in("key", ["pix_discount_percent", CASHBACK_PROMO_KEY]);
+    const pixRow = (settingRows || []).find((r: any) => r.key === "pix_discount_percent") || null;
+    // Chave geral: cashback não é usado em item em promoção (marca única). Desligada = conta antiga do catálogo.
+    const cashbackStrict = cashbackPromoRuleOn((settingRows || []).find((r: any) => r.key === CASHBACK_PROMO_KEY)?.value);
     const pixPct = Number((pixRow as any)?.value?.percent ?? (pixRow as any)?.value ?? 0) || 0;
     // Ofertas por tamanho (chave do evento): Pix por item pela conta única; pedido sem item de oferta não entra aqui.
     const offerPixByOrder = new Map<string, number | null>();
@@ -156,15 +160,15 @@ Deno.serve(withAccessLog("live-catalog", async (req) => {
     };
     const stateOf = async () => {
       let o = await latestCart();
-      let coupon: Coupon | null = null; let hint: number | null = null;
+      let coupon: Coupon | null = null; let hint: number | null = null; let promoOnly = false;
       if (o && (o.is_paid || o.paid_externally)) {
         coupon = await loadCoupon(null, phone);
-        return { coupon, hint, cart: null, last_paid_order_id: o.id, open: null };
+        return { coupon, hint, promoOnly, cart: null, last_paid_order_id: o.id, open: null };
       }
       coupon = await loadCoupon(o?.id ?? null, phone);
-      if (o) { const s = await syncCashback(o, coupon); o = s.o; hint = s.r.min_purchase_hint; }
+      if (o) { const s = await syncCashback(o, coupon); o = s.o; hint = s.r.min_purchase_hint; promoOnly = !!coupon && o.origin === "catalog" && (o.products || []).length > 0 && s.r.eligible <= 0; }
       else if (coupon && coupon.min_purchase > 0) hint = coupon.min_purchase;
-      return { coupon, hint, cart: o ? (await primeOfferPix(o), cartOut(o)) : null, last_paid_order_id: null, open: o };
+      return { coupon, hint, promoOnly, cart: o ? (await primeOfferPix(o), cartOut(o)) : null, last_paid_order_id: null, open: o };
     };
     let cashbackPending = false;
     if (L.source_order_id) {
@@ -180,6 +184,7 @@ Deno.serve(withAccessLog("live-catalog", async (req) => {
         cashback: st.coupon ? { amount: st.coupon.cashback_amount, min_purchase: st.coupon.min_purchase, expires_at: st.coupon.expires_at } : null,
         cashback_pending: cashbackPending && !st.coupon,
         min_purchase_hint: st.hint,
+        cashback_promo_only: st.promoOnly,
         cart: st.cart,
         last_paid_order_id: st.last_paid_order_id,
         ...extra,
@@ -265,7 +270,7 @@ Deno.serve(withAccessLog("live-catalog", async (req) => {
       const coupon = await loadCoupon(o.id, phone);
       const s = await syncCashback(up.data, coupon);
       if (created) await notifyNewCart(s.o.id);
-      return respond({ coupon, hint: s.r.min_purchase_hint, cart: (await primeOfferPix(s.o), cartOut(s.o)), last_paid_order_id: null, open: s.o });
+      return respond({ coupon, hint: s.r.min_purchase_hint, promoOnly: !!coupon && s.o.origin === "catalog" && (s.o.products || []).length > 0 && s.r.eligible <= 0, cart: (await primeOfferPix(s.o), cartOut(s.o)), last_paid_order_id: null, open: s.o });
     }
 
     // remove
@@ -277,13 +282,13 @@ Deno.serve(withAccessLog("live-catalog", async (req) => {
     const products = (o.products || []).flatMap((p: any) => p.id !== itemId ? [p] : Number(p.quantity || 1) > 1 ? [{ ...p, quantity: Number(p.quantity) - 1 }] : []);
     if (!products.length && o.origin === "catalog") {
       await sb.from("orders").update({ products, stage: "cancelled", cashback_id: null, cashback_amount: 0, discount_type: null, discount_value: 0 }).eq("id", o.id).eq("is_paid", false);
-      return respond({ coupon: st0.coupon, hint: st0.coupon?.min_purchase || null, cart: null, last_paid_order_id: null, open: null });
+      return respond({ coupon: st0.coupon, hint: st0.coupon?.min_purchase || null, promoOnly: false, cart: null, last_paid_order_id: null, open: null });
     }
     const up = await sb.from("orders").update({ products }).eq("id", o.id).eq("is_paid", false).select(ORDER_COLS).single();
     if (up.error) throw up.error;
     const coupon = await loadCoupon(o.id, phone);
     const s = await syncCashback(up.data, coupon);
-    return respond({ coupon, hint: s.r.min_purchase_hint, cart: (await primeOfferPix(s.o), cartOut(s.o)), last_paid_order_id: null, open: s.o });
+    return respond({ coupon, hint: s.r.min_purchase_hint, promoOnly: !!coupon && s.o.origin === "catalog" && (s.o.products || []).length > 0 && s.r.eligible <= 0, cart: (await primeOfferPix(s.o), cartOut(s.o)), last_paid_order_id: null, open: s.o });
 
     // ── Mensagem do carrinho novo (fila anti-spam; envio direto se a fila falhar).
     async function notifyNewCart(orderId: string) {
