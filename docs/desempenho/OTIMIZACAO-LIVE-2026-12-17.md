@@ -25,14 +25,12 @@
 | `idx_zoppy_customers_source_zoppy_id` | sync-pos-shopify-to-rfm |
 | `idx_internal_cashback_suffix8_raw_active` | cashback pelo final do telefone (3 funções sem COALESCE) |
 
-## Pendente para fora do horário (tabelas acima de ~50 MB, precisa CONCURRENTLY)
-```sql
--- blocked-guard.ts:127 (2.854 chamadas, 89 ms cada): opt-out manual do CRM
-CREATE INDEX CONCURRENTLY idx_customers_unified_opt_out ON public.customers_unified (id) WHERE opt_out_mass_dispatch;
--- LegacyProductsList.tsx:138 (343 chamadas, 88 ms): barcode/sku ilike
-CREATE INDEX CONCURRENTLY idx_pos_products_barcode_trgm ON public.pos_products USING gin (barcode public.gin_trgm_ops);
-CREATE INDEX CONCURRENTLY idx_pos_products_sku_trgm ON public.pos_products USING gin (sku public.gin_trgm_ops);
-```
+## Índices das tabelas grandes — criados em 17/12 às 18h18 (loja fechada, migrações 0476 e 0477)
+Criados com `lock_timeout` de 5 s, sem live, sem disparo e sem consulta ativa; passaram na primeira tentativa.
+| Índice | Consulta que atende | Antes | Depois |
+|---|---|---|---|
+| `idx_customers_unified_opt_out` (parcial, 16 kB) | `_shared/blocked-guard.ts:127` — bloqueados para disparo | leitura completa, 78 ms, 12.109 blocos | índice, 0,1 ms, 2 blocos |
+| `idx_pos_products_barcode_trgm` + `idx_pos_products_sku_trgm` (1,1 MB cada) | `inventory/LegacyProductsList.tsx:138` — busca por código de barras/SKU | leitura completa, 62 ms, 4.891 blocos | BitmapOr nos dois índices, 0,5–1,9 ms, 29–116 blocos |
 
 ## Depende de tela (não aplicado, exceto o primeiro item)
 - `src/pages/Marketing.tsx:468` — baixa todos os leads para filtrar/contar no navegador. Feito: só as 9 colunas usadas. Falta: paginação e contagens no servidor.
