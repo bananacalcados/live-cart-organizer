@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { POSTaskWhatsAppDialog } from "@/components/pos/POSTaskWhatsAppDialog";
+import { ChargebackDisputeSection } from "./ChargebackDisputeSection";
 import {
   base64ToBlob, brl, CB_EVENT_LABEL, cbPanelApi, dateBr, deadlineInfo, saveBlob, situationText,
   type CbDetail, type CbDocKind, type CbSaleHit,
@@ -196,6 +197,10 @@ export function ChargebackDetailDialog({ id, open, onOpenChange, storeId, onChan
                       </p>
                     )}
                   </Section>
+                )}
+
+                {linked && (cb.mp_case_id || cb.mp_payment_id) && (
+                  <ChargebackDisputeSection key={`${id}:${d.dispute.status}:${cb.mp_case_id}`} id={id} detail={d} onReload={load} onChanged={onChanged} />
                 )}
 
                 <Section title="Bloqueio">
