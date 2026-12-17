@@ -20,6 +20,8 @@ export interface MpCbInput {
   payment?: any;
   /** Conta que já respondeu por este pagamento. */
   account?: MpCbAccount | null;
+  /** Quando informado, o caso precisa ser deste pagamento (número digitado pela equipe). */
+  expectPaymentId?: string;
 }
 
 export interface MpCbResult {
@@ -223,7 +225,14 @@ export async function syncMpChargeback(supabase: any, input: MpCbInput): Promise
     if (found) {
       cb = found.data;
       account = found.account;
-      if (!paymentId) paymentId = digits(Array.isArray(cb?.payments) ? cb.payments[0] : "");
+      const casePayments = (Array.isArray(cb?.payments) ? cb.payments : []).map((p: unknown) => digits(typeof p === "object" && p ? (p as any).id : p)).filter(Boolean);
+      const expect = digits(input.expectPaymentId);
+      if (expect && casePayments.length > 0 && !casePayments.includes(expect)) {
+        return { ok: false, error: "caso_de_outro_pagamento", case_id: caseId, payment_id: expect };
+      }
+      if (!paymentId) paymentId = casePayments[0] || "";
+    } else if (input.expectPaymentId) {
+      return { ok: false, error: "caso_nao_encontrado", case_id: caseId, payment_id: paymentId || null };
     }
   }
 
@@ -299,4 +308,15 @@ export async function importMpChargebacks(supabase: any, maxPages = 20) {
     summary.accounts.push(row);
   }
   return summary;
+}
+
+/** Consulta o caso direto no Mercado Pago (usado antes de enviar a contestação). */
+export async function loadMpCase(supabase: any, caseId: string, preferAccountId?: string | null) {
+  const id = digits(caseId);
+  if (!id) return null;
+  const accounts = await listAccounts(supabase);
+  const ordered = preferAccountId ? [...accounts].sort((a, b) => Number(b.account_id === preferAccountId) - Number(a.account_id === preferAccountId)) : accounts;
+  const found = await fetchCase(supabase, id, ordered);
+  if (!found) return null;
+  return { data: found.data, account: found.account, sellerId: await sellerId(supabase, found.account) };
 }

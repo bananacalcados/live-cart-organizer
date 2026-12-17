@@ -5,7 +5,7 @@ import { itemPhotoKey } from "@/lib/pos/itemPhotoCache";
 import { ItemPhotoThumb } from "@/components/pos/ItemPhotoThumb";
 import { syncWaitingProductsFlag } from "./waitingFlag";
 import { expeditionQueueRank, hasMaximumExpeditionPriority } from "./maximumPriority";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -50,9 +50,10 @@ import { ExpPriceAdjustmentDialog } from "./ExpPriceAdjustmentDialog";
 import { GatewayPriceRulesDialog } from "./GatewayPriceRulesDialog";
 import { expeditionPriorityRank, isValadaresOrder, isSedexOrder, isStorePickupOrder } from "@/lib/expeditionPriority";
 import { EXPEDITION_GATEWAYS, expeditionGatewayLabel } from "@/lib/expeditionGateway";
-import { CreditCard, BadgePercent, Undo2 } from "lucide-react";
+import { CreditCard, BadgePercent, Undo2, ShieldAlert } from "lucide-react";
 import { lazyNamed } from "@/lib/lazyTab";
 import { useCanRefund } from "@/hooks/useCanRefund";
+import { countChargebacksNeedingAction } from "@/lib/chargebacks";
 import { freightDate, freightCall } from "@/lib/saleFreight";
 import { ExpCorreiosShipmentPanel } from "./ExpCorreiosShipmentPanel";
 import { Printer, ClipboardList } from "lucide-react";
@@ -60,6 +61,7 @@ import { getCorreiosLabelFormat, saveCorreiosLabelFormat, normalizeCorreiosLabel
 import { reserveCorreiosPrintTab, printCorreiosLabel } from '@/lib/openCorreiosLabel';
 import { SupportGuardBanner } from '@/components/exchange-desk/SupportGuardBanner';
 const ExpRefundsPanel = lazyNamed(() => import("./ExpRefundsPanel"), "ExpRefundsPanel");
+const ExpChargebacksPanel = lazyNamed(() => import("./ExpChargebacksPanel"), "ExpChargebacksPanel");
 const ExchangeDesk = lazyNamed(() => import("@/pages/ExchangeDesk"), "default");
 
 
@@ -108,6 +110,8 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
   const [showSimu, setShowSimu] = useState(false);
   const [showBuyList, setShowBuyList] = useState(false);
   const [showRefunds, setShowRefunds] = useState(() => new URLSearchParams(window.location.search).get("tab") === "estornos");
+  const [showChargebacks, setShowChargebacks] = useState(() => new URLSearchParams(window.location.search).get("tab") === "chargeback");
+  const [chargebackPending, setChargebackPending] = useState(0);
   const [showExchanges, setShowExchanges] = useState(() => new URLSearchParams(window.location.search).get("tab") === "trocas");
   const [exchangePending, setExchangePending] = useState(0);
   const canRefund = useCanRefund();
@@ -151,6 +155,14 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
       .subscribe();
     return () => { alive = false; if (timer) clearTimeout(timer); supabase.removeChannel(ch); };
   }, [canRefund]);
+  // Contador de chargebacks que precisam de ação: uma consulta leve ao abrir a Expedição e ao abrir/fechar a aba (sem polling).
+  const loadChargebackCount = useCallback(async () => {
+    try {
+      const next = await countChargebacksNeedingAction();
+      setChargebackPending((prev) => (prev === next ? prev : next));
+    } catch { /* contador é só um aviso */ }
+  }, []);
+  useEffect(() => { if (canRefund) void loadChargebackCount(); }, [canRefund, showChargebacks, loadChargebackCount]);
   const [orders, setOrders] = useState<ExpOrder[]>([]);
   const [exchangeLocks, setExchangeLocks] = useState<Record<string, ExchangeLock>>({});
   const [freightDates, setFreightDates] = useState<Record<string,string>>({});
@@ -851,7 +863,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
             return (
               <button
                 key={s.id}
-                onClick={() => { setStage(s.id); setShowRefunds(false); setShowBuyList(false); setShowExchanges(false); }}
+                onClick={() => { setStage(s.id); setShowRefunds(false); setShowChargebacks(false); setShowBuyList(false); setShowExchanges(false); }}
                 className={`rounded-xl px-3 py-4 text-left transition-all border-2 ${
                   active
                     ? `${stageStyles[s.id].chip} text-white border-transparent shadow-lg scale-[1.02]`
@@ -882,7 +894,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
           })}
 
           <button
-            onClick={() => { setShowPurchases((v) => !v); setShowSimu(false); setShowRefunds(false); setShowBuyList(false); setShowExchanges(false); }}
+            onClick={() => { setShowPurchases((v) => !v); setShowSimu(false); setShowRefunds(false); setShowChargebacks(false); setShowBuyList(false); setShowExchanges(false); }}
             className={`rounded-xl px-3 py-4 text-left transition-all border-2 ${
               showPurchases
                 ? "bg-exp-prep text-white border-transparent shadow-lg scale-[1.02]"
@@ -897,7 +909,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
             </div>
           </button>
           <button
-            onClick={() => { setShowBuyList((v) => !v); setShowPurchases(false); setShowSimu(false); setShowRefunds(false); setShowExchanges(false); }}
+            onClick={() => { setShowBuyList((v) => !v); setShowPurchases(false); setShowSimu(false); setShowRefunds(false); setShowChargebacks(false); setShowExchanges(false); }}
             className={`rounded-xl px-3 py-4 text-left transition-all border-2 ${
               showBuyList
                 ? "bg-exp-prep text-white border-transparent shadow-lg scale-[1.02]"
@@ -912,7 +924,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
             </div>
           </button>
           <button
-            onClick={() => { setShowSimu((v) => !v); setShowPurchases(false); setShowRefunds(false); setShowBuyList(false); setShowExchanges(false); }}
+            onClick={() => { setShowSimu((v) => !v); setShowPurchases(false); setShowRefunds(false); setShowChargebacks(false); setShowBuyList(false); setShowExchanges(false); }}
             className={`rounded-xl px-3 py-4 text-left transition-all border-2 ${
               showSimu
                 ? "bg-exp-prep text-white border-transparent shadow-lg scale-[1.02]"
@@ -928,7 +940,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
           </button>
           {canRefund && (
             <button
-              onClick={() => { setShowRefunds((v) => !v); setShowPurchases(false); setShowSimu(false); setShowBuyList(false); setShowExchanges(false); }}
+              onClick={() => { setShowRefunds((v) => !v); setShowChargebacks(false); setShowPurchases(false); setShowSimu(false); setShowBuyList(false); setShowExchanges(false); }}
               className={`relative rounded-xl px-3 py-4 text-left transition-all border-2 ${
                 showRefunds
                   ? "bg-violet-600 text-white border-transparent shadow-lg scale-[1.02]"
@@ -948,8 +960,30 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
               )}
             </button>
           )}
+          {canRefund && (
+            <button
+              onClick={() => { setShowChargebacks((v) => !v); setShowRefunds(false); setShowPurchases(false); setShowSimu(false); setShowBuyList(false); setShowExchanges(false); }}
+              className={`relative rounded-xl px-3 py-4 text-left transition-all border-2 ${
+                showChargebacks
+                  ? "bg-rose-600 text-white border-transparent shadow-lg scale-[1.02]"
+                  : "bg-pos-elevated border-rose-500/40 hover:scale-[1.01]"
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <ShieldAlert className={`h-6 w-6 ${showChargebacks ? "text-white" : "text-rose-500"}`} />
+                <span className={`text-lg font-black uppercase leading-tight ${showChargebacks ? "text-white" : "text-pos-text"}`}>
+                  Chargeback
+                </span>
+              </div>
+              {chargebackPending > 0 && (
+                <span className="absolute -top-2 -right-2 min-w-6 h-6 px-1.5 rounded-full bg-destructive text-destructive-foreground text-xs font-black flex items-center justify-center">
+                  {chargebackPending}
+                </span>
+              )}
+            </button>
+          )}
           <button
-            onClick={() => { setShowExchanges((v) => !v); setShowPurchases(false); setShowSimu(false); setShowRefunds(false); setShowBuyList(false); }}
+            onClick={() => { setShowExchanges((v) => !v); setShowPurchases(false); setShowSimu(false); setShowRefunds(false); setShowChargebacks(false); setShowBuyList(false); }}
             className={`relative rounded-xl px-3 py-4 text-left transition-all border-2 ${
               showExchanges
                 ? "bg-exp-check text-white border-transparent shadow-lg scale-[1.02]"
@@ -970,7 +1004,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
           </button>
         </div>
 
-        {!showRefunds && !showExchanges && <div className="mt-4 flex items-center gap-3 flex-wrap">
+        {!showRefunds && !showChargebacks && !showExchanges && <div className="mt-4 flex items-center gap-3 flex-wrap">
           <label htmlFor="expedition-gateway" className="text-sm font-black text-pos-text uppercase">Gateway de pagamento</label>
           <Select value={filterGateway} onValueChange={setFilterGateway}>
             <SelectTrigger id="expedition-gateway" className="h-12 w-full sm:w-80 text-base font-bold border-2">
@@ -986,7 +1020,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
           <GatewayPriceRulesDialog />
         </div>}
 
-        {showFilters && !showRefunds && !showExchanges && (
+        {showFilters && !showRefunds && !showChargebacks && !showExchanges && (
           <div className="mt-4 p-3 rounded-xl bg-pos-elevated border-2 border-pos-border">
             <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
               <div>
@@ -1137,7 +1171,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
         )}
       </div>
 
-      {!showPurchases && !showSimu && !showRefunds && !showBuyList && !showExchanges && stage !== "conferencia" && stage !== "concluido" && filtered.length > 0 && (
+      {!showPurchases && !showSimu && !showRefunds && !showChargebacks && !showBuyList && !showExchanges && stage !== "conferencia" && stage !== "concluido" && filtered.length > 0 && (
         <div className="px-4 py-2 bg-pos-elevated border-b border-pos-border flex items-center gap-3 flex-wrap">
           <Button size="sm" variant="ghost" onClick={selectAllVisible}>
             {selected.size > 0 ? <CheckSquare className="h-4 w-4 mr-1" /> : <Square className="h-4 w-4 mr-1" />}
@@ -1229,7 +1263,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
         </div>
       )}
 
-      {showBuyList && !showPurchases && !showSimu && !showRefunds && !showExchanges && (
+      {showBuyList && !showPurchases && !showSimu && !showRefunds && !showChargebacks && !showExchanges && (
         <div className="flex-1 overflow-y-auto p-4">
           <ExpBuyListPanel />
         </div>
@@ -1247,6 +1281,12 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
         </div>
       )}
 
+      {showChargebacks && canRefund && (
+        <div className="flex-1 overflow-y-auto p-4">
+          <ExpChargebacksPanel storeId={storeId} onChanged={() => void loadChargebackCount()} />
+        </div>
+      )}
+
       {showExchanges && (
         <div className="flex-1 overflow-y-auto bg-background p-3 md:p-4">
           <ExchangeDesk storeId={storeId} />
@@ -1254,7 +1294,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
       )}
 
       {/* List */}
-      <div className={`flex-1 overflow-y-auto p-4 space-y-4 ${showPurchases || showSimu || showRefunds || showBuyList || showExchanges ? "hidden" : ""}`}>
+      <div className={`flex-1 overflow-y-auto p-4 space-y-4 ${showPurchases || showSimu || showRefunds || showChargebacks || showBuyList || showExchanges ? "hidden" : ""}`}>
         {stage === "separacao" && !loading && filtered.length > 0 && (
           <>
             <ExpPickingList

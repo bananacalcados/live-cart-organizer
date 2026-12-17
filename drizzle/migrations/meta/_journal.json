@@ -3200,6 +3200,13 @@
       "when": 1797511710888,
       "tag": "0456_mp_chargeback_adota_manual",
       "breakpoints": true
+    },
+    {
+      "idx": 457,
+      "version": "7",
+      "when": 1797512139939,
+      "tag": "0457_chargeback_painel",
+      "breakpoints": true
     }
   ]
 }

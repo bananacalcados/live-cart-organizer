@@ -4352,6 +4352,15 @@ export type Database = {
           customer_name: string
           customer_phone: string | null
           customer_unified_id: string | null
+          dispute_attempt: number
+          dispute_claimed_at: string | null
+          dispute_customer: Json | null
+          dispute_files: Json | null
+          dispute_response: Json | null
+          dispute_sent_at: string | null
+          dispute_sent_by: string | null
+          dispute_status: string | null
+          dispute_text: string | null
           documentation_deadline: string | null
           documentation_status: string | null
           gateway: string | null
@@ -4368,6 +4377,7 @@ export type Database = {
           phone_key: string | null
           pos_sale_id: string | null
           reason: string | null
+          situation: string | null
           source: string
           source_order_id: string | null
           source_order_name: string | null
@@ -4401,6 +4411,15 @@ export type Database = {
           customer_name: string
           customer_phone?: string | null
           customer_unified_id?: string | null
+          dispute_attempt?: number
+          dispute_claimed_at?: string | null
+          dispute_customer?: Json | null
+          dispute_files?: Json | null
+          dispute_response?: Json | null
+          dispute_sent_at?: string | null
+          dispute_sent_by?: string | null
+          dispute_status?: string | null
+          dispute_text?: string | null
           documentation_deadline?: string | null
           documentation_status?: string | null
           gateway?: string | null
@@ -4417,6 +4436,7 @@ export type Database = {
           phone_key?: string | null
           pos_sale_id?: string | null
           reason?: string | null
+          situation?: string | null
           source: string
           source_order_id?: string | null
           source_order_name?: string | null
@@ -4449,6 +4469,15 @@ export type Database = {
           customer_name?: string
           customer_phone?: string | null
           customer_unified_id?: string | null
+          dispute_attempt?: number
+          dispute_claimed_at?: string | null
+          dispute_customer?: Json | null
+          dispute_files?: Json | null
+          dispute_response?: Json | null
+          dispute_sent_at?: string | null
+          dispute_sent_by?: string | null
+          dispute_status?: string | null
+          dispute_text?: string | null
           documentation_deadline?: string | null
           documentation_status?: string | null
           gateway?: string | null
@@ -4465,6 +4494,7 @@ export type Database = {
           phone_key?: string | null
           pos_sale_id?: string | null
           reason?: string | null
+          situation?: string | null
           source?: string
           source_order_id?: string | null
           source_order_name?: string | null
@@ -35679,6 +35709,10 @@ export type Database = {
           p_pos_sale_id?: string
         }
         Returns: Json
+      }
+      chargeback_merge_into: {
+        Args: { p_actor?: string; p_drop: string; p_keep: string }
+        Returns: string
       }
       chat_cross_instance_message_counts: {
         Args: { p_phone: string }

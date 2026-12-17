@@ -50,6 +50,7 @@ ALTER TABLE public.pos_checkout_attempts ADD COLUMN transaction_id text, ADD COL
 CREATE TABLE public.gateway_refunds(id uuid DEFAULT gen_random_uuid(),payment_id text,source text,source_id uuid);
 \ir ../../drizzle/migrations/0455_mp_chargeback_parte1.sql
 \ir ../../drizzle/migrations/0456_mp_chargeback_adota_manual.sql
+\ir ../../drizzle/migrations/0457_chargeback_painel.sql
 CREATE TRIGGER trg_chargebacks_normalize BEFORE INSERT OR UPDATE ON public.chargebacks FOR EACH ROW EXECUTE FUNCTION chargebacks_normalize();
 CREATE TRIGGER trg_log_chargeback_event BEFORE INSERT OR DELETE OR UPDATE ON public.chargebacks FOR EACH ROW EXECUTE FUNCTION log_chargeback_event();
 GRANT ALL ON public.chargebacks, public.chargeback_events TO authenticated;
@@ -143,6 +144,47 @@ DO $$ DECLARE r jsonb; r2 jsonb; n int; c chargebacks%ROWTYPE; BEGIN
   ASSERT (SELECT count(*) FROM customer_purchase_bans)=n, 'adoção não cria bloqueio';
 END $$;
 
+-- 7c) tela: situação, vínculo manual (bloqueia pela mesma regra) e união de duplicados sem perder histórico
+INSERT INTO pos_sales(id,customer_name,customer_phone,customer_cpf,status,total) VALUES
+ ('bbbbbbbb-0000-0000-0000-0000000000b1','Cliente Vinculada','5533999990031','12312312312','completed',120),
+ ('bbbbbbbb-0000-0000-0000-0000000000b2','Cliente Dupla','5533999990032','32132132132','completed',130);
+INSERT INTO chargebacks(source,customer_name,customer_cpf,amount,chargeback_date,pos_sale_id,blocked) VALUES
+ ('pos','Dupla Manual','32132132132',130,current_date,'bbbbbbbb-0000-0000-0000-0000000000b2',true);
+DO $$ DECLARE r jsonb; a uuid; b uuid; n int; c chargebacks%ROWTYPE; BEGIN
+  -- situação
+  r := mp_chargeback_register('{"payment_id":"9201","amount":120,"mp_status":"in_process","payer":{"name":"Titular","cpf":"12312312312"}}');
+  a := (r->>'id')::uuid;
+  ASSERT (SELECT situation='acao' AND match_status='unmatched' AND NOT blocked FROM chargebacks WHERE id=a), 'em andamento = precisa de ação';
+  PERFORM mp_chargeback_register('{"case_id":"9201001","payment_id":"9201","mp_status":"in_process","documentation_status":"pending"}');
+  ASSERT (SELECT situation='acao' FROM chargebacks WHERE id=a), 'documentação pendente = ação';
+  PERFORM mp_chargeback_register('{"case_id":"9201001","payment_id":"9201","documentation_status":"review_pending"}');
+  ASSERT (SELECT situation='enviada' FROM chargebacks WHERE id=a), 'em análise';
+  PERFORM mp_chargeback_register('{"case_id":"9201001","payment_id":"9201","documentation_status":"valid","coverage_applied":true}');
+  ASSERT (SELECT situation='ganho' FROM chargebacks WHERE id=a), 'ganho';
+  PERFORM mp_chargeback_register('{"case_id":"9201001","payment_id":"9201","documentation_status":"invalid","coverage_applied":false,"mp_status":"settled"}');
+  ASSERT (SELECT situation='perdido' FROM chargebacks WHERE id=a), 'perdido';
+  ASSERT (SELECT situation='manual' FROM chargebacks WHERE customer_name='Dupla Manual'), 'lançamento à mão';
+  -- vínculo manual: preenche os dados da venda e bloqueia pela mesma função
+  r := mp_chargeback_register('{"case_id":"9201001","payment_id":"9201","force_sale_id":"bbbbbbbb-0000-0000-0000-0000000000b1"}');
+  SELECT * INTO c FROM chargebacks WHERE id=a;
+  ASSERT r->>'matched_via'='manual_link' AND (r->>'banned')::boolean AND c.match_status='matched' AND c.blocked AND c.auto_ban_id IS NOT NULL
+     AND c.pos_sale_id='bbbbbbbb-0000-0000-0000-0000000000b1' AND c.customer_name='Cliente Vinculada', 'vínculo manual: '||r;
+  BEGIN PERFORM mp_chargeback_register('{"payment_id":"9202","force_sale_id":"bbbbbbbb-0000-0000-0000-0000000000ff"}'); RAISE EXCEPTION 'deveria recusar venda inexistente';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'Venda não encontrada' THEN RAISE; END IF; END;
+  -- união: registro do MP sem vínculo + lançamento à mão viram um só, com todo o histórico
+  r := mp_chargeback_register('{"case_id":"9203001","payment_id":"9203","amount":130,"mp_status":"in_process","documentation_status":"pending","payer":{"name":"DUPLA M","cpf":"32132132132"}}');
+  b := (r->>'id')::uuid;
+  SELECT id INTO a FROM chargebacks WHERE customer_name='Dupla Manual';
+  SELECT count(*) INTO n FROM chargeback_events WHERE chargeback_id IN (a,b);
+  PERFORM chargeback_merge_into(a, b, NULL);
+  SELECT * INTO c FROM chargebacks WHERE id=a;
+  ASSERT NOT EXISTS(SELECT 1 FROM chargebacks WHERE id=b) AND c.mp_case_id='9203001' AND c.mp_payment_id='9203' AND c.match_status='matched'
+     AND c.customer_name='Dupla Manual' AND c.blocked AND c.auto_ban_id IS NULL AND c.situation='acao', 'união mantém o lançamento e ganha os dados do MP';
+  ASSERT (SELECT count(*) FROM chargeback_events WHERE chargeback_id=a) = n + 2 AND NOT EXISTS(SELECT 1 FROM chargeback_events WHERE chargeback_id=b), 'histórico preservado';
+  BEGIN PERFORM chargeback_merge_into(a, (SELECT id FROM chargebacks WHERE mp_case_id='9201001'), NULL); RAISE EXCEPTION 'deveria recusar casos diferentes';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE 'Os registros são de casos%' THEN RAISE; END IF; END;
+END $$;
+
 -- 8) equipe: registro manual continua, campos do Mercado Pago recusados; chamada direta recusada
 SELECT set_config('request.jwt.claim.role','authenticated',false);
 SET ROLE authenticated;
@@ -154,6 +196,10 @@ DO $$ BEGIN
   BEGIN UPDATE chargebacks SET mp_status='x' WHERE customer_name='Manual'; RAISE EXCEPTION 'deveria recusar update';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   BEGIN UPDATE chargebacks SET match_status='unmatched' WHERE mp_case_id='888'; RAISE EXCEPTION 'deveria recusar vínculo direto';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN UPDATE chargebacks SET dispute_status='sent', dispute_sent_at=now() WHERE mp_case_id='888'; RAISE EXCEPTION 'deveria recusar contestação direta';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN PERFORM chargeback_merge_into((SELECT id FROM chargebacks WHERE mp_case_id='888'), (SELECT id FROM chargebacks WHERE mp_case_id='901'), NULL); RAISE EXCEPTION 'deveria recusar união';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   BEGIN PERFORM mp_chargeback_register('{"payment_id":"1"}'); RAISE EXCEPTION 'deveria recusar rpc';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
