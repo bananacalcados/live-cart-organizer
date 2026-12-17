@@ -1,7 +1,7 @@
 // Campanha por tamanho: leitura da mensagem aprovada (modelo da Meta) e montagem das variáveis.
 // O endereço da vitrine é preenchido pelo servidor ao salvar; aqui só se decide o que cada variável leva.
 
-export { offerPhotoCaption, offerPhotosClosing, offerProductUrl, offerVitrineUrl } from "../../../supabase/functions/_shared/size-offer";
+export { offerLinkMessage, offerPhotoCaption, offerPhotosClosing, offerProductUrl, offerVitrineUrl } from "../../../supabase/functions/_shared/size-offer";
 
 export const VITRINE_TOKEN = "{{link_vitrine}}";
 export const SITE = "https://checkout.bananacalcados.com.br";

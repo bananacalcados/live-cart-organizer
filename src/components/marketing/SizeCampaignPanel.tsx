@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,7 +12,7 @@ import { Eye, Loader2, Pencil, Plus, Send, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import { SizeOfferPanel } from "@/components/events/SizeOfferPanel";
 import {
-  RUN_REASON, RUN_STATUS, WEEK_DAYS, offerPhotoCaption, offerPhotosClosing, offerProductUrl, offerVitrineUrl, previewTemplate, buildTestComponents, buildVariablesConfig, choicesFromConfig, missingVariable, templateProblem, templateSlots,
+  RUN_REASON, RUN_STATUS, WEEK_DAYS, offerLinkMessage, offerPhotoCaption, offerPhotosClosing, offerProductUrl, offerVitrineUrl, previewTemplate, buildTestComponents, buildVariablesConfig, choicesFromConfig, missingVariable, templateProblem, templateSlots,
   type VarChoice,
 } from "@/lib/marketing/sizeCampaign";
 
@@ -193,10 +193,14 @@ export function SizeCampaignPanel() {
   };
 
   // Prévia: 1 leitura só ao abrir; não reserva, não grava e não envia nada.
+  const previewReq = useRef(0);
+  const closePreview = () => { previewReq.current++; setPreviewOf(null); setPreview(null); };
   const openPreview = async (c: Campaign, size?: string) => {
+    const req = ++previewReq.current;
     setPreviewOf(c); setPreview(null);
     const { data, error } = await db.rpc("campanha_tamanho_previa", { p_id: c.id, p_size: size || c.tamanhos[0] || null });
-    if (error) { toast.error(errText(error)); setPreviewOf(null); return; }
+    if (req !== previewReq.current) return; // resposta atrasada de outra campanha, outro número ou prévia já fechada
+    if (error) { toast.error(errText(error)); closePreview(); return; }
     setPreview(data as Preview);
   };
 
@@ -428,7 +432,7 @@ export function SizeCampaignPanel() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!previewOf} onOpenChange={(o) => !o && setPreviewOf(null)}>
+      <Dialog open={!!previewOf} onOpenChange={(o) => !o && closePreview()}>
         <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
           <DialogHeader><DialogTitle>Prévia — {previewOf?.nome}</DialogTitle></DialogHeader>
           {previewOf && (() => {
@@ -470,7 +474,7 @@ export function SizeCampaignPanel() {
                       )}
                       <div className="max-w-md rounded-md border bg-muted/40 p-3">
                         <WaText text={preview.ao_aceitar === "fotos" && preview.fotos.length > 0 ? offerPhotosClosing(preview.tamanho, allUrl)
-                          : `Oba! 😍 Separei as ofertas do seu número (${preview.tamanho}):\n${allUrl}\n\nSe você calça outro número, é só trocar lá na página.`} />
+                          : offerLinkMessage(preview.tamanho, allUrl)} />
                       </div>
                       <p className="text-xs text-muted-foreground">No envio de verdade cada link leva também o código de acompanhamento da cliente, e o preço é conferido de novo na hora de cada foto.</p>
                     </section>

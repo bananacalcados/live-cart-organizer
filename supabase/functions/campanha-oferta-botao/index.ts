@@ -10,7 +10,7 @@ import { requireStaffOrInternal } from "../_shared/staff-or-internal.ts";
 import { internalCallHeaders } from "../_shared/requireAuth.ts";
 import { phoneKey } from "../_shared/blocked-guard.ts";
 import { registerOptOut } from "../_shared/opt-out.ts";
-import { classifyOfferButton, classifyOfferText, offerPhotoCaption, offerPhotosClosing, offerProductUrl, offerVitrineUrl, offerWindowOpen } from "../_shared/size-offer.ts";
+import { classifyOfferButton, classifyOfferText, offerLinkMessage, offerPhotoCaption, offerPhotosClosing, offerProductUrl, offerVitrineUrl, offerWindowOpen } from "../_shared/size-offer.ts";
 
 const Body = z.object({
   phone: z.string().min(8).max(30),
@@ -137,7 +137,7 @@ Deno.serve(withAccessLog("campanha-oferta-botao", async (req) => {
 
     const message = sentPhotos > 0
       ? offerPhotosClosing(size, allUrl)
-      : `Oba! 😍 Separei as ofertas do seu número (${size}):\n${allUrl}\n\nSe você calça outro número, é só trocar lá na página.`;
+      : offerLinkMessage(size, allUrl);
     const last = await send({ message });
     if (last.ok && sentPhotos > 0) {
       await sb.from("whatsapp_messages").insert({ phone: incoming!.phone, message, direction: "outgoing", status: "sent", message_id: last.messageId, is_group: false, whatsapp_number_id });

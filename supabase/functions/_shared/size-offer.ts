@@ -185,3 +185,7 @@ export const offerWindowOpen = (incomingAtIso: unknown, nowMs: number) => {
 /** Mensagem que fecha o envio das fotos, com o link "ver todos" (a prévia da tela usa o mesmo texto). */
 export const offerPhotosClosing = (size: string | null, allUrl: string) =>
   `Esses são alguns pares do seu número (${size}) com desconto 😍 O preço vale enquanto durar o lote.\n\nVer todos: ${allUrl}`;
+
+/** Mensagem só com o link (sem fotos); a prévia da tela usa o mesmo texto. */
+export const offerLinkMessage = (size: string | null, allUrl: string) =>
+  `Oba! 😍 Separei as ofertas do seu número (${size}):\n${allUrl}\n\nSe você calça outro número, é só trocar lá na página.`;
