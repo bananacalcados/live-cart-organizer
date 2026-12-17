@@ -35638,6 +35638,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      campanha_tamanho_previa: {
+        Args: { p_id: string; p_size?: string }
+        Returns: Json
+      }
       campanha_tamanho_proxima_data: {
         Args: { p_dias: number[]; p_from: string }
         Returns: string

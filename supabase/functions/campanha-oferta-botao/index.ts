@@ -10,7 +10,7 @@ import { requireStaffOrInternal } from "../_shared/staff-or-internal.ts";
 import { internalCallHeaders } from "../_shared/requireAuth.ts";
 import { phoneKey } from "../_shared/blocked-guard.ts";
 import { registerOptOut } from "../_shared/opt-out.ts";
-import { classifyOfferButton, classifyOfferText, offerPhotoCaption, offerProductUrl, offerVitrineUrl, offerWindowOpen } from "../_shared/size-offer.ts";
+import { classifyOfferButton, classifyOfferText, offerPhotoCaption, offerPhotosClosing, offerProductUrl, offerVitrineUrl, offerWindowOpen } from "../_shared/size-offer.ts";
 
 const Body = z.object({
   phone: z.string().min(8).max(30),
@@ -136,7 +136,7 @@ Deno.serve(withAccessLog("campanha-oferta-botao", async (req) => {
     }
 
     const message = sentPhotos > 0
-      ? `Esses são alguns pares do seu número (${size}) com desconto 😍 O preço vale enquanto durar o lote.\n\nVer todos: ${allUrl}`
+      ? offerPhotosClosing(size, allUrl)
       : `Oba! 😍 Separei as ofertas do seu número (${size}):\n${allUrl}\n\nSe você calça outro número, é só trocar lá na página.`;
     const last = await send({ message });
     if (last.ok && sentPhotos > 0) {

@@ -1,6 +1,8 @@
 // Campanha por tamanho: leitura da mensagem aprovada (modelo da Meta) e montagem das variáveis.
 // O endereço da vitrine é preenchido pelo servidor ao salvar; aqui só se decide o que cada variável leva.
 
+export { offerPhotoCaption, offerPhotosClosing, offerProductUrl, offerVitrineUrl } from "../../../supabase/functions/_shared/size-offer";
+
 export const VITRINE_TOKEN = "{{link_vitrine}}";
 export const SITE = "https://checkout.bananacalcados.com.br";
 export type VarChoice = { kind: "nome" | "link" | "texto"; text?: string };
@@ -100,6 +102,24 @@ export function buildTestComponents(slots: TemplateSlots, cfg: Record<string, an
     if (b.auto) components.push({ type: "button", sub_type: "url", index: String(b.index), parameters: [{ type: "text", text: `${t.slug}/vitrine?n=${t.size}&t=${t.token}` }] });
   }
   return components;
+}
+
+/** Texto da mensagem aprovada já preenchido, como a cliente verá (só para a prévia; nada é enviado). */
+export function previewTemplate(components: any[], cfg: Record<string, any> | null | undefined, firstName: string) {
+  const list = Array.isArray(components) ? components : [];
+  const find = (t: string) => list.find((c) => String(c?.type || "").toUpperCase() === t);
+  const fill = (text: unknown, prefix: string) => String(text || "").replace(/\{\{(\d+)\}\}/g, (_m, n) => {
+    const v = cfg?.[`${prefix}_${n}`];
+    if (!v) return `{{${n}}}`;
+    return v.mode === "__first_name__" ? firstName : String(v.staticValue || "");
+  });
+  const header = find("HEADER");
+  return {
+    header: String(header?.format || "TEXT").toUpperCase() === "TEXT" && header?.text ? fill(header.text, "header") : null,
+    body: fill(find("BODY")?.text, "body"),
+    footer: find("FOOTER")?.text ? String(find("FOOTER").text) : null,
+    buttons: ((find("BUTTONS")?.buttons || []) as any[]).map((b) => String(b?.text || "")).filter(Boolean),
+  };
 }
 
 export const WEEK_DAYS = [

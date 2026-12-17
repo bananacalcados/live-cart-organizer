@@ -8,11 +8,11 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Loader2, Pencil, Plus, Send, Settings2 } from "lucide-react";
+import { Eye, Loader2, Pencil, Plus, Send, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import { SizeOfferPanel } from "@/components/events/SizeOfferPanel";
 import {
-  RUN_REASON, RUN_STATUS, WEEK_DAYS, buildTestComponents, buildVariablesConfig, choicesFromConfig, missingVariable, templateProblem, templateSlots,
+  RUN_REASON, RUN_STATUS, WEEK_DAYS, offerPhotoCaption, offerPhotosClosing, offerProductUrl, offerVitrineUrl, previewTemplate, buildTestComponents, buildVariablesConfig, choicesFromConfig, missingVariable, templateProblem, templateSlots,
   type VarChoice,
 } from "@/lib/marketing/sizeCampaign";
 
@@ -43,6 +43,20 @@ const DRAFT_34 = {
   texto: "com o número 34. Separei alguns pares do seu número e posso te mandar as fotos por aqui. Quer ver?",
 };
 
+interface PreviewPhoto { product_id: string; produto: string; cor: string | null; tamanho: string | null; preco_cheio: number; preco_oferta: number; desconto_pct: number; imagem: string }
+interface Preview { tamanho: string; slug: string; ao_aceitar: string; fotos_qtd: number; produtos_com_foto: number; fotos: PreviewPhoto[] }
+
+/** Mostra o texto como o WhatsApp mostra: *negrito* e ~riscado~. */
+function WaText({ text }: { text: string }) {
+  const parts = text.split(/(\*[^*\n]+\*|~[^~\n]+~)/g);
+  return (
+    <p className="whitespace-pre-wrap break-words text-sm">
+      {parts.map((part, i) => part.length > 2 && part.startsWith("*") && part.endsWith("*") ? <strong key={i}>{part.slice(1, -1)}</strong>
+        : part.length > 2 && part.startsWith("~") && part.endsWith("~") ? <s key={i}>{part.slice(1, -1)}</s> : <span key={i}>{part}</span>)}
+    </p>
+  );
+}
+
 /** Campanha por tamanho: uma tela só para escolher números, mensagem e rotina. Abre com 3 leituras, sem atualização automática. */
 export function SizeCampaignPanel() {
   const [campaigns, setCampaigns] = useState<Campaign[] | null>(null);
@@ -58,6 +72,8 @@ export function SizeCampaignPanel() {
   const [testOf, setTestOf] = useState<Campaign | null>(null);
   const [testPhone, setTestPhone] = useState("");
   const [testSize, setTestSize] = useState("");
+  const [previewOf, setPreviewOf] = useState<Campaign | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
 
   const load = useCallback(async () => {
     const [p, r] = await Promise.all([db.rpc("campanha_tamanho_painel"), db.rpc("campanha_tamanho_resumo", { p_event_id: null })]);
@@ -176,6 +192,14 @@ export function SizeCampaignPanel() {
     setBusy(false);
   };
 
+  // Prévia: 1 leitura só ao abrir; não reserva, não grava e não envia nada.
+  const openPreview = async (c: Campaign, size?: string) => {
+    setPreviewOf(c); setPreview(null);
+    const { data, error } = await db.rpc("campanha_tamanho_previa", { p_id: c.id, p_size: size || c.tamanhos[0] || null });
+    if (error) { toast.error(errText(error)); setPreviewOf(null); return; }
+    setPreview(data as Preview);
+  };
+
   const sizeInfo = (t: string) => sizes.find((s) => s.tamanho === t);
   const total = (form?.tamanhos || []).reduce((acc, t) => { const s = sizeInfo(t); return { c: acc.c + (s?.clientes || 0), p: acc.p + (s?.produtos || 0) }; }, { c: 0, p: 0 });
 
@@ -213,6 +237,7 @@ export function SizeCampaignPanel() {
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" onClick={() => open(c)}><Pencil className="mr-1 h-4 w-4" />Editar</Button>
                   <Button size="sm" variant="outline" onClick={() => setProductsOf(c)}><Settings2 className="mr-1 h-4 w-4" />Ajustar produtos</Button>
+                  <Button size="sm" variant="outline" onClick={() => void openPreview(c)}><Eye className="mr-1 h-4 w-4" />Ver prévia</Button>
                   <Button size="sm" variant="outline" onClick={() => { setTestOf(c); setTestSize(c.tamanhos[0] || "36"); }}><Send className="mr-1 h-4 w-4" />Enviar teste para mim</Button>
                 </div>
                 {c.historico.length > 0 && (
@@ -400,6 +425,68 @@ export function SizeCampaignPanel() {
         <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
           <DialogHeader><DialogTitle>Ajustar produtos — {productsOf?.nome}</DialogTitle></DialogHeader>
           {productsOf && <SizeOfferPanel eventId={productsOf.event_id} simple />}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!previewOf} onOpenChange={(o) => !o && setPreviewOf(null)}>
+        <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
+          <DialogHeader><DialogTitle>Prévia — {previewOf?.nome}</DialogTitle></DialogHeader>
+          {previewOf && (() => {
+            const msg = previewTemplate(previewOf.template_components, previewOf.variables_config, "Maria");
+            const info = preview ? sizeInfo(preview.tamanho) : undefined;
+            const allUrl = preview ? offerVitrineUrl(preview.slug, preview.tamanho) : "";
+            return (
+              <div className="space-y-5">
+                <p className="text-sm text-muted-foreground">Só para conferir: abrir esta prévia não envia nada e não separa produto para ninguém.</p>
+                {previewOf.tamanhos.length > 1 && (
+                  <div className="flex flex-wrap gap-2">
+                    {previewOf.tamanhos.map((t) => <Button key={t} size="sm" variant={preview?.tamanho === t ? "default" : "outline"} onClick={() => void openPreview(previewOf, t)}>{t}</Button>)}
+                  </div>
+                )}
+                <section className="space-y-2">
+                  <h3 className="font-semibold">1. Mensagem que a cliente recebe</h3>
+                  <div className="max-w-md space-y-2 rounded-md border bg-muted/40 p-3">
+                    {msg.header && <p className="text-sm font-semibold">{msg.header}</p>}
+                    <WaText text={msg.body} />
+                    {msg.footer && <p className="text-xs text-muted-foreground">{msg.footer}</p>}
+                    {msg.buttons.length > 0 && <div className="flex flex-wrap gap-2 border-t pt-2">{msg.buttons.map((b) => <Badge key={b} variant="outline">{b}</Badge>)}</div>}
+                  </div>
+                  <p className="text-xs text-muted-foreground">“Maria” é só exemplo: cada cliente recebe com o primeiro nome dela.</p>
+                </section>
+                {!preview ? <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /> : (
+                  <>
+                    <section className="space-y-2">
+                      <h3 className="font-semibold">2. Depois que ela aceitar {preview.ao_aceitar === "fotos" ? `— ${preview.fotos.length} foto(s) do número ${preview.tamanho}, hoje` : "— link da vitrine"}</h3>
+                      {preview.ao_aceitar === "fotos" && preview.fotos.length === 0 && <p className="text-sm text-destructive">Hoje não há produto em oferta com foto que possa ser enviada neste número. Ela receberia só o link.</p>}
+                      {preview.ao_aceitar === "fotos" && (
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          {preview.fotos.map((f) => (
+                            <div key={f.product_id} className="space-y-2 rounded-md border bg-muted/40 p-2">
+                              <img src={f.imagem} alt={f.produto} loading="lazy" className="aspect-square w-full rounded object-cover" />
+                              <WaText text={offerPhotoCaption(f, offerProductUrl(preview.slug, preview.tamanho, f.product_id))} />
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="max-w-md rounded-md border bg-muted/40 p-3">
+                        <WaText text={preview.ao_aceitar === "fotos" && preview.fotos.length > 0 ? offerPhotosClosing(preview.tamanho, allUrl)
+                          : `Oba! 😍 Separei as ofertas do seu número (${preview.tamanho}):\n${allUrl}\n\nSe você calça outro número, é só trocar lá na página.`} />
+                      </div>
+                      <p className="text-xs text-muted-foreground">No envio de verdade cada link leva também o código de acompanhamento da cliente, e o preço é conferido de novo na hora de cada foto.</p>
+                    </section>
+                    <section className="space-y-1">
+                      <h3 className="font-semibold">3. Totais de hoje — número {preview.tamanho}</h3>
+                      <p className="text-sm">
+                        <strong>{info?.clientes ?? 0}</strong> clientes com esse número na ficha (saem até {previewOf.max_clientes} por envio) ·{" "}
+                        <strong>{info?.produtos ?? 0}</strong> produtos em oferta ({info?.pares ?? 0} pares) ·{" "}
+                        <strong>{preview.produtos_com_foto}</strong> com foto que pode ir pelo WhatsApp.
+                      </p>
+                    </section>
+                  </>
+                )}
+              </div>
+            );
+          })()}
         </DialogContent>
       </Dialog>
 

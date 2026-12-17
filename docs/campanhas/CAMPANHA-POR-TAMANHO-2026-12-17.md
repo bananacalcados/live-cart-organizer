@@ -131,3 +131,20 @@ Migrações: `0472_campanha_tamanho_fotos_no_whatsapp`, `0473_campanha_tamanho_f
 ## Revisão independente (fotos)
 - Corrigido (`0474`): repetir o teste individual no mesmo dia com o mesmo telefone não mandava as fotos de novo.
 - Em aberto: (a) o recebimento espera a busca pequena no banco antes de seguir, só para mensagens "sim/quero/👍"; (b) não foi conferido se outra automação (assistente de IA, bots) também responde ao mesmo "sim" — conferir no primeiro teste real.
+
+---
+
+# Campanha "Ofertas número 34" criada, desligada — 17/12/2026 (16h30 de Brasília)
+
+Pedido do Matthews: "crie tudo pra mim e deixe pronto pra eu conferir e aprovar".
+
+- Criada por `campanha_tamanho_salvar` + `campanha_tamanho_aceite` (as mesmas funções da tela), em nome do usuário administrador dele. Vitrine `ofertas-f76372`; evento com data 01/01/2020, follow-up e catálogo desligados.
+- Número 34, Meta Centro, `confirma_liv` ({{1}} primeiro nome; {{2}} "com o número 34. Separei alguns pares do seu número e posso te mandar as fotos por aqui. Quer ver?"), ao aceitar 6 fotos, a cada 7 dias, seg–sex 10h, até 200, grupo de comparação desligado.
+- Conferido depois de criar: campanha desligada, sem próxima data, 0 execuções, 0 clientes no público, 0 disparos de oferta, 0 fotos, 0 pedidos; nenhum agendamento novo. 61 produtos / 109 pares no 34, todos com foto que pode ir pelo WhatsApp.
+- Prévia (`0475_campanha_tamanho_previa`, só administrador, só leitura): botão "Ver prévia" na campanha mostra a mensagem preenchida, as fotos que o telefone de teste receberia hoje com legenda e link, a mensagem final e os totais. Mesma escolha da reserva; não grava nada (provado em banco descartável). 1 leitura ao abrir.
+- Publicação: a versão publicada às 15h56 já tem a tela e a opção de fotos; o botão "Ver prévia" depende de publicar de novo.
+
+## Modelo definitivo para criar na Meta
+Nome `ofertas_numero_v1` · Utilidade · pt_BR · sem cabeçalho.
+Texto: `Oi {{1}}! Aqui é da Banana Calçados. Na sua ficha consta que você calça {{2}}. Separamos {{3}} nesse número e podemos te mandar as fotos por aqui. Quer receber?`
+Exemplos: {{1}} Maria · {{2}} 34 · {{3}} alguns pares. Botões de resposta rápida: `Quero receber` e `Não quero receber`.

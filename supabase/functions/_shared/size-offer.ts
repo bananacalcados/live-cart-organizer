@@ -181,3 +181,7 @@ export const offerWindowOpen = (incomingAtIso: unknown, nowMs: number) => {
   const t = Date.parse(String(incomingAtIso || ""));
   return Number.isFinite(t) && nowMs - t >= 0 && nowMs - t < 23 * 3600 * 1000;
 };
+
+/** Mensagem que fecha o envio das fotos, com o link "ver todos" (a prévia da tela usa o mesmo texto). */
+export const offerPhotosClosing = (size: string | null, allUrl: string) =>
+  `Esses são alguns pares do seu número (${size}) com desconto 😍 O preço vale enquanto durar o lote.\n\nVer todos: ${allUrl}`;

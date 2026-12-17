@@ -3,6 +3,7 @@
 \ir ../../drizzle/migrations/0472_campanha_tamanho_fotos_no_whatsapp.sql
 \ir ../../drizzle/migrations/0473_campanha_tamanho_fotos_jpg.sql
 \ir ../../drizzle/migrations/0474_campanha_tamanho_fotos_teste_repetido.sql
+\ir ../../drizzle/migrations/0475_campanha_tamanho_previa.sql
 
 DO $$ DECLARE adm text:='aaaaaaaa-1111-4000-8000-000000000001'; inst uuid:='99999999-0000-4000-8000-000000000001';
  rid uuid; ev uuid; j jsonb; m1 uuid; m2 uuid; mt uuid; f uuid; n integer; hoje date := current_date; d uuid := gen_random_uuid();
@@ -44,6 +45,17 @@ BEGIN
  IF j->>'ao_aceitar'<>'fotos' OR (j->>'fotos_qtd')::int<>3 OR (j->>'ativa')::boolean THEN RAISE EXCEPTION 'opção não gravada ou ligou a campanha: %', j; END IF;
  IF campanha_tamanho_painel()->0->>'ao_aceitar' IS NULL THEN RAISE EXCEPTION 'painel sem a opção'; END IF;
  PERFORM set_config('prova.uid', '', false);
+
+ -- 2b) Prévia: só administrador; mesma escolha da reserva; não grava nada.
+ BEGIN PERFORM campanha_tamanho_previa(rid,'36'); RAISE EXCEPTION 'prévia sem administrador'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'forbidden' THEN RAISE; END IF; END;
+ PERFORM set_config('prova.uid', adm, false);
+ j := campanha_tamanho_previa(rid,'36');
+ BEGIN PERFORM campanha_tamanho_previa(rid,'99'); RAISE EXCEPTION 'prévia de número fora da campanha'; EXCEPTION WHEN OTHERS THEN IF SQLERRM NOT LIKE 'Número fora%' THEN RAISE; END IF; END;
+ PERFORM set_config('prova.uid', '', false);
+ IF jsonb_array_length(j->'fotos')<>3 OR (j->'fotos'->0->>'product_id')::uuid<>p2 OR (j->'fotos'->1->>'product_id')::uuid<>q1 OR (j->'fotos'->2->>'product_id')::uuid<>p3
+    OR (j->'fotos'->0->>'preco_oferta')::numeric<>50 OR j->>'slug' IS NULL OR (j->>'produtos_com_foto')::int < 3 THEN RAISE EXCEPTION 'prévia diferente da reserva: %', j; END IF;
+ IF (SELECT count(*) FROM campanha_oferta_fotos)<>0 OR (SELECT count(*) FROM campanha_oferta_publico WHERE fotos_at IS NOT NULL)<>0 THEN RAISE EXCEPTION 'prévia gravou alguma coisa'; END IF;
+ IF has_function_privilege('anon','public.campanha_tamanho_previa(uuid, text)','EXECUTE') THEN RAISE EXCEPTION 'prévia aberta para anônimo'; END IF;
 
  -- 3) Reserva: 3 fotos, maior desconto primeiro e um modelo de cada antes de repetir (p2 50%, q1 40%, depois p3 30%).
  j := campanha_oferta_fotos_reservar(m1, 'texto');

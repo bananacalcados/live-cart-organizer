@@ -66,4 +66,25 @@ describe("tela Campanha por tamanho", () => {
     expect(h.rpc).not.toHaveBeenCalledWith("campanha_tamanho_salvar", expect.anything());
     expect(h.rpc).not.toHaveBeenCalledWith("campanha_tamanho_aceite", expect.anything());
   });
+
+  it("prévia mostra a mensagem preenchida e as fotos com de/por, sem salvar nem enviar nada", async () => {
+    const c = { ...campaign, tamanhos: ["34"], ao_aceitar: "fotos", fotos_qtd: 6,
+      template_components: [{ type: "BODY", text: "Oii {{1}} seu cadastro foi confirmado {{2}}" }, { type: "BUTTONS", buttons: [{ type: "QUICK_REPLY", text: "Sim, quero" }] }],
+      variables_config: { body_1: { mode: "__first_name__", staticValue: "" }, body_2: { mode: "__static__", staticValue: "com o número 34." } } };
+    h.rpc.mockImplementation((name: string) => Promise.resolve(
+      name === "campanha_tamanho_painel" ? { data: [c], error: null }
+        : name === "campanha_tamanho_resumo" ? { data: { tamanhos: [{ tamanho: "34", clientes: 313, produtos: 61, pares: 109 }] }, error: null }
+        : name === "campanha_tamanho_previa" ? { data: { tamanho: "34", slug: "ofertas-abc123", ao_aceitar: "fotos", fotos_qtd: 6, produtos_com_foto: 61,
+            fotos: [{ product_id: "11111111-1111-1111-1111-111111111111", produto: "Sandália Lia", cor: "Preto", tamanho: "34", preco_cheio: 199.9, preco_oferta: 99.95, desconto_pct: 50, imagem: "https://x/y.jpg" }] }, error: null }
+        : { data: {}, error: null }));
+    render(<SizeCampaignPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: /Ver prévia/ }));
+    expect(h.rpc).toHaveBeenCalledWith("campanha_tamanho_previa", { p_id: "c1", p_size: "34" });
+    expect(await screen.findByText("Oii Maria seu cadastro foi confirmado com o número 34.")).toBeTruthy();
+    expect(await screen.findByText("R$ 199,90")).toBeTruthy();
+    expect(screen.getByText("R$ 99,95")).toBeTruthy();
+    expect(screen.getByText(/pedido\/ofertas-abc123\/vitrine\?n=34&p=11111111/)).toBeTruthy();
+    expect(screen.getByText(/Ver todos: https:\/\/checkout\.bananacalcados\.com\.br\/pedido\/ofertas-abc123\/vitrine\?n=34/)).toBeTruthy();
+    for (const name of ["campanha_tamanho_salvar", "campanha_tamanho_ligar", "campanha_tamanho_teste"]) expect(h.rpc).not.toHaveBeenCalledWith(name, expect.anything());
+  });
 });
