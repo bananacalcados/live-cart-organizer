@@ -175,6 +175,7 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
 
   const [emitting, setEmitting] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  const finishLock = useRef(false); // trava imediata: o estado só desabilita o botão no próximo render
   const [sendingWa, setSendingWa] = useState(false);
   const [numbers, setNumbers] = useState<UazapiNumberOption[]>([]);
   const [numberId, setNumberId] = useState<string>("");
@@ -480,6 +481,8 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
     if (!isPickup(carrier) && !(Number(shipping.cost) >= 0))
       return toast.error("Informe o valor do envio");
 
+    if (finishLock.current) return;
+    finishLock.current = true;
     setFinishing(true);
     try {
       const { allCompleted } = await finishExpedition(order, checks, {
@@ -495,6 +498,7 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
       toast.error(e.message || "Erro ao concluir expedição");
       onRefresh?.();
     } finally {
+      finishLock.current = false;
       setFinishing(false);
     }
   };

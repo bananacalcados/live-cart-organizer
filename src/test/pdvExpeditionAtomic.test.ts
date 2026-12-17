@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
-const sql = readFileSync('drizzle/migrations/0319_pdv_expedition_atomic_transitions_and_scans.sql','utf8') + readFileSync('drizzle/migrations/0321_pdv_transition_unambiguous_item_alias.sql','utf8');
+const sql = readFileSync('drizzle/migrations/0319_pdv_expedition_atomic_transitions_and_scans.sql','utf8') + readFileSync('drizzle/migrations/0321_pdv_transition_unambiguous_item_alias.sql','utf8') + readFileSync('drizzle/migrations/0458_expedition_conflict_no_retry.sql','utf8');
 const release = readFileSync('drizzle/migrations/0219_shipped_at_tracking_cancel_before_ship.sql','utf8');
 const releaseStart = release.indexOf('CREATE OR REPLACE FUNCTION public.pos_sales_release_on_expedition()');
 const releaseEnd = release.indexOf('$function$',releaseStart); // migrations use $$, take exact function through its terminator below
@@ -56,15 +56,15 @@ describe('Expedition atomic RPC vs exact pre-mobile SQL, disposable DB only',()=
   }
   // A stale second operator must fail before checks/items/stock effects.
   program+=`DELETE FROM audit;${call('advance','novo','preparacao')} CREATE TABLE concurrency(ok boolean);
-DO $$BEGIN BEGIN PERFORM pos_expedition_transition(${literal([{id,stage:'novo'}])},'advance','separacao');INSERT INTO concurrency VALUES(false);EXCEPTION WHEN serialization_failure THEN INSERT INTO concurrency VALUES(SQLERRM='Já foi movido por outra pessoa');END;END;$$;
+DO $$BEGIN BEGIN PERFORM pos_expedition_transition(${literal([{id,stage:'novo'}])},'advance','separacao');INSERT INTO concurrency VALUES(false);EXCEPTION WHEN raise_exception THEN INSERT INTO concurrency VALUES(SQLERRM='Já foi movido por outra pessoa');END;END;$$;
 ${call('items','preparacao','conferencia')}
 ${call('finish','conferencia',null,2,2,0,0,2)}
-DO $$BEGIN BEGIN PERFORM pos_expedition_transition(${literal([{id,stage:'conferencia'}])},'finish',NULL,${literal([{id:iid,total_qty:2,qty:2,conference:2,waiting:0,completed:0,picked:2,scanned:true,feet_ok:true}])},'{"carrier":"Correios"}');INSERT INTO concurrency VALUES(false);EXCEPTION WHEN serialization_failure THEN INSERT INTO concurrency VALUES(SQLERRM='Já foi movido por outra pessoa');END;END;$$;
+DO $$BEGIN BEGIN PERFORM pos_expedition_transition(${literal([{id,stage:'conferencia'}])},'finish',NULL,${literal([{id:iid,total_qty:2,qty:2,conference:2,waiting:0,completed:0,picked:2,scanned:true,feet_ok:true}])},'{"carrier":"Correios"}');INSERT INTO concurrency VALUES(false);EXCEPTION WHEN raise_exception THEN INSERT INTO concurrency VALUES(SQLERRM='Já foi movido por outra pessoa');END;END;$$;
 `;
   const entry={id:'00000000-0000-0000-0000-000000000099',sale_id:id,sale_item_id:iid,method:'codigo_antigo',code_read:'123'};
   program+=`SELECT pos_expedition_scan_batch(${literal([entry])});SELECT pos_expedition_scan_batch(${literal([entry])});
 SELECT jsonb_object_agg(name,jsonb_build_object('equal',before=after,'after',after)) FROM results WHERE after IS NOT NULL;
-SELECT jsonb_build_object('concurrency', (SELECT bool_and(ok) FROM concurrency),'scans',(SELECT count(*) FROM expedition_scan_log),'completed',(SELECT expedition_completed_qty FROM pos_sale_items LIMIT 1),'anon_blocked',NOT has_function_privilege('anon','pos_expedition_transition(jsonb,text,text,jsonb,jsonb,timestamptz)','EXECUTE'));`;
+SELECT jsonb_build_object('concurrency', (SELECT bool_and(ok) FROM concurrency),'scans',(SELECT count(*) FROM expedition_scan_log),'completed',(SELECT expedition_completed_qty FROM pos_sale_items LIMIT 1),'no_retry_code',(SELECT prosrc !~* '40001|40P01|serialization_failure|deadlock_detected' FROM pg_proc WHERE proname='pos_expedition_transition'),'anon_blocked',NOT has_function_privilege('anon','pos_expedition_transition(jsonb,text,text,jsonb,jsonb,timestamptz)','EXECUTE'));`;
   const out=execFileSync('bash',['src/test/runEventShippingIsolated.sh'],{input:program,encoding:'utf8'}).trim().split('\n').filter(line=>line.startsWith('{'));
   results={...JSON.parse(out.at(-2)||'{}'),final:JSON.parse(out.at(-1)||'{}')};
  },60000);
@@ -72,6 +72,7 @@ SELECT jsonb_build_object('concurrency', (SELECT bool_and(ok) FROM concurrency),
  it('the real release/shipped trigger still releases a complete shipment',()=>{expect(results.finish.after.sales[0].shipped_source).toBe('expedicao');expect(results.finish.after.sales[0].sale_released_at).not.toBeNull();});
  it('partial dispatch does not release the whole shipment',()=>expect(results.partial.after.sales[0].sale_released_at).toBeNull());
  it('two stale operators cannot duplicate completion',()=>{expect(results.final.concurrency).toBe(true);expect(results.final.completed).toBe(2);});
+ it('conflict is a plain application error the API never retries on its own',()=>expect(results.final.no_retry_code).toBe(true));
  it('same scan UUID uploaded twice inserts once',()=>expect(results.final.scans).toBe(1));
  it('anonymous execution remains blocked',()=>expect(results.final.anon_blocked).toBe(true));
 });

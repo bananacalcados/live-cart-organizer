@@ -38,9 +38,24 @@ export function expeditionShippingError(shipping: ExpeditionShipping): string | 
   return null;
 }
 
+/** Pedidos com conclusão em andamento nesta aba: clique duplo ou duas telas não disparam a mesma conclusão duas vezes. */
+const finishingSales = new Set<string>();
+export const FINISH_IN_PROGRESS_MESSAGE = "A conclusão deste pedido já está em andamento";
+
 export async function finishExpedition(order: ExpOrder, checks: Record<string, { scanned: boolean; feet_ok: boolean; has_defect: boolean }>, shipping: ExpeditionShipping) {
   const errorMessage = expeditionShippingError(shipping);
   if (errorMessage) throw new Error(errorMessage);
+  const lockIds = order.group_order_ids?.length ? order.group_order_ids : [order.id];
+  if (lockIds.some(id => finishingSales.has(id))) throw new Error(FINISH_IN_PROGRESS_MESSAGE);
+  lockIds.forEach(id => finishingSales.add(id));
+  try {
+    return await runFinishExpedition(order, checks, shipping);
+  } finally {
+    lockIds.forEach(id => finishingSales.delete(id));
+  }
+}
+
+async function runFinishExpedition(order: ExpOrder, checks: Record<string, { scanned: boolean; feet_ok: boolean; has_defect: boolean }>, shipping: ExpeditionShipping) {
   const { data, error } = await supabase.rpc("pos_expedition_transition", {
     p_orders: expeditionOrderSnapshots([order]), p_mode: "finish", p_finished_at: new Date().toISOString(),
     p_items: order.items.map(item => ({ ...expeditionItemSnapshot(item), ...checks[item.id] })),
