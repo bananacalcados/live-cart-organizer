@@ -19306,6 +19306,7 @@ export type Database = {
           merged_into_order_id: string | null
           meta_capi_purchase_sent_at: string | null
           mp_account_id: string | null
+          no_restock_notice: Json | null
           notes: string | null
           origin: string | null
           pagarme_order_id: string | null
@@ -19396,6 +19397,7 @@ export type Database = {
           merged_into_order_id?: string | null
           meta_capi_purchase_sent_at?: string | null
           mp_account_id?: string | null
+          no_restock_notice?: Json | null
           notes?: string | null
           origin?: string | null
           pagarme_order_id?: string | null
@@ -19485,6 +19487,7 @@ export type Database = {
           merged_into_order_id?: string | null
           meta_capi_purchase_sent_at?: string | null
           mp_account_id?: string | null
+          no_restock_notice?: Json | null
           notes?: string | null
           origin?: string | null
           pagarme_order_id?: string | null

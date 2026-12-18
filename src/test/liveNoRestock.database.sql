@@ -7,20 +7,22 @@ CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
 CREATE FUNCTION public.has_role(uuid, text) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
 CREATE FUNCTION public.has_module_access(uuid, text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
 CREATE TABLE events(id uuid, default_store_id uuid);
-CREATE TABLE orders(id serial primary key, event_id uuid, products jsonb, is_paid boolean default false, paid_externally boolean default false, stage text default 'incomplete_order', notes text);
+CREATE TABLE orders(id serial primary key, event_id uuid, products jsonb, is_paid boolean default false, paid_externally boolean default false, stage text default 'incomplete_order', notes text, release_to_expedition boolean default false, merged_into_order_id integer, paid_on_site boolean default false);
+CREATE TABLE app_settings(key text primary key, value jsonb);
 CREATE TABLE live_presenter_products(event_id uuid, code text, created_at timestamptz default now());
 CREATE TABLE product_color_codes(code text, master_id uuid, color text);
 CREATE TABLE product_variants(id uuid, master_id uuid, size text, color text, gtin text, sku text, is_active boolean, shopify_variant_id text);
 CREATE TABLE pos_stores(id uuid, is_active boolean, is_simulation boolean);
 CREATE TABLE pos_products(id uuid default gen_random_uuid(), store_id uuid, barcode text, sku text, stock numeric);
 CREATE TABLE pos_stock_adjustments(product_id uuid, store_id uuid, movement_type text, sale_event text, sale_id uuid, created_at timestamptz);
-CREATE TABLE pos_sales(id uuid, status text, status_cancelamento text, expedition_stage text, created_at timestamptz);
+CREATE TABLE pos_sales(id uuid, status text, status_cancelamento text, expedition_stage text, created_at timestamptz default now(), source_order_id integer);
 CREATE TABLE pos_sale_items(id uuid, sale_id uuid, barcode text, sku text, quantity integer);
 CREATE TABLE profiles(user_id uuid, display_name text);
 INSERT INTO profiles VALUES ('00000000-0000-0000-0000-0000000000aa','  Ana Souza ');
 \ir liveNoRestock.migration.sql
 \ir liveNoRestock.migration2.sql
 \ir liveNoRestock.migration3.sql
+\ir liveNoRestock.migration4.sql
 
 \set E '00000000-0000-0000-0000-0000000000e1'
 \set E2 '00000000-0000-0000-0000-0000000000e2'
@@ -135,6 +137,94 @@ INSERT INTO res VALUES ('interna_auth', has_function_privilege('authenticated','
  ('interna_anon', has_function_privilege('anon','public._live_presenter_pairs(uuid,text[],integer,integer)','execute')::text),
  ('painel_auth', has_function_privilege('authenticated','public.live_presenter_available_pairs(uuid,integer,integer)','execute')::text),
  ('painel_anon', has_function_privilege('anon','public.live_presenter_available_pairs(uuid,integer,integer)','execute')::text);
+
+-- ===== Fase 2, etapa 1: conta nova de pares e gatilho do pagamento (live E3, produto F2 sem reposição) =====
+\set E3 '00000000-0000-0000-0000-0000000000e3'
+INSERT INTO events VALUES (:'E3',:'S');
+INSERT INTO live_presenter_products(event_id,code,no_restock) VALUES (:'E3','F2',true);
+INSERT INTO product_color_codes VALUES ('F2','00000000-0000-0000-0000-000000000012','Azul');
+INSERT INTO product_variants SELECT ('00000000-0000-0000-0000-0000000003'||n)::uuid,'00000000-0000-0000-0000-000000000012',n::text,'Azul','F'||n,'SKU-F2-'||n,true,(271+n)::text FROM generate_series(40,47) n;
+INSERT INTO pos_products(store_id,barcode,sku,stock) VALUES (:'S','F40','SKU-F2-40',1),(:'S','F41','SKU-F2-41',2),(:'S','F42','SKU-F2-42',0),(:'S','F43','SKU-F2-43',1),(:'S','F44','SKU-F2-44',1),(:'S','F45','SKU-F2-45',1),(:'S','F46','SKU-F2-46',2),(:'S','F47','SKU-F2-47',2);
+CREATE FUNCTION cart(p_note text, p_vid text, p_qty int DEFAULT 1, p_extra jsonb DEFAULT '{}') RETURNS void LANGUAGE sql AS $$
+  INSERT INTO orders(event_id,products,notes) VALUES ('00000000-0000-0000-0000-0000000000e3', jsonb_build_array(item(p_vid,p_qty,p_extra)), p_note) $$;
+CREATE FUNCTION pairs(p_size text) RETURNS text LANGUAGE sql AS $$
+  SELECT s->>'available_pairs' FROM _live_presenter_pairs('00000000-0000-0000-0000-0000000000e3', ARRAY['F2'], 1, 0) p, jsonb_array_elements(p.sizes) s WHERE s->>'size' = p_size $$;
+CREATE FUNCTION pay(p_note text) RETURNS void LANGUAGE sql AS $$ UPDATE orders SET is_paid = true, stage = 'paid' WHERE notes = p_note $$;
+CREATE FUNCTION sold(p_note text, p_bar text, p_status text DEFAULT 'paid') RETURNS void LANGUAGE plpgsql AS $$ BEGIN
+  INSERT INTO pos_sales(id,status,source_order_id) SELECT gen_random_uuid(), p_status, id FROM orders WHERE notes = p_note;
+  IF p_status = 'paid' THEN UPDATE pos_products SET stock = stock - 1 WHERE barcode = p_bar; END IF; END $$;
+CREATE FUNCTION notice(p_note text) RETURNS text LANGUAGE sql AS $$
+  SELECT COALESCE((SELECT string_agg(concat_ws('/', n->>'size', n->>'pago', n->>'havia'), ',') FROM jsonb_array_elements(o.no_restock_notice->'pago_sem_par') n), '-') || '|' ||
+         COALESCE((SELECT string_agg(concat_ws('/', (SELECT x.notes FROM orders x WHERE x.id = (n->>'order_id')::int), n->>'de', n->>'para'), ',' ORDER BY (n->>'order_id')::int) FROM jsonb_array_elements(o.no_restock_notice->'remocoes') n), '-')
+    FROM orders o WHERE o.notes = p_note AND o.no_restock_notice IS NOT NULL $$;
+
+-- chave desligada (sem linha em app_settings): pagar não grava aviso nenhum
+SELECT cart('a40','311'); SELECT cart('b40','311');
+SELECT try('off_paga', $q$SELECT pay('a40')$q$);
+INSERT INTO res SELECT 'off_sem_aviso', COALESCE(no_restock_notice::text,'null') || '|' || is_paid::text FROM orders WHERE notes='a40';
+-- conta nova: o par pago some na hora, antes de virar venda no PDV, e a trava da fase 1 já barra carrinho novo nesse intervalo
+INSERT INTO res VALUES ('conta_pago_sem_venda', pairs('40'));
+SELECT try('trava_no_intervalo', $q$SELECT cart('c40','311')$q$);
+-- virou venda (estoque baixou): não conta duas vezes
+SELECT cart('a41','312'); SELECT pay('a41'); INSERT INTO res VALUES ('antes_da_venda', pairs('41'));
+SELECT sold('a41','F41'); INSERT INTO res VALUES ('depois_da_venda', pairs('41'));
+-- pedido pago cancelado antes de virar venda devolve o par na hora
+SELECT cart('a43','314'); SELECT pay('a43'); INSERT INTO res VALUES ('pago_43', pairs('43'));
+UPDATE orders SET stage='cancelled' WHERE notes='a43'; INSERT INTO res VALUES ('cancelado_devolve', pairs('43'));
+-- pagar na entrega: liberado para a Expedição conta como par levado, mesmo com a venda "a pagar" já criada
+SELECT cart('a44','315'); UPDATE orders SET release_to_expedition = true WHERE notes='a44'; INSERT INTO res VALUES ('entrega_liberada', pairs('44'));
+SELECT sold('a44','F44','pending_pickup'); INSERT INTO res VALUES ('entrega_com_venda_a_pagar', pairs('44'));
+-- pedido unido a outro e pedido pago no site não descontam
+SELECT cart('m47','318'); UPDATE orders SET is_paid=true, merged_into_order_id=1 WHERE notes='m47';
+SELECT cart('s47','318'); UPDATE orders SET is_paid=true, paid_on_site=true WHERE notes='s47'; INSERT INTO res VALUES ('unido_e_site', pairs('47'));
+UPDATE orders SET stage='cancelled' WHERE notes IN ('m47','s47');
+-- item com exceção PAGO: não desconta par do sistema, nem antes nem depois de virar venda
+SELECT cart('x42','313',1,'{"stockException":{"confirmed":true,"id":"p1"}}');
+UPDATE pos_products SET stock = 1 WHERE barcode='F42';
+SELECT pay('x42'); INSERT INTO res VALUES ('excecao_paga_antes', pairs('42'));
+SELECT sold('x42','F42'); INSERT INTO res VALUES ('excecao_paga_depois', pairs('42') || '|' || (SELECT stock FROM pos_products WHERE barcode='F42'));
+SELECT try('excecao_paga_nao_trava_outra', $q$SELECT cart('y42','313')$q$);
+
+-- chave em "aviso": registra no pedido que pagou o que sairia dos outros, sem tirar nada
+INSERT INTO app_settings VALUES ('live_no_restock_phase2', '"aviso"');
+SELECT cart('g45','316'); SELECT cart('h45','316'); SELECT cart('i45','316',1,'{"stockException":{"confirmed":true,"id":"p2"}}');
+INSERT INTO orders(event_id,products,notes) VALUES (:'E3', jsonb_build_array(item('316'), item('211')), 'j45');
+SELECT pay('g45');
+INSERT INTO res VALUES ('aviso_ultimo_par', notice('g45'));
+INSERT INTO res SELECT 'aviso_nao_remove', jsonb_array_length(products)::text || '|' || COALESCE(no_restock_notice::text,'null') FROM orders WHERE notes='j45';
+-- a segunda que paga o mesmo último par: "pago sem par", pagamento confirma
+SELECT pay('h45'); INSERT INTO res SELECT 'aviso_pago_sem_par', notice('h45') || '|' || is_paid::text FROM orders WHERE notes='h45';
+-- exceção paga não gera aviso nem derruba ninguém
+SELECT pay('i45'); INSERT INTO res SELECT 'excecao_paga_sem_aviso', COALESCE(no_restock_notice::text,'null') FROM orders WHERE notes='i45';
+-- 2 pares e 3 carrinhos: só cai no 2º pagamento
+SELECT cart('k46','317'); SELECT cart('l46','317'); SELECT cart('m46','317'); SELECT cart('q46','317'); SELECT cart('r46','317');
+SELECT pay('k46'); INSERT INTO res SELECT 'dois_pares_primeiro', COALESCE(no_restock_notice::text,'null') FROM orders WHERE notes='k46';
+SELECT pay('l46'); INSERT INTO res VALUES ('dois_pares_segundo', notice('l46'));
+-- carrinho pede 2 e sobra 1: baixa para 1
+SELECT cart('n47','318'); SELECT cart('o47','318',2);
+SELECT pay('n47'); INSERT INTO res VALUES ('baixa_para_um', notice('n47'));
+-- outras formas de ficar pago passam pelo mesmo ponto: pago por fora, pagar na entrega, criado já pago
+UPDATE orders SET paid_externally = true WHERE notes='q46'; INSERT INTO res VALUES ('pago_por_fora', notice('q46'));
+UPDATE orders SET release_to_expedition = true WHERE notes='r46'; INSERT INTO res VALUES ('pagar_na_entrega', notice('r46'));
+INSERT INTO orders(event_id,products,notes,is_paid) VALUES (:'E3', jsonb_build_array(item('317')), 't46', true); INSERT INTO res VALUES ('criado_pago', notice('t46'));
+-- pedido já pago que muda de etapa não é conferido de novo
+UPDATE orders SET no_restock_notice = NULL WHERE notes='q46'; UPDATE orders SET stage='awaiting_shipping' WHERE notes='q46';
+INSERT INTO res SELECT 'ja_pago_nao_repete', COALESCE(no_restock_notice::text,'null') FROM orders WHERE notes='q46';
+-- live sem produto marcado e produto que repõe: nada
+INSERT INTO orders(event_id,products,notes) VALUES (:'E2', jsonb_build_array(item('112')), 'e2p'); SELECT pay('e2p');
+INSERT INTO orders(event_id,products,notes) VALUES (:'E3', jsonb_build_array(item('211')), 'nm3'); SELECT pay('nm3');
+INSERT INTO res SELECT 'sem_marcado', string_agg(COALESCE(no_restock_notice::text,'null'), '|' ORDER BY notes) FROM orders WHERE notes IN ('e2p','nm3');
+-- erro forçado dentro da regra: o pagamento confirma do mesmo jeito e o erro fica anotado
+SELECT cart('z47','318');
+ALTER TABLE product_color_codes RENAME TO product_color_codes_off;
+SELECT try('erro_nao_bloqueia', $q$SELECT pay('z47')$q$);
+ALTER TABLE product_color_codes_off RENAME TO product_color_codes;
+INSERT INTO res SELECT 'erro_anotado', is_paid::text || '|' || (no_restock_notice ? 'erro')::text FROM orders WHERE notes='z47';
+-- chave de volta para desligado: para na hora
+UPDATE app_settings SET value = '"off"' WHERE key='live_no_restock_phase2';
+SELECT cart('u45','316',1,'{"stockException":{"confirmed":true,"id":"p3"}}'); UPDATE orders SET products = jsonb_build_array(item('316')) WHERE notes='u45';
+SELECT pay('u45'); INSERT INTO res SELECT 'desligar_para', COALESCE(no_restock_notice::text,'null') || '|' || is_paid::text FROM orders WHERE notes='u45';
+INSERT INTO res VALUES ('gatilho_nao_exposto', has_function_privilege('authenticated','public.live_no_restock_paid()','execute')::text || '|' || has_function_privilege('anon','public.live_no_restock_paid()','execute')::text);
 \t on
 \a
 SELECT 'RESULT_JSON:' || jsonb_object_agg(k, v)::text FROM res;

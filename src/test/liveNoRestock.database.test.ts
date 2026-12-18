@@ -60,4 +60,30 @@ describe('Live: produto sem reposição só entra em carrinho com par', () => {
     expect(r.painel).toBe('NM:36=0 SR:36=0,37=0,38=2,39=1');
     expect([r.interna_auth, r.interna_anon, r.painel_anon, r.painel_auth]).toEqual(['false', 'false', 'false', 'true']);
   });
+  it('fase 2: a conta enxerga o par pago antes de virar venda, sem contar duas vezes, e a trava usa a mesma conta', () => {
+    expect([r.off_paga, r.off_sem_aviso]).toEqual(['ok', 'null|true']);
+    expect(r.conta_pago_sem_venda).toBe('0'); expect(r.trava_no_intervalo).toContain('/0/1');
+    expect([r.antes_da_venda, r.depois_da_venda]).toEqual(['1', '1']);
+    expect([r.pago_43, r.cancelado_devolve]).toEqual(['0', '1']);
+    expect([r.entrega_liberada, r.entrega_com_venda_a_pagar]).toEqual(['0', '0']);
+    expect(r.unido_e_site).toBe('2');
+  });
+  it('fase 2: item com exceção pago não desconta par, não derruba os outros e não vira "pago sem par"', () => {
+    expect([r.excecao_paga_antes, r.excecao_paga_depois, r.excecao_paga_nao_trava_outra]).toEqual(['1', '1|0', 'ok']);
+    expect(r.excecao_paga_sem_aviso).toBe('null');
+  });
+  it('fase 2 em "aviso": registra o que sairia dos outros carrinhos sem tirar nada', () => {
+    expect(r.aviso_ultimo_par).toBe('-|h45/1/0,j45/1/0'); expect(r.aviso_nao_remove).toBe('2|null');
+    expect(r.aviso_pago_sem_par).toBe('45/1/0|j45/1/0|true');
+    expect(r.dois_pares_primeiro).toBe('null'); expect(r.dois_pares_segundo).toBe('-|m46/1/0,q46/1/0,r46/1/0');
+    expect(r.baixa_para_um).toBe('-|o47/2/1');
+  });
+  it('fase 2: todas as formas de ficar pago passam pelo mesmo ponto, uma vez só', () => {
+    expect(r.pago_por_fora).toBe('46/1/0|m46/1/0,r46/1/0'); expect(r.pagar_na_entrega).toBe('46/1/0|m46/1/0'); expect(r.criado_pago).toBe('46/1/0|m46/1/0');
+    expect(r.ja_pago_nao_repete).toBe('null'); expect(r.sem_marcado).toBe('null|null');
+  });
+  it('fase 2: erro na regra nunca bloqueia o pagamento, e desligar a chave para na hora', () => {
+    expect([r.erro_nao_bloqueia, r.erro_anotado]).toEqual(['ok', 'true|true']);
+    expect(r.desligar_para).toBe('null|true'); expect(r.gatilho_nao_exposto).toBe('false|false');
+  });
 });
