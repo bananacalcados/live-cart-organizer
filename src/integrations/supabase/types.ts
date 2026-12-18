@@ -35438,6 +35438,10 @@ export type Database = {
         Args: { p_product_id: string }
         Returns: string
       }
+      campanha_oferta_foto_webp: {
+        Args: { p_product_id: string }
+        Returns: string
+      }
       campanha_oferta_fotos_fechar: {
         Args: { p_member_id: string }
         Returns: number

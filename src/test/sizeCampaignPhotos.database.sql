@@ -4,6 +4,8 @@
 \ir ../../drizzle/migrations/0473_campanha_tamanho_fotos_jpg.sql
 \ir ../../drizzle/migrations/0474_campanha_tamanho_fotos_teste_repetido.sql
 \ir ../../drizzle/migrations/0475_campanha_tamanho_previa.sql
+CREATE SCHEMA IF NOT EXISTS storage; CREATE TABLE IF NOT EXISTS storage.objects(bucket_id text, name text);
+\ir sizeCampaignPhotoIa.migration.sql
 
 DO $$ DECLARE adm text:='aaaaaaaa-1111-4000-8000-000000000001'; inst uuid:='99999999-0000-4000-8000-000000000001';
  rid uuid; ev uuid; j jsonb; m1 uuid; m2 uuid; mt uuid; f uuid; n integer; hoje date := current_date; d uuid := gen_random_uuid();
@@ -134,6 +136,27 @@ BEGIN
  DELETE FROM campanha_oferta_fotos WHERE member_id=m2; UPDATE campanha_oferta_publico SET fotos_at=NULL WHERE id=m2;
  j := campanha_oferta_fotos_reservar(m2);
  IF j->'fotos' @> jsonb_build_array(jsonb_build_object('product_id',q1)) OR jsonb_array_length(j->'fotos')<>3 THEN RAISE EXCEPTION 'escolheu produto sem foto JPG: %', j; END IF;
+
+ -- 7c) Foto de IA (só WEBP): sem cópia JPG fica de fora e a prévia pede a cópia; com a cópia guardada, entra com o link da cópia.
+ UPDATE product_color_photos SET url_full='https://fotos.servidorbanana.com/f/68/6854A6BE9F56A4F4CD055D35DDC1EE92_g.webp' WHERE master_id='aaaaaaaa-0000-4000-8000-000000000002';
+ IF campanha_oferta_foto_jpg(q1) IS NOT NULL THEN RAISE EXCEPTION 'foto de IA sem cópia foi aceita'; END IF;
+ PERFORM set_config('prova.uid', adm, false);
+ j := campanha_tamanho_previa(rid,'36');
+ IF NOT j->'fotos_sem_copia' @> '["https://fotos.servidorbanana.com/f/68/6854A6BE9F56A4F4CD055D35DDC1EE92_g.webp"]'::jsonb OR j->'fotos' @> jsonb_build_array(jsonb_build_object('product_id',q1))
+   THEN RAISE EXCEPTION 'prévia não pediu a cópia: %', j; END IF;
+ INSERT INTO storage.objects VALUES('outro-balde','catalog-jpg/6854a6be9f56a4f4cd055d35ddc1ee92.jpg');
+ IF campanha_oferta_foto_jpg(q1) IS NOT NULL THEN RAISE EXCEPTION 'aceitou cópia de outro lugar'; END IF;
+ INSERT INTO storage.objects VALUES('whatsapp-media','catalog-jpg/6854a6be9f56a4f4cd055d35ddc1ee92.jpg');
+ IF campanha_oferta_foto_jpg(q1) IS DISTINCT FROM 'https://tqxhcyuxgqbzqwoidpie.supabase.co/storage/v1/object/public/whatsapp-media/catalog-jpg/6854a6be9f56a4f4cd055d35ddc1ee92.jpg' THEN RAISE EXCEPTION 'cópia não usada: %', campanha_oferta_foto_jpg(q1); END IF;
+ j := campanha_tamanho_previa(rid,'36');
+ PERFORM set_config('prova.uid', '', false);
+ IF jsonb_array_length(j->'fotos_sem_copia')<>0 OR NOT j->'fotos' @> jsonb_build_array(jsonb_build_object('product_id',q1)) THEN RAISE EXCEPTION 'prévia sem a foto de IA copiada: %', j; END IF;
+ DELETE FROM campanha_oferta_fotos WHERE member_id=m2; UPDATE campanha_oferta_publico SET fotos_at=NULL WHERE id=m2;
+ j := campanha_oferta_fotos_reservar(m2);
+ IF NOT j->'fotos' @> jsonb_build_array(jsonb_build_object('product_id',q1,'imagem','https://tqxhcyuxgqbzqwoidpie.supabase.co/storage/v1/object/public/whatsapp-media/catalog-jpg/6854a6be9f56a4f4cd055d35ddc1ee92.jpg')) THEN RAISE EXCEPTION 'reserva sem a foto de IA: %', j; END IF;
+ SELECT id INTO f FROM campanha_oferta_fotos WHERE member_id=m2 AND product_id=q1;
+ IF campanha_oferta_foto_conferir(f)->>'imagem' NOT LIKE '%catalog-jpg/6854a6be%' THEN RAISE EXCEPTION 'conferência sem a cópia'; END IF;
+ IF has_function_privilege('authenticated','public.campanha_oferta_foto_webp(uuid)','EXECUTE') OR has_function_privilege('authenticated','public.campanha_oferta_foto_jpg(uuid)','EXECUTE') THEN RAISE EXCEPTION 'função de foto aberta'; END IF;
 
  -- 8) Só o servidor chama as funções de envio.
  IF has_function_privilege('authenticated','public.campanha_oferta_fotos_reservar(uuid, text)','EXECUTE')

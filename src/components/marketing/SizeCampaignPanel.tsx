@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Eye, Loader2, Pencil, Plus, Send, Settings2 } from "lucide-react";
 import { toast } from "sonner";
+import { jpegCopyOfWebp } from "@/lib/whatsapp/webpToJpeg";
 import { SizeOfferPanel } from "@/components/events/SizeOfferPanel";
 import {
   RUN_REASON, RUN_STATUS, WEEK_DAYS, offerLinkMessage, offerPhotoCaption, offerPhotosClosing, offerProductUrl, offerVitrineUrl, previewTemplate, buildTestComponents, buildVariablesConfig, choicesFromConfig, missingVariable, templateProblem, templateSlots,
@@ -44,7 +45,7 @@ const DRAFT_34 = {
 };
 
 interface PreviewPhoto { product_id: string; produto: string; cor: string | null; tamanho: string | null; preco_cheio: number; preco_oferta: number; desconto_pct: number; imagem: string }
-interface Preview { tamanho: string; slug: string; ao_aceitar: string; fotos_qtd: number; produtos_com_foto: number; fotos: PreviewPhoto[] }
+interface Preview { tamanho: string; slug: string; ao_aceitar: string; fotos_qtd: number; produtos_com_foto: number; fotos: PreviewPhoto[]; fotos_sem_copia?: string[] }
 
 /** Mostra o texto como o WhatsApp mostra: *negrito* e ~riscado~. */
 function WaText({ text }: { text: string }) {
@@ -194,14 +195,27 @@ export function SizeCampaignPanel() {
 
   // Prévia: 1 leitura só ao abrir; não reserva, não grava e não envia nada.
   const previewReq = useRef(0);
-  const closePreview = () => { previewReq.current++; setPreviewOf(null); setPreview(null); };
-  const openPreview = async (c: Campaign, size?: string) => {
+  const [preparing, setPreparing] = useState(0);
+  const closePreview = () => { previewReq.current++; setPreviewOf(null); setPreview(null); setPreparing(0); };
+  const openPreview = async (c: Campaign, size?: string, prepare = true) => {
     const req = ++previewReq.current;
-    setPreviewOf(c); setPreview(null);
+    setPreviewOf(c); setPreview(null); setPreparing(0);
     const { data, error } = await db.rpc("campanha_tamanho_previa", { p_id: c.id, p_size: size || c.tamanhos[0] || null });
     if (req !== previewReq.current) return; // resposta atrasada de outra campanha, outro número ou prévia já fechada
     if (error) { toast.error(errText(error)); closePreview(); return; }
     setPreview(data as Preview);
+    // Fotos geradas por IA só existem em WebP: prepara a cópia JPG (uma vez por foto) e relê a prévia uma única vez.
+    const missing = (data as Preview).fotos_sem_copia || [];
+    if (!missing.length || !prepare) return;
+    setPreparing(missing.length);
+    let done = 0;
+    for (const url of missing) {
+      if (req !== previewReq.current) return;
+      if (await jpegCopyOfWebp(url)) done++;
+    }
+    if (req !== previewReq.current) return;
+    setPreparing(0);
+    if (done) await openPreview(c, size, false);
   };
 
   const sizeInfo = (t: string) => sizes.find((s) => s.tamanho === t);
@@ -461,6 +475,8 @@ export function SizeCampaignPanel() {
                   <>
                     <section className="space-y-2">
                       <h3 className="font-semibold">2. Depois que ela aceitar {preview.ao_aceitar === "fotos" ? `— ${preview.fotos.length} foto(s) do número ${preview.tamanho}, hoje` : "— link da vitrine"}</h3>
+                      {preparing > 0 && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Preparando {preparing} foto(s) gerada(s) por IA para o WhatsApp…</p>}
+                      {preparing === 0 && (preview.fotos_sem_copia?.length || 0) > 0 && <p className="text-sm text-destructive">{preview.fotos_sem_copia!.length} foto(s) gerada(s) por IA não puderam ser preparadas; esses produtos ficam de fora. Abra a prévia de novo para tentar outra vez.</p>}
                       {preview.ao_aceitar === "fotos" && preview.fotos.length === 0 && <p className="text-sm text-destructive">Hoje não há produto em oferta com foto que possa ser enviada neste número. Ela receberia só o link.</p>}
                       {preview.ao_aceitar === "fotos" && (
                         <div className="grid gap-3 sm:grid-cols-2">

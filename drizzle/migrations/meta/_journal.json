@@ -3382,6 +3382,13 @@
       "when": 1797552353652,
       "tag": "0482_live_no_restock_phase2_step1",
       "breakpoints": true
+    },
+    {
+      "idx": 483,
+      "version": "7",
+      "when": 1797608388358,
+      "tag": "0483_campanha_tamanho_foto_ia",
+      "breakpoints": true
     }
   ]
 }
