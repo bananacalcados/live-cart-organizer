@@ -41,4 +41,27 @@ describe("consulta do job de fotos com IA", () => {
     expect(fetchJob).toHaveBeenCalledTimes(4);
     expect(upsert).toHaveBeenCalledTimes(2);
   });
+  it("geração antiga (tela ficou fechada mais de 15 min) ainda é conferida e a foto pronta é salva", async () => {
+    fetchJob.mockReset(); upsert.mockReset();
+    fetchJob.mockImplementation(async () => done);
+    const onSaved = vi.fn();
+    const { result } = renderHook(() => useAiPhotoJobs("m1", () => 0, onSaved));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    act(() => result.current.track({ job_id: "velho", master: "m1", color: "prata", label: "Prata", started_at: Date.now() - 60 * 60 * 1000 }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(upsert).toHaveBeenCalledTimes(2);
+    expect(onSaved).toHaveBeenCalled();
+    expect(result.current.jobs[0].status).toBe("concluido");
+  });
+  it("geração antiga que ainda não terminou para de consultar, sem salvar nada", async () => {
+    fetchJob.mockReset(); upsert.mockReset();
+    fetchJob.mockImplementation(async () => gerando);
+    const { result } = renderHook(() => useAiPhotoJobs("m1", () => 0, vi.fn()));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    act(() => result.current.track({ job_id: "velho2", master: "m1", color: "prata", label: "Prata", started_at: Date.now() - 60 * 60 * 1000 }));
+    for (let n = 0; n < 4; n++) await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(fetchJob).toHaveBeenCalledTimes(1);
+    expect(upsert).not.toHaveBeenCalled();
+    expect(result.current.jobs[0].status).toBe("expirado");
+  });
 });

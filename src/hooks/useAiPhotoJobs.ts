@@ -44,7 +44,14 @@ export function useAiPhotoJobs(masterId: string, nextPosition: (colorKey: string
   const rearm = useCallback(() => setTick((n) => n + 1), []);
 
   useEffect(() => {
-    const onVis = () => { if (!document.hidden) { now.current = true; rearm(); } };
+    const onVis = () => {
+      if (document.hidden) return;
+      now.current = true;
+      // Voltou para a tela: geração que parou por tempo é conferida de novo, uma vez.
+      setJobs((s) => Object.values(s).some((j) => j.status === "expirado" && pending.current[j.job_id])
+        ? Object.fromEntries(Object.entries(s).map(([k, j]) => [k, j.status === "expirado" && pending.current[k] ? { ...j, status: "fila" as const } : j])) : s);
+      rearm();
+    };
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
   }, [rearm]);
@@ -66,6 +73,8 @@ export function useAiPhotoJobs(masterId: string, nextPosition: (colorKey: string
   const track = useCallback((job: PendingJob) => {
     pending.current[job.job_id] = job;
     if (userId) addPending(userId, job);
+    // Usuário ainda carregando: grava assim que souber quem é, senão a geração paga se perde ao sair da tela.
+    else supabase.auth.getSession().then(({ data }) => { const id = data.session?.user?.id; if (id) addPending(id, job); });
     setJobs((s) => ({ ...s, [job.job_id]: { job_id: job.job_id, color: job.color, label: job.label, status: "fila" } }));
   }, [userId]);
 
@@ -99,15 +108,18 @@ export function useAiPhotoJobs(masterId: string, nextPosition: (colorKey: string
           if (!["fila", "enviando", "gerando"].includes(v.status)) continue;
           const p = pending.current[v.job_id];
           if (!p) continue;
-          if (Date.now() - p.started_at > POLL_CAP_MS) { setJobs((s) => ({ ...s, [v.job_id]: { ...v, status: "expirado" } })); continue; }
+          // Passou do tempo de espera: ainda confere uma vez antes de parar (a foto paga pode ter ficado pronta com a tela fechada).
+          const late = Date.now() - p.started_at > POLL_CAP_MS;
+          const expire = () => setJobs((s) => ({ ...s, [v.job_id]: { ...v, status: "expirado" } }));
           let job: AiJob;
-          try { job = await fetchJob(t, v.job_id); } catch { continue; }
+          try { job = await fetchJob(t, v.job_id); } catch { if (late) expire(); continue; }
           if (job.status === "concluido" || job.status === "falhou") {
             const saved = job.photos.length ? await finish(p, job, t) : 0;
             if (userId) removePending(userId, v.job_id);
             delete pending.current[v.job_id];
             setJobs((s) => ({ ...s, [v.job_id]: { ...v, status: job.status, error: job.error, failed: job.failed, saved } }));
-          } else if (job.status !== v.status) setJobs((s) => ({ ...s, [v.job_id]: { ...v, status: job.status } }));
+          } else if (late) expire();
+          else if (job.status !== v.status) setJobs((s) => ({ ...s, [v.job_id]: { ...v, status: job.status } }));
         }
       } finally { busy.current = false; rearm(); }
     }, delay);
