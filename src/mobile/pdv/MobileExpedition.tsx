@@ -26,7 +26,8 @@ import "./expedition.css";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ExpOrderEditDialog } from "@/components/pos/expedition/ExpOrderEditDialog";
 import { createScannerGuard, logRejectedScan } from "@/lib/pos/boxScan";
-import { expeditionShippingError, finishExpedition, moveExpeditionOrders, type ExpeditionShipping } from "@/lib/pos/expeditionActions";
+import { expeditionShippingError, finishExpeditionGuarded, moveExpeditionOrders, type ExpeditionShipping } from "@/lib/pos/expeditionActions";
+import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { useExpeditionOutbox } from "./useExpeditionOutbox";
 import { MobilePdvCamera } from "./MobilePdvCamera";
 import { fullVersionUrl } from "./sections";
@@ -61,6 +62,7 @@ function MobileConference({ order, userId, onClose, onRefresh }: { order: Mobile
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const finishLock = useRef(false);
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [editing, setEditing] = useState(false);
   const [shippingFields, setShippingFields] = useState<ShippingFieldsValue>({ carrier: order.shipping_carrier || order.delivery_method || "", courier: order.courier_name || "", courierProviderId: "", cost: order.shipping_cost == null ? "" : String(order.shipping_cost) });
   const [tracking, setTracking] = useState(order.tracking_code || "");
@@ -89,12 +91,15 @@ function MobileConference({ order, userId, onClose, onRefresh }: { order: Mobile
     finishLock.current = true;
     setBusy(true);
     try {
-      const result = await finishExpedition(order, Object.fromEntries(order.items.map(item => [item.id, { scanned: true, feet_ok: !!checks[item.id]?.feet_ok, has_defect: !!checks[item.id]?.has_defect }])), shipping);
-      outbox.reset(); toast.success(result.allCompleted ? "Expedição concluída" : "Produtos conferidos; há itens pendentes"); onRefresh(); onClose();
+      // Mesmas travas do computador: envio inteiro (grupo), envio parcial só com confirmação e aviso de código x transportadora.
+      const result = await finishExpeditionGuarded(order, Object.fromEntries(order.items.map(item => [item.id, { scanned: true, feet_ok: !!checks[item.id]?.feet_ok, has_defect: !!checks[item.id]?.has_defect }])), shipping, confirm);
+      if (!result) return;
+      outbox.reset(); toast.success(result.allCompleted ? "Expedição concluída" : "Envio parcial registrado; o restante continua aguardando, sem rastreio"); onRefresh(); onClose();
     } catch (failure) { toast.error(failure instanceof Error ? failure.message : (failure as { message?: string })?.message || "Erro ao concluir"); onRefresh(); onClose(); }
     finally { finishLock.current = false; setBusy(false); }
   };
   return <section className="space-y-4" aria-label="Conferência do pedido">
+    {confirmDialog}
     <div className="flex items-center justify-between gap-2"><div className="min-w-0"><h2 className="break-words text-lg font-bold">{order.customer_name || "Cliente"}</h2><p className="text-xs text-muted-foreground">Pedido {order.id.slice(0, 8).toUpperCase()}</p></div><Button variant="ghost" size="icon" className="h-11 w-11 shrink-0" aria-label="Voltar à fila" onClick={onClose}><X className="h-5 w-5" /></Button></div>
     <div className="flex items-center justify-between"><span className="text-3xl font-bold" aria-live="polite">{scanned} de {quantity}</span><Badge variant="outline">Conferência</Badge></div>
     <ExchangeBadge order={order} />

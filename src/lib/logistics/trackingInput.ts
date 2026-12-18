@@ -38,3 +38,18 @@ export function trackingCarrierFor(url: string | null | undefined, code: string 
   if (c && /correios/i.test(c) && code && !/^[A-Z]{2}[0-9]{9}[A-Z]{2}$/i.test(code.trim()) && /jadlog|\/JAD\//i.test(url || "")) return "Jadlog";
   return c;
 }
+
+/**
+ * Aviso (não bloqueia) quando o formato do código não combina com a forma de envio escolhida:
+ * código dos Correios (AA000000000BR) numa transportadora, ou código só de números num envio dos Correios.
+ */
+export function trackingCarrierMismatch(code: string | null | undefined, carrier: string | null | undefined): string | null {
+  const c = (code || "").trim();
+  const name = (carrier || "").trim();
+  if (!c || !name) return null;
+  const correiosCode = /^[A-Z]{2}[0-9]{9}BR$/i.test(c);
+  const correiosCarrier = /correios|sedex|\bpac\b/i.test(name);
+  if (correiosCode && !correiosCarrier) return `O código ${c.toUpperCase()} é dos Correios, mas a forma de envio é ${name}.`;
+  if (!correiosCode && correiosCarrier) return `O código ${c} não tem o formato dos Correios (AA000000000BR), mas a forma de envio é ${name}.`;
+  return null;
+}

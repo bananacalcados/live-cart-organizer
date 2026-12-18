@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { ExpCorreiosShipmentPanel } from "./ExpCorreiosShipmentPanel";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -203,6 +204,20 @@ export function ExpDeleteOrderDialog({ order, open, onOpenChange, onDeleted }: P
             A venda será <b>cancelada</b> e sai de todas as etapas da expedição. O histórico é
             preservado (nada é apagado do banco).
           </div>
+
+          {/* Etiqueta já emitida: excluir o pedido não cancela a postagem sozinho. */}
+          {!!(order.tracking_code || "").trim() && (
+            <div className="rounded-lg border-2 border-destructive bg-destructive/10 p-3 space-y-2">
+              <p className="text-base font-black flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 text-destructive shrink-0" /> Etiqueta já emitida — cancelar a postagem
+              </p>
+              <p className="text-sm font-semibold">
+                Este pedido já tem o rastreio <b>{order.tracking_code}</b>. Se a caixa não saiu, cancele a etiqueta na
+                transportadora para ela não ser usada em outro envio. Excluir o pedido não cancela a etiqueta sozinho.
+              </p>
+              <ExpCorreiosShipmentPanel saleId={order.id} cancelOnly />
+            </div>
+          )}
 
           {/* Produtos deste pedido */}
           <div className="rounded-lg border-2 p-3">

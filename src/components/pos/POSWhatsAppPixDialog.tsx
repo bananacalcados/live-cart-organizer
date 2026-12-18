@@ -84,7 +84,15 @@ export function POSWhatsAppPixDialog({
     if (!open && pollingRef.current) clearInterval(pollingRef.current);
   }, [open]);
 
+  // Trava síncrona + chave por tentativa: dois cliques (ou um reenvio) não criam duas vendas.
+  const generateLock = useRef(false);
+  const creationKey = useRef<string>(crypto.randomUUID());
   const handleGenerate = async () => {
+    if (generateLock.current) return;
+    generateLock.current = true;
+    try { await runGenerate(); } finally { generateLock.current = false; }
+  };
+  const runGenerate = async () => {
     const amountNum = parseFloat(amount);
     if (!amountNum || amountNum <= 0) { toast.error("Informe um valor válido"); return; }
     setGenerating(true);
@@ -110,8 +118,13 @@ export function POSWhatsAppPixDialog({
           // Instância onde o link foi gerado: a confirmação de pagamento sai por ela.
           whatsapp_number_id: selectedNumberId || null,
         },
+        creation_key: creationKey.current,
       } as any).select("id").single();
+      if (saleErr?.code === "23505" && /creation_key/.test(saleErr.message || "")) throw new Error("Este Pix já foi gerado. Feche e abra de novo para criar outro.");
+      // Venda igual criada há instantes: mostra o aviso do servidor em vez de um erro genérico.
+      if (saleErr?.hint === "sale_duplicate") throw new Error(saleErr.message);
       if (saleErr || !sale) throw new Error("Erro ao criar registro");
+      creationKey.current = crypto.randomUUID();
 
       await supabase.from("pos_sale_items").insert({
         sale_id: sale.id,

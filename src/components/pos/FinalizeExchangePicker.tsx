@@ -973,10 +973,12 @@ export function FinalizeExchangePicker({ open, sellerId, sellerName, initialSale
 
                       await recordOutgoingWhatsappMessage({ phone, message: waMessage, messageId: msgId, numberId: waNumberId });
 
-                      await supabase.from("pos_sales").update({
+                      const { error: trackingSaveError } = await supabase.from("pos_sales").update({
                         tracking_code: trackingCode.trim(),
                         tracking_carrier: trackingCarrier.trim() || null,
                       } as any).eq("id", posSaleId);
+                      // Código já usado em outro envio: o banco recusa e a troca não é marcada como despachada.
+                      if (trackingSaveError) throw trackingSaveError;
 
                       await supabase.from("trocas_devolucoes").update({
                         tracking_code: trackingCode.trim(),

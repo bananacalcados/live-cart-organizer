@@ -55,7 +55,7 @@ import { lazyNamed } from "@/lib/lazyTab";
 import { useCanRefund } from "@/hooks/useCanRefund";
 import { countChargebacksNeedingAction } from "@/lib/chargebacks";
 import { freightDate, freightCall } from "@/lib/saleFreight";
-import { ExpCorreiosShipmentPanel } from "./ExpCorreiosShipmentPanel";
+import { ExpCorreiosShipmentPanel, confirmReprintOfFinishedShipment } from "./ExpCorreiosShipmentPanel";
 import { Printer, ClipboardList } from "lucide-react";
 import { getCorreiosLabelFormat, saveCorreiosLabelFormat, normalizeCorreiosLabelFormat, CORREIOS_LABEL_FORMATS, type CorreiosLabelFormat } from '@/lib/correiosLabelFormat';
 import { reserveCorreiosPrintTab, printCorreiosLabel } from '@/lib/openCorreiosLabel';
@@ -102,6 +102,9 @@ const pickedQty = (it: any) => Number(it?.expedition_picked_qty) || 0;
 /** Pedido em AGUARDANDO que ainda tem produto faltando. */
 const isWaitingIncomplete = (o: ExpOrder) =>
   o.items.some((it) => pickedQty(it) < (Number(it.quantity) || 0));
+
+const REOPEN_FINISHED_MESSAGE = (count: number) =>
+  `Reabrir ${count > 1 ? `${count} envios concluídos` : "este envio concluído"}?\n\nOs produtos voltam para a Conferência como NÃO enviados e fica registrado no seu nome. Use só se o pacote não saiu da loja.`;
 
 export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
   const [batchFormat, setBatchFormat] = useState<CorreiosLabelFormat>(getCorreiosLabelFormat);
@@ -304,6 +307,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
   const printCorreiosBatch = async () => {
     const ids = [...new Set(filtered.flatMap((o) => (o.group_order_ids?.length ? o.group_order_ids : [o.id])).map((id) => correiosShipments[id]).filter((sh) => sh?.status === "rotulo_emitido").flatMap((sh) => sh ? [sh.id] : []))].slice(0, 50);
     if (!ids.length) return toast.error("Nenhuma etiqueta Correios emitida nos pedidos desta etapa");
+    if (stage === "concluido" && !confirmReprintOfFinishedShipment()) return;
     setPrintingBatch(true);
     let tab: Window | undefined;
     try {
@@ -585,6 +589,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
   const goBack = async (o: ExpOrder) => {
     const to = prevStage(o.expedition_stage);
     if (!to) return;
+    if (o.expedition_stage === "concluido" && !window.confirm(REOPEN_FINISHED_MESSAGE(1))) return;
     setBusyId(o.id);
     try {
       await moveExpeditionOrders([o], to, "back");
@@ -723,6 +728,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
   const bulkGoBack = async () => {
     const to = prevStage(stage);
     if (!to || !bulkSelectedOrders.length) return;
+    if (stage === "concluido" && !window.confirm(REOPEN_FINISHED_MESSAGE(bulkSelectedOrders.length))) return;
     setBulkBusy(true);
     try {
       await moveExpeditionOrders(bulkSelectedOrders, to, "bulk_back");
@@ -1814,7 +1820,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                     {expanded === o.id && (
                       <div className="border-t-2 border-pos-border bg-pos-elevated p-4 space-y-2">
                         {stage === "preparacao" && !isStorePickupOrder(o) && <ExpCorreiosShipmentPanel saleId={o.id} onTracking={() => load()} />}
-                        {stage === "concluido" && <ExpCorreiosShipmentPanel saleId={o.id} printOnly />}
+                        {stage === "concluido" && <ExpCorreiosShipmentPanel saleId={o.id} printOnly finishedAt={o.expedition_finished_at} />}
                         {o.items.map((it) => (
                           <div key={it.id} className="flex items-start justify-between gap-3 py-2 border-b border-pos-border/60 last:border-0">
                             <ExpandedItemPhoto it={it} />

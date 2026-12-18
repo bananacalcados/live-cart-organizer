@@ -1,5 +1,5 @@
 import { SplitPaymentSetupButton } from "@/components/checkout/SplitPaymentSetupButton";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Search, Plus, Minus, ShoppingCart, Loader2, Copy, Check,
   Link2, X, Send,
@@ -245,7 +245,15 @@ export function POSWhatsAppCheckoutDialog({
     }
   };
 
+  // Trava síncrona + chave por tentativa: dois cliques (ou um reenvio) não criam duas vendas.
+  const generateLock = useRef(false);
+  const creationKey = useRef<string>(crypto.randomUUID());
   const handleGenerate = async () => {
+    if (generateLock.current) return;
+    generateLock.current = true;
+    try { await runGenerate(); } finally { generateLock.current = false; }
+  };
+  const runGenerate = async () => {
     const fresh = await purchaseBan.refetch();
     if (fresh.error || fresh.data?.[0]?.ban) { toast.error(fresh.error ? 'Não consegui conferir o cliente. Link não gerado.' : `Cliente BANIDO de compras — motivo: ${fresh.data?.[0]?.ban?.reason}`); return; }
     if (cart.length === 0) { toast.error("Adicione produtos"); return; }
@@ -319,8 +327,10 @@ export function POSWhatsAppCheckoutDialog({
 
         },
       };
-      const { data: sale, error } = await supabase.from("pos_sales").insert(salePayload as any).select("id").single();
+      const { data: sale, error } = await supabase.from("pos_sales").insert({ ...salePayload, creation_key: creationKey.current } as any).select("id").single();
+      if (error?.code === "23505" && /creation_key/.test(error.message || "")) throw new Error("Este link já foi gerado. Feche e abra de novo para criar outro.");
       if (error || !sale) throw new Error(error?.message || "Erro ao criar venda");
+      creationKey.current = crypto.randomUUID();
 
       const saleItems = cart.map(c => ({
         sale_id: sale.id, sku: c.sku || null, product_name: c.title,

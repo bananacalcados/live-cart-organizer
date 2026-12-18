@@ -330,6 +330,8 @@ serve(withAccessLog("pos-tiny-create-sale", async (req) => {
         })
         .select('id')
         .single();
+      // Venda recusada pelo banco (ex.: criada em dobro há instantes) nunca vira "venda finalizada".
+      if (saleError || !sale) throw new Error(saleError?.message || 'Não foi possível registrar a venda');
       saleId = sale?.id;
     }
 

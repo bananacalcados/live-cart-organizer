@@ -65,6 +65,7 @@ export function MobileExpeditionDocuments({ order, allowEmission = false }: { or
   const label = (format: CorreiosLabelFormat) => run(async () => {
     const s = shipment.data;
     if (!s?.prepostagem_id) throw new Error("Etiqueta ainda não disponível.");
+    if (order.expedition_stage === "concluido" && !window.confirm(`Este envio já foi concluído${order.expedition_finished_at ? ` em ${new Date(order.expedition_finished_at).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" })}` : ""}.\n\nAbrir a etiqueta de novo só se ela se perdeu ou estragou. Etiqueta repetida em outra caixa vira envio em dobro.`)) return;
     // Existing pre-postage only: this endpoint cannot create another purchase.
     const r = await freightCall<{ shipment: Parameters<typeof correiosLabelUrl>[0] }>("correios-shipment", { action: "label", shipment_id: s.id, format });
     const url = correiosLabelUrl(r.shipment, format);

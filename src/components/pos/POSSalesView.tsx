@@ -1045,7 +1045,14 @@ export function POSSalesView({ storeId, sellerId, preloadedSellers, sellersPrelo
     }
   };
 
+  // Trava síncrona: a conferência do cliente roda antes do "finalizando", e dois cliques criavam duas vendas.
+  const finalizeLock = useRef(false);
   const finalizeSale = async () => {
+    if (finalizeLock.current) return;
+    finalizeLock.current = true;
+    try { await runFinalizeSale(); } finally { finalizeLock.current = false; }
+  };
+  const runFinalizeSale = async () => {
     if (cart.length === 0) return;
     if (selectedCustomer) {
       const fresh = await purchaseBan.refetch();

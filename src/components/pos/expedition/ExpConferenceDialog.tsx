@@ -1,4 +1,5 @@
-import { finishExpedition } from "@/lib/pos/expeditionActions";
+import { finishExpeditionGuarded } from "@/lib/pos/expeditionActions";
+import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { clearStockMissing, createScannerGuard, friendlyScanError, loadBoxScanPending, logRejectedScan, markStockMissing, playWrongProductAlarm, registerBoxScan, releaseBoxScan, type BoxScanPending } from "@/lib/pos/boxScan";
 import { ProductLabelPrintDialog } from "@/components/inventory/ProductLabelPrintDialog";
 import { useTeamIdentity } from "@/hooks/chat/useTeamIdentity";
@@ -175,6 +176,22 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
 
   const [emitting, setEmitting] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
+  // Envio parcial anterior: o restante sai sem rastreio herdado e precisa de etiqueta nova.
+  const [partialShipment, setPartialShipment] = useState<{ tracking: string | null; date: string | null } | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    supabase.from("pos_expedition_events").select("details").in("sale_id", groupIds).eq("kind", "partial_shipment")
+      .order("created_at", { ascending: false }).limit(1).maybeSingle()
+      .then(({ data }) => {
+        if (!alive) return;
+        const d = (data?.details || null) as { tracking?: string | null; date?: string | null } | null;
+        setPartialShipment(d ? { tracking: d.tracking || null, date: d.date || null } : null);
+        if (d?.tracking) setTracking((current) => (current.trim().toUpperCase() === String(d.tracking).trim().toUpperCase() ? "" : current));
+      });
+    return () => { alive = false; };
+  }, [open, groupIds]);
   const finishLock = useRef(false); // trava imediata: o estado só desabilita o botão no próximo render
   const [sendingWa, setSendingWa] = useState(false);
   const [numbers, setNumbers] = useState<UazapiNumberOption[]>([]);
@@ -446,12 +463,8 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
     setSendingWa(true);
     try {
       const message = renderTrackingMessage(tpl.body, trackingValues).trim();
-      // Rota por provider real + x-force-instance (a expedidora escolhe a instância
-      // conscientemente; sem isso o instance-guard devolvia 409 e nada era enviado).
-      const messageId = await sendTrackingWhatsApp({ phone, message, numberId });
-      if (!messageId) throw new Error("O provedor não confirmou o envio da mensagem");
-      // Persiste o link/prazo informados para não perder o dado ao fechar o modal.
-      await supabase
+      // Grava antes de enviar: se o código já estiver em outro envio, o banco recusa e a cliente não recebe código errado.
+      const { error: saveError } = await supabase
         .from("pos_sales")
         .update({
           tracking_code: tracking.trim() || null,
@@ -460,6 +473,11 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
           delivery_days: deliveryDays.trim() || null,
         } as any)
         .in("id", groupIds);
+      if (saveError) throw saveError;
+      // Rota por provider real + x-force-instance (a expedidora escolhe a instância
+      // conscientemente; sem isso o instance-guard devolvia 409 e nada era enviado).
+      const messageId = await sendTrackingWhatsApp({ phone, message, numberId });
+      if (!messageId) throw new Error("O provedor não confirmou o envio da mensagem");
       await attachRealTracking({ saleIds: groupIds, realCode: tracking.trim(), carrier: trackingCarrierFor(trackingUrl, tracking, carrier) });
       toast.success("Rastreio enviado no WhatsApp");
 
@@ -485,14 +503,16 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
     finishLock.current = true;
     setFinishing(true);
     try {
-      const { allCompleted } = await finishExpedition(order, checks, {
+      const result = await finishExpeditionGuarded(order, checks, {
         carrier, tracking, trackingUrl, deliveryDays, courier, cost: Number(shipping.cost) || 0,
         courierProviderId: shipping.courierProviderId, storeId: storeId || order.store_id,
-      });
+      }, confirm);
+      if (!result) return;
+      const { allCompleted } = result;
 
       toast.success(allCompleted
         ? "Expedição concluída — pedido liberado na aba PEDIDOS"
-        : "Produtos conferidos; os demais continuam nas etapas pendentes");
+        : "Envio parcial registrado; o restante continua em Aguardando, sem rastreio");
       onFinished();
     } catch (e: any) {
       toast.error(e.message || "Erro ao concluir expedição");
@@ -519,6 +539,15 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
         </DialogHeader>
 
         <div className="space-y-5">
+          {partialShipment && (
+            <div className="rounded-xl border-2 border-destructive bg-destructive/10 p-4">
+              <p className="text-lg font-black">Restante a enviar</p>
+              <p className="text-sm font-semibold">
+                Parte deste pedido já saiu{partialShipment.date ? ` em ${partialShipment.date}` : ""}
+                {partialShipment.tracking ? ` com o rastreio ${partialShipment.tracking}` : ""}. Este restante precisa de etiqueta e rastreio novos: o código anterior não é aceito.
+              </p>
+            </div>
+          )}
           {/* Bipagem */}
           <div className="rounded-xl border-2 border-exp-check/40 p-4">
             <p className="text-lg font-black mb-2">1. Bipagem dos itens</p>
@@ -573,9 +602,9 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
                       {photos.enabled && <ItemPhotoThumb photo={photos.get(itemPhotoKey(it))} size={56} alt={it.product_name || ""} />}
                       <div className="min-w-0 flex-1">
                         <p className="text-lg font-bold">{it.product_name}</p>
-                        {it.barcode && (
-                          <p className="text-sm font-semibold text-pos-muted-text">Código {it.barcode}</p>
-                        )}
+                        <p className="text-sm font-semibold text-pos-muted-text">
+                          SKU {it.sku || "não cadastrado"}{it.barcode ? ` · Código ${it.barcode}` : ""}
+                        </p>
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-lg font-black">{it.quantity}x {brl(it.unit_price)}</span>
@@ -884,6 +913,7 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
           </DialogContent>
         </Dialog>
 
+        {confirmDialog}
         {labelItem && (
           <ProductLabelPrintDialog
             masterSku={String(labelItem.sku || "").split("-")[0] || labelItem.sku || null}

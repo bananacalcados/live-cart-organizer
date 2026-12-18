@@ -117,13 +117,8 @@ export function ExpTrackingSendDialog({ order, open, onOpenChange }: Props) {
     if (!tracking.trim()) return toast.error("Informe o código de rastreio");
     setSending(true);
     try {
-      const id = await sendTrackingWhatsApp({
-        phone: order.resolved_phone || order.customer_phone || "",
-        message: preview,
-        numberId,
-      });
-      if (!id) throw new Error("O provedor não confirmou o envio da mensagem");
-      await supabase
+      // Grava antes de enviar: se o código já estiver em outro envio, o banco recusa e a cliente não recebe código errado.
+      const { error: saveError } = await supabase
         .from("pos_sales")
         .update({
           tracking_code: tracking.trim() || null,
@@ -131,6 +126,13 @@ export function ExpTrackingSendDialog({ order, open, onOpenChange }: Props) {
           delivery_days: deliveryDays.trim() || null,
         } as any)
         .eq("id", order.id);
+      if (saveError) throw saveError;
+      const id = await sendTrackingWhatsApp({
+        phone: order.resolved_phone || order.customer_phone || "",
+        message: preview,
+        numberId,
+      });
+      if (!id) throw new Error("O provedor não confirmou o envio da mensagem");
       toast.success("Rastreio enviado no WhatsApp");
       onOpenChange(false);
     } catch (e: any) {

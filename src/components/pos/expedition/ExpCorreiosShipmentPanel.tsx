@@ -12,10 +12,15 @@ import { CorreiosPiPanel } from './CorreiosPiPanel';
 
 export interface CorreiosShipment { id: string; codigo_objeto: string | null; servico_nome: string | null; status: string; error_message: string | null; combined_url?: string | null; label_url?: string | null; thermal_url?: string | null; thermal_label_url?: string | null; a4_url?: string | null; own_url?: string | null; own_a4_url?: string | null; sale_ids?: string[] }
 interface Summary { ok: boolean; problems: string[]; summary: { remetente?: { nome: string; cnpj: string }; servico: string; price: number; package: { peso_g: number; c: number; l: number; a: number }; nfes: { numero: string; chave: string }[]; destinatario: { nome: string; endereco: Record<string, string> } } }
-interface Props { saleId: string; refreshKey?: unknown; onTracking?: (code: string) => void; printOnly?: boolean }
+interface Props { saleId: string; refreshKey?: unknown; onTracking?: (code: string) => void; printOnly?: boolean; /** Data em que o envio foi concluído: reimprimir pede confirmação. */ finishedAt?: string | null; /** Só mostra o que já existe (para cancelar a pré-postagem); nunca oferece gerar etiqueta. */ cancelOnly?: boolean }
+/** Confirmação síncrona (mantém o clique que abre a aba de impressão). */
+export function confirmReprintOfFinishedShipment(finishedAt?: string | null) {
+  const day = finishedAt ? new Date(finishedAt).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }) : null;
+  return window.confirm(`Este envio já foi concluído${day ? ` em ${day}` : ''}.\n\nReimprima só se a etiqueta se perdeu ou estragou. Etiqueta repetida em outra caixa vira envio em dobro.\n\nImprimir mesmo assim?`);
+}
 const STATUS: Record<string, string> = { criada: 'Pré-postagem criada', rotulo_emitido: 'Etiqueta emitida', postada: 'Postada' };
 
-export function ExpCorreiosShipmentPanel({ saleId, refreshKey, onTracking, printOnly }: Props) {
+export function ExpCorreiosShipmentPanel({ saleId, refreshKey, onTracking, printOnly, finishedAt, cancelOnly }: Props) {
   const [shipment, setShipment] = useState<CorreiosShipment | null>(null);
   const [printFormat, setPrintFormat] = useState(getCorreiosLabelFormat);
   const [correiosSelected, setCorreiosSelected] = useState(false);
@@ -43,6 +48,7 @@ export function ExpCorreiosShipmentPanel({ saleId, refreshKey, onTracking, print
   const create = () => run(async () => { const r = await freightCall<{ shipment: CorreiosShipment }>('correios-shipment', { action: 'create', sale_id: saleId, ...(onlyNfe ? { only_nfe_chave: onlyNfe } : {}) }); setPreview(null); apply(r.shipment); if (r.shipment.codigo_objeto) toast.success('Etiqueta Correios gerada'); });
   const open = (format: CorreiosLabelFormat) => run(async () => {
     if (!shipment) return;
+    if (printOnly && !confirmReprintOfFinishedShipment(finishedAt)) return;
     const tab = reserveCorreiosPrintTab();
     try {
       setPrintFormat(format); saveCorreiosLabelFormat(format);
@@ -56,7 +62,7 @@ export function ExpCorreiosShipmentPanel({ saleId, refreshKey, onTracking, print
   const cancel = () => run(async () => { if (!shipment) return; const r = await freightCall<{ shipment: CorreiosShipment }>('correios-shipment', { action: 'cancel', shipment_id: shipment.id, reason }); setShipment(null); setCancelOpen(false); setReason(''); toast.success(r.shipment.status === 'cancelada' ? 'Pré-postagem cancelada' : 'Atualizado'); });
 
   if (printOnly && !shipment) return <p className="rounded-md border border-border p-3 text-sm text-muted-foreground">Este envio não tem etiqueta Correios do contrato no sistema (mototaxi, retirada ou transportadora avulsa).</p>;
-  if (!shipment && !correiosSelected) return null;
+  if (!shipment && (cancelOnly || !correiosSelected)) return null;
   return <div className="space-y-3 rounded-md border border-border p-3">
     <p className="font-bold flex items-center gap-2"><Tag className="h-4 w-4" />Correios (contrato)</p>
     {error && <p role="alert" className="text-sm text-destructive break-words">{error}</p>}

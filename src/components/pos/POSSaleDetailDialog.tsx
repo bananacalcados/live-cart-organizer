@@ -1,5 +1,5 @@
 import { SplitPartsSummary } from "@/components/checkout/SplitPartsSummary";
-import { normalizeTrackingField } from "@/lib/logistics/trackingInput";
+import { normalizeTrackingField, trackingCarrierMismatch } from "@/lib/logistics/trackingInput";
 import { useState, useEffect } from "react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -256,6 +256,8 @@ export function POSSaleDetailDialog({ sale, onClose, customer, items, sellerName
     setSavingTracking(true);
     try {
       const code = normalizeTrackingField(trackingCode.trim());
+      const mismatch = trackingCarrierMismatch(code, (sale as any).shipping_carrier || (sale as any).tracking_carrier);
+      if (mismatch && !window.confirm(`${mismatch}\n\nConfira a etiqueta. Salvar mesmo assim?`)) return;
       const { error } = await supabase
         .from('pos_sales')
         .update({ tracking_code: code || null } as any)

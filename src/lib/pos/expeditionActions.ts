@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { type ExpItem, type ExpOrder, type ExpStage, isCarrierWithTracking, isMototaxi, isPickup } from "./expedition";
-import { trackingCarrierFor } from "@/lib/logistics/trackingInput";
+import { trackingCarrierFor, trackingCarrierMismatch } from "@/lib/logistics/trackingInput";
 import { attachRealTracking } from "@/lib/shipmentTracking";
 import { saveExpeditionShippingCost } from "./expeditionShippingCost";
 
@@ -48,33 +48,112 @@ export function expeditionShippingError(shipping: ExpeditionShipping): string | 
 const finishingSales = new Set<string>();
 export const FINISH_IN_PROGRESS_MESSAGE = "A conclusão deste pedido já está em andamento";
 
-export async function finishExpedition(order: ExpOrder, checks: Record<string, { scanned: boolean; feet_ok: boolean; has_defect: boolean }>, shipping: ExpeditionShipping) {
+export interface FinishOptions { partial?: boolean; snapshots?: { id: string; stage: string; updated_at?: string }[] }
+
+export async function finishExpedition(order: ExpOrder, checks: Record<string, { scanned: boolean; feet_ok: boolean; has_defect: boolean }>, shipping: ExpeditionShipping, options: FinishOptions = {}) {
   const errorMessage = expeditionShippingError(shipping);
   if (errorMessage) throw new Error(errorMessage);
   const lockIds = order.group_order_ids?.length ? order.group_order_ids : [order.id];
   if (lockIds.some(id => finishingSales.has(id))) throw new Error(FINISH_IN_PROGRESS_MESSAGE);
   lockIds.forEach(id => finishingSales.add(id));
   try {
-    return await runFinishExpedition(order, checks, shipping);
+    return await runFinishExpedition(order, checks, shipping, options);
   } finally {
     lockIds.forEach(id => finishingSales.delete(id));
   }
 }
 
-async function runFinishExpedition(order: ExpOrder, checks: Record<string, { scanned: boolean; feet_ok: boolean; has_defect: boolean }>, shipping: ExpeditionShipping) {
+const OPEN_STAGES = ["novo", "preparacao", "separacao", "aguardando", "conferencia"];
+
+export interface FinishPreflight {
+  /** Todas as vendas abertas do envio (o grupo inteiro), como o servidor exige. */
+  snapshots: { id: string; stage: string; updated_at?: string }[];
+  /** Pares que ficam para depois, já marcados como aguardando: só saem com "Enviar parcial". */
+  waitingPending: number;
+  /** Pares que não estão conferidos nem aguardando: impedem concluir. */
+  outsidePending: number;
+  /** Pares na conferência de outro pedido da mesma cliente que não estão nesta tela. */
+  siblingConferencePending: number;
+}
+
+/**
+ * Conferência feita só ao clicar em Concluir (2 leituras pequenas, por índice): o envio é o grupo inteiro,
+ * então busca as vendas abertas da mesma cliente e o que delas ainda não está na conferência.
+ */
+export async function finishPreflight(order: ExpOrder): Promise<FinishPreflight> {
+  const own = expeditionOrderSnapshots([order]);
+  const snapshots = [...own];
+  if (order.expedition_group_id) {
+    const { data, error } = await supabase.from("pos_sales").select("id,expedition_stage,status,status_cancelamento,expedition_deleted_at")
+      .eq("expedition_group_id", order.expedition_group_id).in("expedition_stage", OPEN_STAGES).limit(100);
+    if (error) throw error;
+    for (const row of (data || []) as any[]) {
+      if (row.status === "cancelled" || row.status_cancelamento === "cancelado" || row.expedition_deleted_at) continue;
+      if (!snapshots.some(s => s.id === row.id)) snapshots.push({ id: row.id, stage: row.expedition_stage });
+    }
+  }
+  const { data: items, error: itemsError } = await supabase.from("pos_sale_items")
+    .select("id,quantity,expedition_conference_qty,expedition_waiting_qty,expedition_completed_qty").in("sale_id", snapshots.map(s => s.id)).limit(1000);
+  if (itemsError) throw itemsError;
+  const sending = new Set(order.items.map(item => item.id));
+  let waitingPending = 0, outsidePending = 0, siblingConferencePending = 0;
+  for (const it of (items || []) as any[]) {
+    const total = Number(it.quantity) || 0, done = Number(it.expedition_completed_qty) || 0;
+    const conference = Number(it.expedition_conference_qty) || 0, waiting = Number(it.expedition_waiting_qty) || 0;
+    const left = Math.max(0, total - done - (sending.has(it.id) ? (conference || total - done) : 0));
+    waitingPending += Math.min(left, waiting);
+    const outside = Math.max(0, left - waiting);
+    if (!sending.has(it.id) && conference > 0) siblingConferencePending += Math.min(outside, conference);
+    outsidePending += outside;
+  }
+  return { snapshots, waitingPending, outsidePending, siblingConferencePending };
+}
+
+export const GROUP_INCOMPLETE_MESSAGE = "Este envio tem mais pedidos da mesma cliente: confira todos antes de concluir. No computador eles aparecem juntos na Conferência.";
+export const OUTSIDE_CONFERENCE_MESSAGE = "Este envio ainda tem produtos fora da conferência. Bipe todos antes de concluir, ou marque o que falta como aguardando.";
+export const PARTIAL_CONFIRM_MESSAGE = (pairs: number) =>
+  `Este envio ainda tem ${pairs} par(es) aguardando.\n\nEnviar parcial: sai agora só o que foi conferido, com este rastreio. O restante fica como "Restante a enviar", sem rastreio, e vai precisar de etiqueta nova.`;
+
+export type FinishConfirm = (message: string, action: string) => Promise<boolean>;
+
+/**
+ * Concluir com as mesmas travas no computador e no celular: envio inteiro (grupo), envio parcial só com
+ * confirmação e aviso quando o código não combina com a transportadora. Devolve null se a pessoa desistiu.
+ */
+export async function finishExpeditionGuarded(order: ExpOrder, checks: Record<string, { scanned: boolean; feet_ok: boolean; has_defect: boolean }>, shipping: ExpeditionShipping, confirm: FinishConfirm) {
+  const errorMessage = expeditionShippingError(shipping);
+  if (errorMessage) throw new Error(errorMessage);
+  const mismatch = trackingCarrierMismatch(shipping.tracking, shipping.carrier);
+  if (mismatch && !(await confirm(`${mismatch}\n\nConfira a etiqueta antes de continuar.`, "O código está certo, continuar"))) return null;
+  const preflight = await finishPreflight(order);
+  if (preflight.siblingConferencePending > 0) throw new Error(GROUP_INCOMPLETE_MESSAGE);
+  if (preflight.outsidePending > 0) throw new Error(OUTSIDE_CONFERENCE_MESSAGE);
+  const partial = preflight.waitingPending > 0;
+  if (partial && !(await confirm(PARTIAL_CONFIRM_MESSAGE(preflight.waitingPending), "Enviar parcial"))) return null;
+  return finishExpedition(order, checks, shipping, { partial, snapshots: preflight.snapshots });
+}
+
+async function runFinishExpedition(order: ExpOrder, checks: Record<string, { scanned: boolean; feet_ok: boolean; has_defect: boolean }>, shipping: ExpeditionShipping, options: FinishOptions = {}) {
   const { data, error } = await supabase.rpc("pos_expedition_transition", {
-    p_orders: expeditionOrderSnapshots([order]), p_mode: "finish", p_finished_at: new Date().toISOString(),
+    p_orders: options.snapshots || expeditionOrderSnapshots([order]), p_mode: "finish", p_finished_at: new Date().toISOString(),
     p_items: order.items.map(item => ({ ...expeditionItemSnapshot(item), ...checks[item.id] })),
     p_shipping: { carrier: shipping.carrier, tracking_carrier: trackingCarrierFor(shipping.trackingUrl, shipping.tracking, shipping.carrier),
-      tracking: shipping.tracking, tracking_url: shipping.trackingUrl, delivery_days: shipping.deliveryDays, courier: shipping.courier },
+      tracking: shipping.tracking, tracking_url: shipping.trackingUrl, delivery_days: shipping.deliveryDays, courier: shipping.courier,
+      ...(options.partial === undefined ? {} : { partial: options.partial }) },
   });
   if (error) throw error;
+  const result = data as { stage: ExpStage; allCompleted: boolean; partial?: boolean; stages?: Record<string, string> };
   const groupIds = order.group_order_ids?.length ? order.group_order_ids : [order.id];
+  // Só recebe o rastreio real quem saiu de verdade: venda concluída ou com item conferido neste envio.
+  const sentSales = new Set(order.items.map(item => (item as any).sale_id).filter(Boolean));
+  const shippedIds = result?.stages
+    ? Object.keys(result.stages).filter(id => result.stages![id] === "concluido" || sentSales.has(id))
+    : groupIds;
   // NÃO REMOVER: these two post-commit browser side effects existed before mobile, in this order.
   // A conflict throws above, so it cannot attach tracking or duplicate a delivery cost.
-  if (shipping.tracking.trim()) await attachRealTracking({ saleIds: groupIds, realCode: shipping.tracking.trim(), carrier: trackingCarrierFor(shipping.trackingUrl, shipping.tracking, shipping.carrier) });
+  if (shipping.tracking.trim() && shippedIds.length) await attachRealTracking({ saleIds: shippedIds, realCode: shipping.tracking.trim(), carrier: trackingCarrierFor(shipping.trackingUrl, shipping.tracking, shipping.carrier) });
   await saveExpeditionShippingCost({ saleId: order.id, storeId: shipping.storeId || order.store_id,
     carrier: shipping.carrier, courierProviderId: shipping.courierProviderId, courierName: shipping.courier,
     cost: shipping.cost || 0, customerName: order.customer_name });
-  return data as { stage: ExpStage; allCompleted: boolean };
+  return result;
 }
