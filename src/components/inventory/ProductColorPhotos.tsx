@@ -163,7 +163,7 @@ function Inner({ masterId, variantColors }: Props) {
                     );
                   })()}
                   {ai.jobs.filter((j) => j.color === key).map((j) => {
-                    const st: Record<string, string> = { fila: "na fila", enviando: "enviando", gerando: "gerando…", concluido: `pronto: ${j.saved ?? 0} salva(s)`, falhou: "falhou", expirado: "não terminou; reabra o produto mais tarde", erro: "erro" };
+                    const st: Record<string, string> = { fila: "na fila", enviando: "enviando", gerando: "gerando…", concluido: `pronto: ${j.saved ?? 0} salva(s)`, falhou: "falhou", expirado: j.stale ? "não foi concluída; feche este aviso para encerrar" : "não terminou; reabra o produto mais tarde", erro: "erro" };
                     const bad = j.status === "falhou" || (j.failed ?? 0) > 0;
                     return (
                       <div key={j.job_id} className={`flex min-h-14 max-w-[220px] items-start gap-1 rounded border p-2 text-[11px] ${bad ? "border-destructive text-destructive" : ""}`}>

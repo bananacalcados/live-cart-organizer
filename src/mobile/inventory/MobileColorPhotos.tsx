@@ -108,7 +108,7 @@ function Inner({ masterId, variantColors }: { masterId: string; variantColors: s
             {ai.jobs.filter((j) => j.color === key).map((j) => (
               <div key={j.job_id} className="flex items-center gap-2 rounded border p-2 text-xs">
                 {RUNNING.includes(j.status) && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                <span className="min-w-0 flex-1">IA: {RUNNING.includes(j.status) ? "gerando…" : j.status === "concluido" ? `pronto: ${j.saved ?? 0} salva(s)` : j.status === "expirado" ? "ainda não ficou pronta; abra este produto de novo neste celular" : j.error || "não terminou"}</span>
+                <span className="min-w-0 flex-1">IA: {RUNNING.includes(j.status) ? "gerando…" : j.status === "concluido" ? `pronto: ${j.saved ?? 0} salva(s)` : j.status === "expirado" ? (j.stale ? "não foi concluída; feche este aviso para encerrar" : "ainda não ficou pronta; abra este produto de novo mais tarde") : j.error || "não terminou"}</span>
                 {!RUNNING.includes(j.status) && <Button variant="ghost" size="icon" className="h-11 w-11" aria-label="Fechar aviso" onClick={() => ai.dismiss(j.job_id)}><X className="h-4 w-4" /></Button>}
               </div>
             ))}

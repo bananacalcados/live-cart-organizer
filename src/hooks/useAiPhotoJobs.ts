@@ -6,8 +6,19 @@ import { addPending, readPending, removePending, type PendingJob } from "@/lib/p
 
 export const POLL_MS = 4000;
 export const POLL_CAP_MS = 15 * 60 * 1000;
+/** Depois disso a geração é mostrada como não concluída e fechar o aviso tira a pendência. */
+export const STALE_MS = 7 * 24 * 60 * 60 * 1000;
+const JOBS = "product_photo_ai_jobs";
+const jobsTable = () => (supabase as any).from(JOBS);
 
-export interface JobView { job_id: string; color: string; label: string; status: AiJob["status"] | "expirado" | "erro"; error?: string | null; failed?: number; saved?: number }
+/** Produtos da lista com geração de IA ainda não vinculada (uma consulta por página, só pelo índice das pendentes). */
+export async function pendingAiJobMasters(masterIds: string[]): Promise<Set<string>> {
+  if (!masterIds.length) return new Set();
+  const { data } = await jobsTable().select("master_id").eq("status", "pendente").in("master_id", masterIds).limit(200);
+  return new Set(((data || []) as { master_id: string }[]).map((r) => r.master_id));
+}
+
+export interface JobView { job_id: string; color: string; label: string; status: AiJob["status"] | "expirado" | "erro"; error?: string | null; failed?: number; saved?: number; stale?: boolean }
 
 type InsertResult = { row: any | null; duplicate: boolean; error: boolean };
 /** Saves finished photos; a duplicate (already saved by another tab) is never deleted from the service. */
@@ -65,6 +76,16 @@ export function useAiPhotoJobs(masterId: string, nextPosition: (colorKey: string
       setUserId(data.user.id);
       const mine = readPending(data.user.id).filter((j) => j.master === masterId);
       mine.forEach((j) => (pending.current[j.job_id] = j));
+      // Gerações anotadas no sistema: valem em qualquer aparelho e para qualquer pessoa da equipe que abrir o produto.
+      void jobsTable().select("job_id,color_key,color,created_at").eq("master_id", masterId).eq("status", "pendente").order("created_at").limit(20)
+        .then(({ data: rows }: any) => {
+          if (off) return;
+          const extra = ((rows || []) as any[]).filter((r) => !pending.current[r.job_id])
+            .map((r) => ({ job_id: r.job_id, master: masterId, color: r.color_key, label: r.color, started_at: new Date(r.created_at).getTime() }) as PendingJob);
+          if (!extra.length) return;
+          extra.forEach((j) => (pending.current[j.job_id] = j));
+          setJobs((s) => ({ ...Object.fromEntries(extra.map((j) => [j.job_id, { job_id: j.job_id, color: j.color, label: j.label, status: "fila" as const }])), ...s }));
+        }, () => {});
       if (mine.length) setJobs((s) => ({ ...s, ...Object.fromEntries(mine.map((j) => [j.job_id, { job_id: j.job_id, color: j.color, label: j.label, status: "fila" as const }])) }));
     });
     return () => { off = true; };
@@ -72,13 +93,23 @@ export function useAiPhotoJobs(masterId: string, nextPosition: (colorKey: string
 
   const track = useCallback((job: PendingJob) => {
     pending.current[job.job_id] = job;
+    // Anota no sistema; se falhar, a anotação do aparelho continua valendo.
+    void jobsTable().upsert({ job_id: job.job_id, master_id: job.master, color_key: job.color, color: job.label }, { onConflict: "job_id", ignoreDuplicates: true }).then(() => {}, () => {});
     if (userId) addPending(userId, job);
     // Usuário ainda carregando: grava assim que souber quem é, senão a geração paga se perde ao sair da tela.
     else supabase.auth.getSession().then(({ data }) => { const id = data.session?.user?.id; if (id) addPending(id, job); });
     setJobs((s) => ({ ...s, [job.job_id]: { job_id: job.job_id, color: job.color, label: job.label, status: "fila" } }));
   }, [userId]);
 
-  const dismiss = useCallback((id: string) => setJobs((s) => { const n = { ...s }; delete n[id]; return n; }), []);
+  const dismiss = useCallback((id: string) => {
+    const p = pending.current[id];
+    // Geração velha que nunca respondeu: fechar o aviso encerra a pendência (some o selo da lista).
+    if (p && Date.now() - p.started_at > STALE_MS) {
+      delete pending.current[id];
+      void jobsTable().update({ status: "descartado", finished_at: new Date().toISOString() }).eq("job_id", id).eq("status", "pendente").then(() => {}, () => {});
+    }
+    setJobs((s) => { const n = { ...s }; delete n[id]; return n; });
+  }, []);
 
   const finish = useCallback(async (p: PendingJob, job: AiJob, t: string) => {
     const rows = await saveJobPhotos(job.photos, posRef.current(p.color), async (ph, position) => {
@@ -110,13 +141,14 @@ export function useAiPhotoJobs(masterId: string, nextPosition: (colorKey: string
           if (!p) continue;
           // Passou do tempo de espera: ainda confere uma vez antes de parar (a foto paga pode ter ficado pronta com a tela fechada).
           const late = Date.now() - p.started_at > POLL_CAP_MS;
-          const expire = () => setJobs((s) => ({ ...s, [v.job_id]: { ...v, status: "expirado" } }));
+          const expire = () => setJobs((s) => ({ ...s, [v.job_id]: { ...v, status: "expirado", stale: Date.now() - p.started_at > STALE_MS } }));
           let job: AiJob;
           try { job = await fetchJob(t, v.job_id); } catch { if (late) expire(); continue; }
           if (job.status === "concluido" || job.status === "falhou") {
             const saved = job.photos.length ? await finish(p, job, t) : 0;
             if (userId) removePending(userId, v.job_id);
             delete pending.current[v.job_id];
+            void jobsTable().update({ status: job.status, saved, finished_at: new Date().toISOString() }).eq("job_id", v.job_id).eq("status", "pendente").then(() => {}, () => {});
             setJobs((s) => ({ ...s, [v.job_id]: { ...v, status: job.status, error: job.error, failed: job.failed, saved } }));
           } else if (late) expire();
           else if (job.status !== v.status) setJobs((s) => ({ ...s, [v.job_id]: { ...v, status: job.status } }));

@@ -3389,6 +3389,13 @@
       "when": 1797608388358,
       "tag": "0483_campanha_tamanho_foto_ia",
       "breakpoints": true
+    },
+    {
+      "idx": 484,
+      "version": "7",
+      "when": 1797610015078,
+      "tag": "0484_product_photo_ai_jobs",
+      "breakpoints": true
     }
   ]
 }

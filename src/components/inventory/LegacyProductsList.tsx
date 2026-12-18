@@ -26,6 +26,7 @@ import { ProductFiltersBar, matchesProductFilters, emptyProductFilters, type Pro
 import { toast } from "sonner";
 import { useProductColorPhotosMode } from "@/hooks/useProductColorPhotosMode";
 import { firstLegacyThumbnails, legacySummaryMap } from "./legacyProductSummary";
+import { pendingAiJobMasters } from "@/hooks/useAiPhotoJobs";
 import { hasPositiveProductCost, PRODUCT_COST_REQUIRED } from "@/lib/productCostValidation";
 
 interface Master {
@@ -75,6 +76,7 @@ export function LegacyProductsList() {
   const [loading, setLoading] = useState(true);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
+  const [aiPending, setAiPending] = useState<Set<string>>(new Set());
   const { data: photosMode } = useProductColorPhotosMode(true);
   const photosVisible = photosMode?.visible === true;
   const loadVersion = useRef(0);
@@ -615,7 +617,9 @@ export function LegacyProductsList() {
   useEffect(() => {
     let cancelled = false;
     setThumbnails({});
+    setAiPending((p) => (p.size ? new Set() : p));
     if (!photosVisible || !visiblePhotoIds) return;
+    void pendingAiJobMasters(visiblePhotoIds.split(",")).then((set) => { if (!cancelled && set.size) setAiPending(set); }, () => {});
     void (async () => {
       const { data, error } = await supabase.from("product_color_photos")
         .select("master_id,color_key,url_thumb,position,created_at")
@@ -740,6 +744,7 @@ export function LegacyProductsList() {
                       <div className="font-medium leading-tight hover:text-primary transition-colors">{p.name}</div>
                       <div className="flex items-center gap-2 flex-wrap mt-0.5">
                         <span className="text-[11px] text-muted-foreground font-mono">SKU: {p.sku_root}</span>
+                        {aiPending.has(p.id) && <span className="rounded bg-primary/15 px-1.5 text-[10px] font-semibold uppercase text-primary" title="Abra o produto para a foto de IA entrar">foto IA pendente</span>}
                         {p.brand && <Badge variant="outline" className="text-[10px] py-0">{p.brand}</Badge>}
                         {!p.is_active && <Badge variant="secondary" className="text-[10px] py-0">Inativo</Badge>}
                         {p.tiny_product_id && <Badge variant="secondary" className="text-[10px] py-0">PDV ✓</Badge>}

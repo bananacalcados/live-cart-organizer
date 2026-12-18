@@ -3,12 +3,21 @@ import { renderHook, act } from "@testing-library/react";
 
 const fetchJob = vi.fn();
 const upsert = vi.fn();
+const jobRows = { list: [] as any[] };
+const jobNoted = vi.fn();
+const jobUpdated = vi.fn();
+const chain = (result: any) => { const c: any = { eq: () => c, in: () => c, order: () => c, limit: () => Promise.resolve(result), then: (ok: any, bad: any) => Promise.resolve(result).then(ok, bad) }; return c; };
+const jobsApi = {
+  select: () => chain({ data: jobRows.list }),
+  upsert: (row: any) => { jobNoted(row); return Promise.resolve({ error: null }); },
+  update: (patch: any) => { jobUpdated(patch); return chain({ error: null }); },
+};
 vi.mock("@/lib/productPhotosAi", () => ({ fetchJob: (...a: any[]) => fetchJob(...a) }));
 vi.mock("@/lib/productPhotos", () => ({ deletePhoto: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     auth: { getSession: async () => ({ data: { session: { access_token: "t" } } }), getUser: async () => ({ data: { user: { id: "u1" } } }) },
-    from: () => ({ upsert: (row: any) => { upsert(row); return { select: async () => ({ data: [{ id: row.photo_id }], error: null }) }; } }),
+    from: (table: string) => table === "product_photo_ai_jobs" ? jobsApi : ({ upsert: (row: any) => { upsert(row); return { select: async () => ({ data: [{ id: row.photo_id }], error: null }) }; } }),
   },
 }));
 import { useAiPhotoJobs, POLL_MS } from "@/hooks/useAiPhotoJobs";
@@ -28,7 +37,7 @@ async function run(responses: (() => any)[]) {
 }
 
 describe("consulta do job de fotos com IA", () => {
-  beforeEach(() => vi.useFakeTimers());
+  beforeEach(() => { vi.useFakeTimers(); window.localStorage.clear(); jobRows.list = []; });
   afterEach(() => vi.useRealTimers());
   it("continua consultando com status igual e salva ao concluir", async () => {
     const { onSaved } = await run([...Array(5)].map(() => () => gerando).concat(() => done));
@@ -63,5 +72,27 @@ describe("consulta do job de fotos com IA", () => {
     expect(fetchJob).toHaveBeenCalledTimes(1);
     expect(upsert).not.toHaveBeenCalled();
     expect(result.current.jobs[0].status).toBe("expirado");
+  });
+  it("geração anotada no sistema por outro aparelho é conferida ao abrir o produto e a foto entra na cor certa", async () => {
+    fetchJob.mockReset(); upsert.mockReset(); jobUpdated.mockReset();
+    jobRows.list = [{ job_id: "outro", color_key: "prata", color: "Prata", created_at: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString() }];
+    fetchJob.mockImplementation(async () => done);
+    const onSaved = vi.fn();
+    const { result } = renderHook(() => useAiPhotoJobs("m1", () => 0, onSaved));
+    for (let n = 0; n < 3; n++) await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    jobRows.list = [];
+    expect(fetchJob).toHaveBeenCalledWith("t", "outro");
+    expect(upsert).toHaveBeenCalledTimes(2);
+    expect(upsert.mock.calls[0][0]).toMatchObject({ master_id: "m1", color_key: "prata", source: "ia" });
+    expect(jobUpdated).toHaveBeenCalledWith(expect.objectContaining({ status: "concluido", saved: 2 }));
+    expect(result.current.jobs[0].status).toBe("concluido");
+  });
+  it("ao pedir a geração, ela é anotada no sistema com produto e cor", async () => {
+    fetchJob.mockReset(); jobNoted.mockReset();
+    fetchJob.mockImplementation(async () => gerando);
+    const { result } = renderHook(() => useAiPhotoJobs("m1", () => 0, vi.fn()));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    act(() => result.current.track({ job_id: "novo", master: "m1", color: "preto", label: "Preto", started_at: Date.now() }));
+    expect(jobNoted).toHaveBeenCalledWith({ job_id: "novo", master_id: "m1", color_key: "preto", color: "Preto" });
   });
 });

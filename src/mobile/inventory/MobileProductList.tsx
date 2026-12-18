@@ -4,6 +4,7 @@ import { Check, Loader2, Package, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
+import { pendingAiJobMasters } from "@/hooks/useAiPhotoJobs";
 import { firstLegacyThumbnails } from "@/components/inventory/legacyProductSummary";
 import { MobileProductFilters, categoryChipLabel, mergePage, rpcParams } from "./productFilters";
 
@@ -64,9 +65,10 @@ export function ProductList({ filters, term, photosVisible }: { filters: MobileP
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  const [aiPending, setAiPending] = useState<Set<string>>(new Set());
   const key = JSON.stringify([filters, term.trim()]);
 
-  useEffect(() => { setRows([]); setTotal(0); setPage(0); setThumbs({}); }, [key]);
+  useEffect(() => { setRows([]); setTotal(0); setPage(0); setThumbs({}); setAiPending(new Set()); }, [key]);
   useEffect(() => {
     let cancelled = false;
     setBusy(true); setError(false);
@@ -78,9 +80,13 @@ export function ProductList({ filters, term, photosVisible }: { filters: MobileP
       setRows((prev) => (page === 0 ? list : mergePage(prev, list)));
       setTotal(list.length ? Number(list[0].total_count) : page === 0 ? 0 : total);
       if (photosVisible && list.length) {
-        const { data: ph } = await supabase.from("product_color_photos").select("master_id,color_key,url_thumb,position,created_at")
-          .in("master_id", list.map((r) => r.id)).order("position").order("created_at");
+        const ids = list.map((r) => r.id);
+        const [{ data: ph }, pend] = await Promise.all([
+          supabase.from("product_color_photos").select("master_id,color_key,url_thumb,position,created_at").in("master_id", ids).order("position").order("created_at"),
+          pendingAiJobMasters(ids).catch(() => new Set<string>()),
+        ]);
         if (!cancelled && ph) setThumbs((t) => ({ ...t, ...firstLegacyThumbnails(ph as any) }));
+        if (!cancelled && pend.size) setAiPending((p) => new Set([...p, ...pend]));
       }
     });
     return () => { cancelled = true; };
@@ -100,6 +106,7 @@ export function ProductList({ filters, term, photosVisible }: { filters: MobileP
                 : <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md bg-muted"><Package className="h-5 w-5 text-muted-foreground" /></span>}
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-2"><span className="truncate font-medium">{h.name}</span>
+                  {aiPending.has(h.id) && <span className="shrink-0 rounded bg-primary/15 px-1.5 text-[10px] font-semibold uppercase text-primary" title="Abra o produto para a foto de IA entrar">foto IA pendente</span>}
                   {!h.is_active && <span className="shrink-0 rounded bg-muted px-1.5 text-[10px] uppercase text-muted-foreground">inativo</span>}</span>
                 <span className="block text-xs text-muted-foreground">{Number(h.total_stock)} pares · {h.color_count} cor{h.color_count === 1 ? "" : "es"} · {h.size_count} tam.</span>
               </span>

@@ -25444,6 +25444,58 @@ export type Database = {
           },
         ]
       }
+      product_photo_ai_jobs: {
+        Row: {
+          color: string
+          color_key: string
+          created_at: string
+          created_by: string | null
+          finished_at: string | null
+          job_id: string
+          master_id: string
+          saved: number | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          color: string
+          color_key: string
+          created_at?: string
+          created_by?: string | null
+          finished_at?: string | null
+          job_id: string
+          master_id: string
+          saved?: number | null
+          status?: string
+        }
+        Update: {
+          color?: string
+          color_key?: string
+          created_at?: string
+          created_by?: string | null
+          finished_at?: string | null
+          job_id?: string
+          master_id?: string
+          saved?: number | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "product_photo_ai_jobs_master_id_fkey"
+            columns: ["master_id"]
+            isOneToOne: false
+            referencedRelation: "products_master"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "product_photo_ai_jobs_master_id_fkey"
+            columns: ["master_id"]
+            isOneToOne: false
+            referencedRelation: "v_product_color_codes"
+            referencedColumns: ["master_id"]
+          },
+        ]
+      }
       product_photo_ai_presets: {
         Row: {
           created_at: string
