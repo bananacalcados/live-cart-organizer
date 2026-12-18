@@ -2,6 +2,7 @@ import { withAccessLog } from "../_shared/withAccessLog.ts";
 import { requireStaffOrInternal } from "../_shared/staff-or-internal.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { alreadyEntered, entryReason } from "./entryGuard.ts";
+import { likeExact, parentBaseName, pickBarcode } from "./naming.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -28,13 +29,6 @@ function normalizeColorForSku(color: string): string {
     .replace(/[^A-Za-z0-9]/g, "")
     .toUpperCase()
     .slice(0, 10) || "UN";
-}
-
-/** Remove o sufixo " - Cor Tamanho" de um nome de variação, devolvendo o nome do pai. */
-function baseNameFromVariant(name: string): string {
-  if (!name) return name;
-  const idx = name.lastIndexOf(" - ");
-  return idx > 0 ? name.slice(0, idx) : name;
 }
 
 /**
@@ -132,7 +126,7 @@ Deno.serve(withAccessLog("nfe-link-items-pos", async (req) => {
     // Produto pai existente (qualquer linha desse parent_sku serve de modelo)
     const { data: template, error: tplErr } = await supabase
       .from("pos_products")
-      .select("name, category, category_id, price, cost_price, image_url, gender, age_group, price_tier_id")
+      .select("name, color, size, category, category_id, price, cost_price, image_url, gender, age_group, price_tier_id")
       .eq("parent_sku", parent_sku)
       .order("created_at", { ascending: true })
       .limit(1)
@@ -140,7 +134,99 @@ Deno.serve(withAccessLog("nfe-link-items-pos", async (req) => {
     if (tplErr) throw tplErr;
     if (!template) throw new Error("Produto pai não encontrado no PDV (parent_sku inválido).");
 
-    const baseName = baseNameFromVariant(template.name || "");
+    // Produto pai no cadastro (quando existe): dá o nome certo e recebe as variações ANTES do PDV,
+    // para o espelho do PDV reconhecer a variação pelo código e nunca criar outro produto pai.
+    const { data: master } = await supabase
+      .from("products_master")
+      .select("id, sku_root, name, cost_price, sale_price")
+      .eq("sku_root", parent_sku)
+      .maybeSingle();
+    const baseName = parentBaseName(template.name || "", master?.name, template.color, template.size);
+
+    // Um código de barras por linha da nota, decidido UMA vez (nunca um por loja).
+    const barcodeByItem = new Map<string, string>();
+    for (const it of items) {
+      const color = (it.parsed_color || "").toString().trim();
+      const size = (it.parsed_size || "").toString().trim();
+      let catalogGtin: string | null = null;
+      let posBarcode: string | null = null;
+      if (!(it.ean && /^\d{8,14}$/.test(it.ean)) && color && size) {
+        if (master) {
+          const { data } = await supabase.from("product_variants").select("gtin")
+            .eq("master_id", master.id).ilike("color", likeExact(color)).eq("size", size)
+            .not("gtin", "is", null).limit(1).maybeSingle();
+          catalogGtin = (data as any)?.gtin || null;
+        }
+        if (!catalogGtin) {
+          const { data } = await supabase.from("pos_products").select("barcode")
+            .eq("parent_sku", parent_sku).ilike("color", likeExact(color)).eq("size", size)
+            .not("barcode", "is", null).order("created_at", { ascending: true }).limit(1).maybeSingle();
+          posBarcode = (data as any)?.barcode || null;
+        }
+      }
+      barcodeByItem.set(it.id, pickBarcode(it.ean, catalogGtin, posBarcode, generateEan13));
+    }
+
+    // ===== Espelha as variações no CATÁLOGO (products_master + product_variants) =====
+    // Assim a variação criada pela NF-e também aparece na tela de cadastro do produto pai.
+    // Fica ANTES do PDV de propósito (ver comentário do produto pai acima).
+    let catalogCreated = 0;
+    try {
+      if (master) {
+        for (const it of items) {
+          let color = (it.parsed_color || "").toString().trim();
+          let size = (it.parsed_size || "").toString().trim();
+          const barcode = barcodeByItem.get(it.id)!;
+          const cost = Number(it.unit_cost) || master.cost_price || 0;
+
+          // GUARD: nunca criar variação sem cor + tamanho (evita "variação só GTIN")
+          if (!color || !size) {
+            console.warn(`[catalog mirror] pulando linha sem cor/tamanho (barcode=${barcode})`);
+            continue;
+          }
+
+          // Auto-detecta cor/tamanho invertidos (Tiny às vezes vem "NOME - COR - TAM")
+          const sizeIsNumeric = /^[0-9/.,\-]+$/.test(size);
+          const colorIsNumeric = /^[0-9/.,\-]+$/.test(color);
+          if (!sizeIsNumeric && colorIsNumeric) {
+            [color, size] = [size, color];
+          }
+
+          // Já existe essa variação no catálogo? (por gtin ou cor+tamanho)
+          let exists = false;
+          if (barcode) {
+            const { data } = await supabase
+              .from("product_variants").select("id")
+              .eq("master_id", master.id).eq("gtin", barcode).maybeSingle();
+            exists = !!data;
+          }
+          if (!exists && color && size) {
+            const { data } = await supabase
+              .from("product_variants").select("id")
+              .eq("master_id", master.id).ilike("color", likeExact(color)).eq("size", size).limit(1).maybeSingle();
+            exists = !!data;
+          }
+          if (exists) continue;
+
+          const vSku = `${parent_sku}-${(color || "UN").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 10) || "UN"}-${size || "U"}`;
+          const { error: cvErr } = await supabase.from("product_variants").insert({
+            master_id: master.id,
+            sku: vSku,
+            gtin: barcode,
+            color: color || null,
+            size: size || null,
+            cost_price_override: cost || null,
+            initial_stock: 0,
+            is_active: true,
+            last_sync_source: "nfe",
+          });
+          if (!cvErr) catalogCreated++;
+          else console.error("[catalog mirror]", cvErr.message);
+        }
+      }
+    } catch (e) {
+      console.error("[catalog mirror] falhou:", e instanceof Error ? e.message : String(e));
+    }
 
     // Lojas reais (exclui simulações do módulo Gestão > Formação de Margem)
     const { data: stores } = await supabase
@@ -166,7 +252,7 @@ Deno.serve(withAccessLog("nfe-link-items-pos", async (req) => {
         const size = (it.parsed_size || "").toString().trim();
         const variant = `${color} ${size}`.trim().replace(/\s+/g, " ");
         const varName = `${baseName} - ${color} ${size}`.trim().replace(/\s+/g, " ");
-        const barcode = (it.ean && /^\d{8,14}$/.test(it.ean)) ? it.ean : generateEan13();
+        const barcode = barcodeByItem.get(it.id)!;
         const cost = Number(it.unit_cost) || template.cost_price || 0;
         const entryStock = isStockStore && !skippedItems.has(it.id) ? (Number(it.quantity) || 0) : 0;
         const reason = reasonByItem.get(it.id)!;
@@ -188,8 +274,10 @@ Deno.serve(withAccessLog("nfe-link-items-pos", async (req) => {
             .select("id, stock")
             .eq("store_id", store.id)
             .eq("parent_sku", parent_sku)
-            .eq("color", color)
+            .ilike("color", likeExact(color))
             .eq("size", size)
+            .order("stock", { ascending: false })
+            .limit(1)
             .maybeSingle();
           existing = (data as any) || null;
         }
@@ -254,71 +342,6 @@ Deno.serve(withAccessLog("nfe-link-items-pos", async (req) => {
       }
 
       perStore.push({ store_id: store.id, store_name: store.name, inserted, updated, errors });
-    }
-
-    // ===== Espelha as variações no CATÁLOGO (products_master + product_variants) =====
-    // Assim a variação criada pela NF-e também aparece na tela de cadastro do produto pai.
-    let catalogCreated = 0;
-    try {
-      const { data: master } = await supabase
-        .from("products_master")
-        .select("id, sku_root, name, cost_price, sale_price")
-        .eq("sku_root", parent_sku)
-        .maybeSingle();
-      if (master) {
-        for (const it of items) {
-          let color = (it.parsed_color || "").toString().trim();
-          let size = (it.parsed_size || "").toString().trim();
-          const barcode = (it.ean && /^\d{8,14}$/.test(it.ean)) ? it.ean : null;
-          const cost = Number(it.unit_cost) || master.cost_price || 0;
-
-          // GUARD: nunca criar variação sem cor + tamanho (evita "variação só GTIN")
-          if (!color || !size) {
-            console.warn(`[catalog mirror] pulando linha sem cor/tamanho (barcode=${barcode})`);
-            continue;
-          }
-
-          // Auto-detecta cor/tamanho invertidos (Tiny às vezes vem "NOME - COR - TAM")
-          const sizeIsNumeric = /^[0-9/.,\-]+$/.test(size);
-          const colorIsNumeric = /^[0-9/.,\-]+$/.test(color);
-          if (!sizeIsNumeric && colorIsNumeric) {
-            [color, size] = [size, color];
-          }
-
-          // Já existe essa variação no catálogo? (por gtin ou cor+tamanho)
-          let exists = false;
-          if (barcode) {
-            const { data } = await supabase
-              .from("product_variants").select("id")
-              .eq("master_id", master.id).eq("gtin", barcode).maybeSingle();
-            exists = !!data;
-          }
-          if (!exists && color && size) {
-            const { data } = await supabase
-              .from("product_variants").select("id")
-              .eq("master_id", master.id).eq("color", color).eq("size", size).maybeSingle();
-            exists = !!data;
-          }
-          if (exists) continue;
-
-          const vSku = `${parent_sku}-${(color || "UN").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 10) || "UN"}-${size || "U"}`;
-          const { error: cvErr } = await supabase.from("product_variants").insert({
-            master_id: master.id,
-            sku: vSku,
-            gtin: barcode,
-            color: color || null,
-            size: size || null,
-            cost_price_override: cost || null,
-            initial_stock: 0,
-            is_active: true,
-            last_sync_source: "nfe",
-          });
-          if (!cvErr) catalogCreated++;
-          else console.error("[catalog mirror]", cvErr.message);
-        }
-      }
-    } catch (e) {
-      console.error("[catalog mirror] falhou:", e instanceof Error ? e.message : String(e));
     }
 
     // Marca as linhas como vinculadas
