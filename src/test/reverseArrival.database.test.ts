@@ -37,6 +37,9 @@ describe('Trocas/Devoluções: reversa que já chegou na loja', () => {
   it('troca finalizada sai da fila', () => {
     expect(r.fila_apos_finalizar).toBe('TD-3:falta:false:1');
   });
+  it('par conferido com finalização pendente continua na fila', () => {
+    expect(r.fila_conferida).toBe('TD-3:recebido_conferencia');
+  });
   it('funções fechadas para quem não é da equipe; a lista da rotina só para o servidor', () => {
     expect(r.funcoes_fechadas).toBe('exchange_arrived_queue:false:true,exchange_reverse_states:false:true,reverse_tracking_due:false:false');
   });

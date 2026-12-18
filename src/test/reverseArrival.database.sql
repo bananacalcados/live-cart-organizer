@@ -14,6 +14,7 @@ CREATE TABLE correios_reverse_shipments(id uuid PRIMARY KEY DEFAULT gen_random_u
 CREATE TABLE gateway_refunds(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source text, source_id uuid, status text);
 CREATE TABLE vouchers(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), troca_devolucao_id uuid);
 \ir reverseArrival.migration.sql
+\ir reverseArrival.fix1.migration.sql
 CREATE TEMP TABLE results(caso text, resultado text);
 CREATE FUNCTION t_snapshot() RETURNS text LANGUAGE sql AS $$
   SELECT md5((SELECT string_agg(t.id::text || t.status || coalesce(t.pedido_novo_id::text,'') || t.estoque_movimentado::text || coalesce(t.voucher_id::text,'') || coalesce(t.gateway_refund_id::text,''), ',' ORDER BY t.id) FROM trocas_devolucoes t)
@@ -77,6 +78,9 @@ BEGIN
   -- 5) A equipe finaliza a troca 1 à mão: ela sai da fila.
   UPDATE trocas_devolucoes SET status = 'concluida' WHERE id = t1;
   INSERT INTO results VALUES ('fila_apos_finalizar', t_queue());
+  -- 6) Par conferido e finalização pendente continua na fila.
+  UPDATE trocas_devolucoes SET status = 'recebido_conferencia' WHERE id = t3;
+  INSERT INTO results VALUES ('fila_conferida', (SELECT q.codigo_devolucao || ':' || q.status FROM exchange_arrived_queue(50,0) q));
 END $$;
 INSERT INTO results VALUES ('funcoes_fechadas', (SELECT string_agg(p.proname || ':' || has_function_privilege('anon', p.oid, 'EXECUTE') || ':' || has_function_privilege('authenticated', p.oid, 'EXECUTE'), ',' ORDER BY p.proname) FROM pg_proc p WHERE p.proname IN ('reverse_tracking_due','exchange_reverse_states','exchange_arrived_queue')));
 SELECT 'RESULT_JSON:' || jsonb_object_agg(caso, resultado)::text FROM results;

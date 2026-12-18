@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { arrivedTodo, daysSince, returnedLabel, reverseSituation, stoppedLabel } from "@/lib/pos/reverseArrival";
+import { arrivedTodo, daysSince, loadReverseStates, returnedLabel, reverseSituation, stoppedLabel } from "@/lib/pos/reverseArrival";
+import { vi } from "vitest";
+
+const rpc = vi.hoisted(() => vi.fn());
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc } }));
 import { exchangeLockFor } from "@/lib/pos/exchangeReplacementLock";
 
 const NOW = Date.parse("2026-12-18T15:00:00-03:00");
@@ -59,9 +63,27 @@ describe("fila Chegaram e não foram finalizadas", () => {
     expect(arrivedTodo({ tipo: "troca", has_replacement: true, refund_state: "nao_se_aplica" }).steps).toEqual(["Conferir o par", "Finalizar a troca", "Enviar a reposição"]);
     expect(arrivedTodo({ tipo: "troca", has_replacement: false, refund_state: "nao_se_aplica" }).steps[2]).toBe("Definir a reposição");
   });
+  it("par já conferido não pede a conferência de novo", () =>
+    expect(arrivedTodo({ tipo: "troca", status: "recebido_conferencia", has_replacement: true, refund_state: "nao_se_aplica" }).steps).toEqual(["Finalizar a troca", "Enviar a reposição"]));
   it("mostra o que voltou e há quantos dias está parado", () => {
     expect(returnedLabel([{ nome: "Tênis Branco", tamanho: "36", sku: "x", qtd: 1 }, { nome: "Sandália", tamanho: null, sku: null, qtd: 2 }])).toBe("Tênis Branco · Tam 36 + 2× Sandália");
     expect(stoppedLabel("2026-11-18T10:00:00-03:00", NOW)).toBe("Parado há 30 dias");
     expect(stoppedLabel("2026-12-18T08:00:00-03:00", NOW)).toBe("Chegou hoje");
+  });
+});
+
+describe("leitura da situação da reversa em listas grandes", () => {
+  it("500 pedidos vão em blocos de 200 e nenhuma troca fica sem o aviso", async () => {
+    rpc.mockReset();
+    rpc.mockImplementation(async (_n: string, a: { p_replacement_sale_ids: string[] }) => ({ data: a.p_replacement_sale_ids.filter((id) => id === "s450" || id === "s3").map((id) => ({ td_id: `t-${id}`, pedido_novo_id: id })), error: null }));
+    const rows = await loadReverseStates({ replacementSaleIds: Array.from({ length: 500 }, (_, i) => `s${i}`) });
+    expect(rpc).toHaveBeenCalledTimes(3);
+    expect(rpc.mock.calls.map((c) => c[1].p_replacement_sale_ids.length)).toEqual([200, 200, 100]);
+    expect(rows.map((r) => r.pedido_novo_id).sort()).toEqual(["s3", "s450"]);
+  });
+  it("falha em um bloco derruba a leitura inteira, para a tela cair na trava de sempre", async () => {
+    rpc.mockReset();
+    rpc.mockResolvedValueOnce({ data: [], error: null }).mockResolvedValueOnce({ data: null, error: new Error("fora do ar") });
+    await expect(loadReverseStates({ replacementSaleIds: Array.from({ length: 300 }, (_, i) => `s${i}`) })).rejects.toThrow("fora do ar");
   });
 });

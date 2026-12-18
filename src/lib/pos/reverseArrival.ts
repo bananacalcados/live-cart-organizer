@@ -48,13 +48,24 @@ export function reverseSituation(row: StateInput, now: number = Date.now()): Rev
 }
 
 /** Uma leitura para a página inteira (por troca ou pela venda de reposição); nunca por cartão. */
+export const REVERSE_STATES_CHUNK = 200;
 export async function loadReverseStates(input: { tdIds?: string[]; replacementSaleIds?: string[] }): Promise<ReverseStateRow[]> {
-  const tdIds = [...new Set(input.tdIds || [])].slice(0, 200);
-  const saleIds = [...new Set(input.replacementSaleIds || [])].slice(0, 200);
+  const tdIds = [...new Set(input.tdIds || [])];
+  const saleIds = [...new Set(input.replacementSaleIds || [])];
   if (!tdIds.length && !saleIds.length) return [];
-  const { data, error } = await supabase.rpc("exchange_reverse_states", { p_td_ids: tdIds.length ? tdIds : null, p_replacement_sale_ids: saleIds.length ? saleIds : null } as never);
-  if (error) throw error;
-  return (data || []) as ReverseStateRow[];
+  // O servidor aceita 200 por chamada: listas maiores vão em blocos, para nenhuma troca ficar sem o aviso.
+  const calls: { p_td_ids: string[] | null; p_replacement_sale_ids: string[] | null }[] = [];
+  for (let i = 0; i < Math.max(tdIds.length, saleIds.length); i += REVERSE_STATES_CHUNK) {
+    const t = tdIds.slice(i, i + REVERSE_STATES_CHUNK), v = saleIds.slice(i, i + REVERSE_STATES_CHUNK);
+    calls.push({ p_td_ids: t.length ? t : null, p_replacement_sale_ids: v.length ? v : null });
+  }
+  const pages = await Promise.all(calls.map(async (args) => {
+    const { data, error } = await supabase.rpc("exchange_reverse_states", args as never);
+    if (error) throw error;
+    return (data || []) as ReverseStateRow[];
+  }));
+  const seen = new Set<string>();
+  return pages.flat().filter((r) => !seen.has(r.td_id) && !!seen.add(r.td_id));
 }
 
 // ---- Fila "Chegaram e não foram finalizadas" ----
@@ -75,8 +86,9 @@ export async function loadArrivedQueue(offset = 0, limit = ARRIVED_PAGE): Promis
 export const loadArrivedCount = async () => (await loadArrivedQueue(0, 1)).total;
 
 /** O que a equipe ainda precisa fazer, em ordem. `alert` = destacar (falta estornar). */
-export function arrivedTodo(row: Pick<ArrivedRow, "tipo" | "has_replacement" | "refund_state">): { steps: string[]; alert: string | null } {
-  const steps = ["Conferir o par"];
+export function arrivedTodo(row: Pick<ArrivedRow, "tipo" | "has_replacement" | "refund_state"> & { status?: string }): { steps: string[]; alert: string | null } {
+  // Par já conferido e finalização pendente: não pede a conferência de novo.
+  const steps = row.status === "recebido_conferencia" ? [] : ["Conferir o par"];
   if (row.tipo === "devolucao") {
     if (row.refund_state === "falta") return { steps: [...steps, "Finalizar a devolução", "Estornar a cliente"], alert: "FALTA ESTORNAR" };
     if (row.refund_state === "em_andamento") return { steps: [...steps, "Finalizar a devolução", "Estorno pedido, aguardando conclusão"], alert: null };
