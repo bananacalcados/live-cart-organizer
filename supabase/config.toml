@@ -369,3 +369,6 @@ verify_jwt = false
 
 [functions.campanha-oferta-cancelar-pix]
 verify_jwt = false
+
+[functions.photo-ai-job-done]
+verify_jwt = false
