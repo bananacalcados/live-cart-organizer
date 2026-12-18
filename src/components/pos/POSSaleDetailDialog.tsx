@@ -1647,7 +1647,7 @@ export function POSSaleDetailDialog({ sale, onClose, customer, items, sellerName
                     <Printer className="h-4 w-4" /> Imprimir etiqueta
                   </Button>
                 ) : (
-                  <ExpCorreiosShipmentPanel saleId={sale.id} printOnly />
+                  <ExpCorreiosShipmentPanel saleId={sale.id} printOnly remainderPending={packages.length > 0 && remainingFromPackages((items || []) as any[], packages).length > 0} />
                 )}
               </div>
             )}

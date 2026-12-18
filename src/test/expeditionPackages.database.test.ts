@@ -57,6 +57,15 @@ describe('Expedição: envio em mais de um pacote', () => {
     expect(r.leitura_do_envio).toBe('1:JT888031119705,2:JT888031119999,2:JT888031119999');
     expect(r.leitura_sem_pacote).toBe('0');
   });
+  it('envio de 2 pacotes reaberto volta a concluir com o próprio código, e o histórico desfeito fica registrado', () => {
+    expect(r.reaberto).toBe('conferencia|BB222222222BR|aberta|nenhum|true|true|1');
+    expect(r.reaberto_conclui_com_B).toBe('passou');
+    expect(r.reaberto_estado).toBe('concluido|BB222222222BR|finalizada|nenhum');
+  });
+  it('registros de pacote não rodam fora da conclusão ou da reabertura do envio', () => {
+    expect(r.registro_direto).toContain('apenas pela conclusão do envio');
+    expect(r.desfazer_direto).toContain('apenas pela reabertura do envio');
+  });
   it('tabela e funções fechadas para visitante; a equipe só lê', () => {
     expect(r.tabela_fechada).toBe('false|false|true');
     expect(r.funcoes_fechadas).toBe('_expedition_record_package:false:true,correios_shipment_cancel_tracking:false:false');

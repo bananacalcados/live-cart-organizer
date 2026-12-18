@@ -216,7 +216,8 @@ export function MobileExpedition({ storeId: _userStore }: { storeId: string }) {
       const [{ data, error }, packages] = await Promise.all([
         supabase.from("trocas_devolucoes").select("pedido_novo_id,codigo_devolucao,status,modo_expedicao")
           .in("pedido_novo_id", rows.map(o => o.id)).not("status", "in", "(cancelada,concluida)"),
-        loadShipmentPackages(rows.map(o => o.id)),
+        // O histórico de pacotes é complemento: se a leitura falhar, a fila continua funcionando.
+        loadShipmentPackages(rows.map(o => o.id)).catch(() => ({} as Record<string, ShipmentPackage[]>)),
       ]);
       if (error) throw error;
       const locks = buildExchangeLocks(data || []);

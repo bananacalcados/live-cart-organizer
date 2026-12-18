@@ -14,7 +14,7 @@ import { packageDay, packageLabel } from '@/lib/pos/salePackages';
 
 export interface CorreiosShipment { id: string; codigo_objeto: string | null; servico_nome: string | null; status: string; error_message: string | null; combined_url?: string | null; label_url?: string | null; thermal_url?: string | null; thermal_label_url?: string | null; a4_url?: string | null; own_url?: string | null; own_a4_url?: string | null; sale_ids?: string[]; /** Pacote que já saiu: fica só para consulta. */ dispatched_at?: string | null; package_seq?: number | null }
 interface Summary { ok: boolean; problems: string[]; summary: { pacote?: number; restante?: boolean; remetente?: { nome: string; cnpj: string }; servico: string; price: number; package: { peso_g: number; c: number; l: number; a: number }; nfes: { numero: string; chave: string }[]; destinatario: { nome: string; endereco: Record<string, string> } } }
-interface Props { saleId: string; refreshKey?: unknown; onTracking?: (code: string) => void; printOnly?: boolean; /** Data em que o envio foi concluído: reimprimir pede confirmação. */ finishedAt?: string | null; /** Só mostra o que já existe (para cancelar a pré-postagem); nunca oferece gerar etiqueta. */ cancelOnly?: boolean; /** Quantos pacotes deste envio já saíram (envio parcial): a etiqueta a gerar é a do pacote seguinte. */ packagesSent?: number }
+interface Props { saleId: string; refreshKey?: unknown; onTracking?: (code: string) => void; printOnly?: boolean; /** Data em que o envio foi concluído: reimprimir pede confirmação. */ finishedAt?: string | null; /** Só mostra o que já existe (para cancelar a pré-postagem); nunca oferece gerar etiqueta. */ cancelOnly?: boolean; /** Quantos pacotes deste envio já saíram (envio parcial): a etiqueta a gerar é a do pacote seguinte. */ packagesSent?: number; /** Ainda há produto deste pedido para enviar: a etiqueta de pacote que já saiu nunca é oferecida para imprimir. */ remainderPending?: boolean }
 /** Confirmação síncrona (mantém o clique que abre a aba de impressão). */
 export function reprintWarning(finishedAt?: string | null) {
   const day = finishedAt ? new Date(finishedAt).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }) : null;
@@ -26,7 +26,7 @@ export function confirmReprintOfFinishedShipment(finishedAt?: string | null) {
 }
 const STATUS: Record<string, string> = { criada: 'Pré-postagem criada', rotulo_emitido: 'Etiqueta emitida', postada: 'Postada' };
 
-export function ExpCorreiosShipmentPanel({ saleId, refreshKey, onTracking, printOnly, finishedAt, cancelOnly, packagesSent = 0 }: Props) {
+export function ExpCorreiosShipmentPanel({ saleId, refreshKey, onTracking, printOnly, finishedAt, cancelOnly, packagesSent = 0, remainderPending = false }: Props) {
   const [shipment, setShipment] = useState<CorreiosShipment | null>(null);
   // Etiquetas de pacotes que já saíram: só consulta, sem reimprimir nem cancelar.
   const [sent, setSent] = useState<CorreiosShipment[]>([]);
@@ -46,13 +46,13 @@ export function ExpCorreiosShipmentPanel({ saleId, refreshKey, onTracking, print
       if (!alive) return;
       const list = ((s.data || []) as unknown as CorreiosShipment[]);
       // A etiqueta em uso é a que ainda não saiu; no envio já concluído (reimpressão), a mais recente.
-      const current = list.find((row) => !row.dispatched_at) || (printOnly ? list[0] : null) || null;
+      const current = list.find((row) => !row.dispatched_at) || (printOnly && !remainderPending ? list[0] : null) || null;
       setShipment(current);
       setSent(list.filter((row) => row.dispatched_at && row.id !== current?.id).sort((a, b) => (a.package_seq || 0) - (b.package_seq || 0)));
       setCorreiosSelected((q.data?.selected_option as any)?.source === 'correios');
     });
     return () => { alive = false; };
-  }, [saleId, refreshKey]);
+  }, [saleId, refreshKey, remainderPending]);
 
   const run = async <T,>(fn: () => Promise<T>) => { if (busy) return; setBusy(true); setError(''); try { return await fn(); } catch (e) { setError(e instanceof Error ? e.message : 'Falha'); } finally { setBusy(false); } };
   const apply = (s: CorreiosShipment) => { setShipment(s); if (s.codigo_objeto) onTracking?.(s.codigo_objeto); if (s.error_message) setError(s.error_message); };
@@ -75,7 +75,7 @@ export function ExpCorreiosShipmentPanel({ saleId, refreshKey, onTracking, print
   });
   const cancel = () => run(async () => { if (!shipment) return; const r = await freightCall<{ shipment: CorreiosShipment }>('correios-shipment', { action: 'cancel', shipment_id: shipment.id, reason }); setShipment(null); onTracking?.(''); setCancelOpen(false); setReason(''); toast.success(r.shipment.status === 'cancelada' ? 'Pré-postagem cancelada' : 'Atualizado'); });
 
-  if (printOnly && !shipment) return <p className="rounded-md border border-border p-3 text-sm text-muted-foreground">Este envio não tem etiqueta Correios do contrato no sistema (mototaxi, retirada ou transportadora avulsa).</p>;
+  if (printOnly && !shipment && !sent.length) return <p className="rounded-md border border-border p-3 text-sm text-muted-foreground">Este envio não tem etiqueta Correios do contrato no sistema (mototaxi, retirada ou transportadora avulsa).</p>;
   if (!shipment && !sent.length && (cancelOnly || !correiosSelected)) return null;
   const sentCount = Math.max(packagesSent, sent.length ? Math.max(...sent.map((row) => row.package_seq || 1)) : 0);
   const currentSeq = shipment ? (shipment.package_seq || (sentCount && !shipment.dispatched_at ? sentCount + 1 : null)) : (sentCount ? sentCount + 1 : null);
@@ -83,6 +83,7 @@ export function ExpCorreiosShipmentPanel({ saleId, refreshKey, onTracking, print
   return <div className="space-y-3 rounded-md border border-border p-3">
     {confirmDialog}
     <p className="font-bold flex items-center gap-2"><Tag className="h-4 w-4" />Correios (contrato)</p>
+    {printOnly && !shipment && sent.length > 0 && <p className="text-sm font-semibold">A etiqueta do que falta enviar ainda não foi gerada. Ela é gerada na Conferência da Expedição.</p>}
     {sent.map((row) => <div key={row.id} className="rounded-md border border-border bg-muted/40 p-3 text-sm" aria-label={`Etiqueta do ${packageLabel(row.package_seq || 1)}`}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-black">{packageLabel(row.package_seq || 1)}</span>
@@ -92,10 +93,10 @@ export function ExpCorreiosShipmentPanel({ saleId, refreshKey, onTracking, print
       </div>
       <p className="mt-1 text-muted-foreground">Este pacote já saiu. A etiqueta dele fica guardada só para consulta: não imprime de novo e não cancela.</p>
     </div>)}
-    {currentLabel && (shipment || correiosSelected) && <p className="text-base font-black">{currentLabel}</p>}
-    {currentLabel && !shipment && !correiosSelected && !cancelOnly && <p className="text-sm font-semibold">{currentLabel}: faça a cotação do que falta enviar (peso e medidas) e escolha os Correios para gerar a etiqueta nova.</p>}
+    {currentLabel && (shipment || (correiosSelected && !printOnly)) && <p className="text-base font-black">{currentLabel}</p>}
+    {currentLabel && !shipment && !correiosSelected && !cancelOnly && !printOnly && <p className="text-sm font-semibold">{currentLabel}: faça a cotação do que falta enviar (peso e medidas) e escolha os Correios para gerar a etiqueta nova.</p>}
     {error && <p role="alert" className="text-sm text-destructive break-words">{error}</p>}
-    {!shipment && !preview && !cancelOnly && correiosSelected && <Button onClick={() => openPreview()} disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Tag className="h-4 w-4 mr-2" />}{currentLabel ? `Gerar etiqueta do ${packageLabel(currentSeq!)}` : 'Gerar etiqueta Correios'}</Button>}
+    {!shipment && !preview && !cancelOnly && !printOnly && correiosSelected && <Button onClick={() => openPreview()} disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Tag className="h-4 w-4 mr-2" />}{currentLabel ? `Gerar etiqueta do ${packageLabel(currentSeq!)}` : 'Gerar etiqueta Correios'}</Button>}
     {!shipment && preview && !preview.summary.servico && <div className="space-y-2 text-sm">
       {preview.problems.map((p) => <p key={p} role="alert" className="text-destructive break-words">{p}</p>)}
       <Button variant="outline" onClick={() => setPreview(null)} disabled={busy}>Voltar</Button>

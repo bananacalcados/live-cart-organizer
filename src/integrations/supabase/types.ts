@@ -35272,6 +35272,10 @@ export type Database = {
         }
         Returns: number
       }
+      _expedition_void_packages: {
+        Args: { p_sale: string }
+        Returns: undefined
+      }
       _group_draft_owner: { Args: { p_id: string }; Returns: string }
       _group_draft_signature: { Args: { p_id: string }; Returns: string }
       _ig_handle_clean: { Args: { p: string }; Returns: string }

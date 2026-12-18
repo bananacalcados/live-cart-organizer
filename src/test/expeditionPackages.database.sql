@@ -24,6 +24,7 @@ CREATE TABLE shipment_simulations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
 \ir expeditionShipmentGuards.fix1.migration.sql
 \ir expeditionPackages.migration.sql
 \ir expeditionPackages.rpc.migration.sql
+\ir expeditionPackages.fix1.migration.sql
 CREATE TEMP TABLE results(caso text, resultado text);
 CREATE FUNCTION t_try(q text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN EXECUTE q; RETURN 'passou'; EXCEPTION WHEN others THEN RETURN 'bloqueado: ' || SQLERRM; END $$;
 CREATE FUNCTION t_call(p_sales uuid[], p_items uuid[], p_mode text, p_target text, p_ship jsonb) RETURNS jsonb LANGUAGE sql AS $$
@@ -121,6 +122,14 @@ DO $$ DECLARE g uuid := gen_random_uuid(); a uuid; b uuid; c uuid; d uuid; e uui
   INSERT INTO results VALUES ('terceiro_com_codigo_do_segundo', t_finish(ARRAY[e], ARRAY[iz], 'EE000000002BR'));
   INSERT INTO results VALUES ('terceiro_pacote', t_finish(ARRAY[e], ARRAY[iz], 'EE000000003BR'));
   INSERT INTO results VALUES ('tres_pacotes', t_state(e) || ' :: ' || t_pkgs(e));
+  -- 8) Reabrir um envio de 2 pacotes já concluído: volta para a conferência e conclui de novo com o próprio código.
+  PERFORM t_call(ARRAY[a], ARRAY[]::uuid[], 'bulk_back', 'conferencia', '{}');
+  INSERT INTO results VALUES ('reaberto', t_state(a) || '|' || t_pkgs(a) || '|' || (SELECT (dispatched_at IS NULL)::text FROM correios_shipments WHERE id = s2) || '|' || (SELECT (dispatched_at IS NOT NULL)::text FROM correios_shipments WHERE id = s1) || '|' || (SELECT count(*) FROM pos_expedition_events WHERE sale_id = a AND kind = 'reopen' AND details ? 'packages_voided'));
+  INSERT INTO results VALUES ('reaberto_conclui_com_B', t_finish(ARRAY[a], ARRAY[ia1, ia2], 'BB222222222BR', 'false'));
+  INSERT INTO results VALUES ('reaberto_estado', t_state(a) || '|' || t_pkgs(a));
+  -- 9) Chamada direta dos registros de pacote, fora da conclusão, é recusada.
+  INSERT INTO results VALUES ('registro_direto', t_try(format('SELECT _expedition_record_package(ARRAY[%L]::uuid[], %L::jsonb, %L::jsonb, %L, true)', c, '[]', '{}', 'XX999999999BR')));
+  INSERT INTO results VALUES ('desfazer_direto', t_try(format('SELECT _expedition_void_packages(%L)', e)));
 END $$;
 INSERT INTO results VALUES ('funcoes_fechadas', (SELECT string_agg(p.proname || ':' || has_function_privilege('anon', p.oid, 'EXECUTE') || ':' || has_function_privilege('authenticated', p.oid, 'EXECUTE'), ',' ORDER BY p.proname) FROM pg_proc p WHERE p.proname IN ('_expedition_record_package','correios_shipment_cancel_tracking')));
 INSERT INTO results VALUES ('tabela_fechada', has_table_privilege('anon', 'pos_sale_packages', 'SELECT')::text || '|' || has_table_privilege('authenticated', 'pos_sale_packages', 'INSERT')::text || '|' || (SELECT relrowsecurity::text FROM pg_class WHERE relname = 'pos_sale_packages'));
