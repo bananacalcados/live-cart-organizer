@@ -18,7 +18,13 @@ type TrackingData = {
   delivery_estimate?: DeliveryEstimate | null;
   delivery_estimate_pending?: boolean;
   events: Ev[];
+  /** Pedido enviado em mais de um pacote: cada pacote com os produtos e as próprias movimentações. */
+  packages?: PublicPackage[] | null;
+  remaining_items?: PackageItem[] | null;
+  remaining_label?: string | null;
 };
+type PackageItem = { name: string; detail: string; qty: number };
+type PublicPackage = { number: number; label: string; status: string; shipped_at: string; delivered_at: string | null; items: PackageItem[]; events: { title: string; detail?: string; at: string }[] };
 
 const fmtDate = (dateOnly: string) => new Date(`${dateOnly}T12:00:00`).toLocaleDateString('pt-BR', {
   day: '2-digit', month: '2-digit', year: 'numeric',
@@ -163,6 +169,52 @@ export default function PublicTracking() {
           <div className="bg-card border rounded-lg p-6 text-center">
             <p className="text-base font-semibold text-primary">Entrega em Valadares, MG</p>
           </div>
+        )}
+
+        {data && !loading && !data.local_delivery && !!data.packages?.length && (
+          <section aria-label="Pacotes do pedido" className="mb-6 space-y-3">
+            <div className="rounded-lg border border-primary/40 bg-primary/5 p-4">
+              <p className="text-base font-semibold text-foreground">Seu pedido está indo em mais de um pacote</p>
+              <p className="text-sm text-muted-foreground">Cada pacote tem o seu próprio andamento. Veja abaixo o que vai em cada um.</p>
+            </div>
+            {data.packages.map((pkg) => (
+              <article key={pkg.number} className="bg-card border rounded-lg p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-bold text-foreground">{pkg.label}</h2>
+                  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${pkg.delivered_at ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}>{pkg.status}</span>
+                </div>
+                <ul className="mt-2 space-y-1">
+                  {pkg.items.map((item, i) => (
+                    <li key={i} className="break-words text-sm text-foreground">{item.qty}x {item.name}{item.detail ? ` · ${item.detail}` : ''}</li>
+                  ))}
+                </ul>
+                <ol className="mt-3 space-y-2 border-t pt-3">
+                  {pkg.events.map((e, i) => (
+                    <li key={i} className="flex gap-3">
+                      <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${i === 0 ? 'bg-primary' : 'bg-muted-foreground/40'}`} />
+                      <div className="min-w-0">
+                        <p className={`text-sm font-semibold ${i === 0 ? 'text-primary' : 'text-foreground'}`}>{e.title}</p>
+                        {e.detail && <p className="text-sm text-muted-foreground">{e.detail}</p>}
+                        <p className="text-xs text-muted-foreground">{fmt(e.at)}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </article>
+            ))}
+            {!!data.remaining_items?.length && (
+              <article className="rounded-lg border-2 border-dashed border-border bg-card p-4">
+                <h2 className="text-base font-bold text-foreground">{data.remaining_label || 'Próximo pacote — aguardando produto'}</h2>
+                <ul className="mt-2 space-y-1">
+                  {data.remaining_items.map((item, i) => (
+                    <li key={i} className="break-words text-sm text-foreground">{item.qty}x {item.name}{item.detail ? ` · ${item.detail}` : ''}</li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-sm text-muted-foreground">Assim que este pacote sair, o andamento dele aparece aqui.</p>
+              </article>
+            )}
+            <h2 className="pt-2 text-sm font-semibold text-muted-foreground">Histórico do pedido</h2>
+          </section>
         )}
 
         {data && !loading && !data.local_delivery && (

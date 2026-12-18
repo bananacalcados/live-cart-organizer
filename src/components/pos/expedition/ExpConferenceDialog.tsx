@@ -24,6 +24,8 @@ import { ExpOrder, brl, isCarrierWithTracking, isMototaxi, isPickup, trackingLin
 import { ExpShippingFields, ShippingFieldsValue } from "./ExpShippingFields";
 import { ExpFreightQuotePanel } from "./ExpFreightQuotePanel";
 import { ExpCorreiosShipmentPanel } from "./ExpCorreiosShipmentPanel";
+import { PackageHistory } from "./PackageHistory";
+import { type ShipmentPackage, loadShipmentPackages, nextPackageLabel, packageLabel, packageWithCode, remainingItems, withPackagesNote } from "@/lib/pos/salePackages";
 import { correiosTrackingUrl } from "@/lib/correiosTracking";
 import { ExpOrderEditDialog } from "./ExpOrderEditDialog";
 import { ExpTrackingTemplateEditor, TrackingTemplate } from "./ExpTrackingTemplateEditor";
@@ -177,26 +179,25 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
   const [emitting, setEmitting] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
-  // Envio parcial anterior: o restante sai sem rastreio herdado e precisa de etiqueta nova.
-  const [partialShipment, setPartialShipment] = useState<{ tracking: string | null; date: string | null } | null>(null);
+  // Pacotes que já saíram deste envio (envio parcial): o restante sai sem rastreio herdado e precisa de etiqueta nova.
+  const [packages, setPackages] = useState<ShipmentPackage[]>([]);
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    // Envio unificado: o parcial pode ter sido registrado em outro pedido do grupo (o que saiu primeiro).
-    const saleIds = order.expedition_group_id
-      ? supabase.from("pos_sales").select("id").eq("expedition_group_id", order.expedition_group_id).limit(100)
-          .then(({ data }) => [...new Set([...groupIds, ...((data || []) as { id: string }[]).map((row) => row.id)])])
-      : Promise.resolve(groupIds);
-    saleIds.then((ids) => supabase.from("pos_expedition_events").select("details").in("sale_id", ids).eq("kind", "partial_shipment")
-      .order("created_at", { ascending: false }).limit(1).maybeSingle())
-      .then(({ data }) => {
-        if (!alive) return;
-        const d = (data?.details || null) as { tracking?: string | null; date?: string | null } | null;
-        setPartialShipment(d ? { tracking: d.tracking || null, date: d.date || null } : null);
-        if (d?.tracking) setTracking((current) => (current.trim().toUpperCase() === String(d.tracking).trim().toUpperCase() ? "" : current));
+    // Uma leitura só: o servidor já inclui os pacotes dos outros pedidos do mesmo envio unificado.
+    loadShipmentPackages([order.id]).then((map) => {
+      if (!alive) return;
+      const list = map[order.id] || [];
+      setPackages(list);
+      // O campo não começa com o código de um pacote que já saiu.
+      if (list.length) setTracking((current) => {
+        if (!packageWithCode(list, current)) return current;
+        setTrackingUrl("");
+        return "";
       });
+    }).catch(() => { if (alive) setPackages([]); });
     return () => { alive = false; };
-  }, [open, groupIds, order.expedition_group_id]);
+  }, [open, order.id]);
   const finishLock = useRef(false); // trava imediata: o estado só desabilita o botão no próximo render
   const [sendingWa, setSendingWa] = useState(false);
   const [numbers, setNumbers] = useState<UazapiNumberOption[]>([]);
@@ -467,7 +468,8 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
     if (!tpl) return toast.error("Nenhuma mensagem de rastreio cadastrada");
     setSendingWa(true);
     try {
-      const message = renderTrackingMessage(tpl.body, trackingValues).trim();
+      // Pedido em mais de um pacote: a cliente recebe os códigos de todos, nunca só o último.
+      const message = withPackagesNote(renderTrackingMessage(tpl.body, trackingValues).trim(), packages, tracking);
       // Grava antes de enviar: se o código já estiver em outro envio, o banco recusa e a cliente não recebe código errado.
       const { error: saveError } = await supabase
         .from("pos_sales")
@@ -544,15 +546,7 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
         </DialogHeader>
 
         <div className="space-y-5">
-          {partialShipment && (
-            <div className="rounded-xl border-2 border-destructive bg-destructive/10 p-4">
-              <p className="text-lg font-black">Restante a enviar</p>
-              <p className="text-sm font-semibold">
-                Parte deste pedido já saiu{partialShipment.date ? ` em ${partialShipment.date}` : ""}
-                {partialShipment.tracking ? ` com o rastreio ${partialShipment.tracking}` : ""}. Este restante precisa de etiqueta e rastreio novos: o código anterior não é aceito.
-              </p>
-            </div>
-          )}
+          {packages.length > 0 && <PackageHistory packages={packages} remaining={remainingItems(order.items)} remainingReady />}
           {/* Bipagem */}
           <div className="rounded-xl border-2 border-exp-check/40 p-4">
             <p className="text-lg font-black mb-2">1. Bipagem dos itens</p>
@@ -773,14 +767,17 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
                 setFreightRefresh((n) => n + 1);
                 onRefresh?.();
               }} />
-              {open && <ExpCorreiosShipmentPanel saleId={order.id} refreshKey={freightRefresh} onTracking={(code) => { setTracking(code); setTrackingUrl(correiosTrackingUrl(code)); onRefresh?.(); }} />}
+              {open && <ExpCorreiosShipmentPanel saleId={order.id} refreshKey={freightRefresh} packagesSent={packages.length ? packages[packages.length - 1].seq : 0} onTracking={(code) => { setTracking(code); setTrackingUrl(code ? correiosTrackingUrl(code) : ""); onRefresh?.(); }} />}
               </>
             )}
             {!isMototaxi(carrier) && !isPickup(carrier) && (
               <div className="grid md:grid-cols-2 gap-3">
                 <div>
-                  <Label className="text-base font-bold">Código de rastreio</Label>
+                  <Label className="text-base font-bold">{packages.length ? `Código de rastreio do ${packageLabel(packages[packages.length - 1].seq + 1)}` : "Código de rastreio"}</Label>
                   <Input value={tracking} onChange={(e) => setTracking(e.target.value)} className="h-12 text-base" placeholder="Ex: AA123456789BR" />
+                  {packages.length > 0 && (packageWithCode(packages, tracking)
+                    ? <p role="alert" className="mt-1 text-sm font-semibold text-destructive">Este é o código do {packageWithCode(packages, tracking)!.label}, que já saiu. O {nextPackageLabel(packages[packages.length - 1].seq)} precisa de código novo.</p>
+                    : <p className="mt-1 text-sm text-muted-foreground">Código novo, da etiqueta deste pacote. O do pacote que já saiu não é aceito.</p>)}
                 </div>
                 <div>
                   <Label className="text-base font-bold">Prazo de entrega (dias úteis)</Label>

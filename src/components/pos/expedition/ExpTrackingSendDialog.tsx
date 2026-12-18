@@ -12,6 +12,7 @@ import { ExpOrder, brl, trackingLink } from "./expeditionTypes";
 import { ExpTrackingTemplateEditor, TrackingTemplate } from "./ExpTrackingTemplateEditor";
 import { TrackingVarValues, formatShippingAddress, renderTrackingMessage } from "@/lib/pos/trackingMessage";
 import { sendTrackingWhatsApp } from "@/lib/pos/trackingSend";
+import { type ShipmentPackage, loadShipmentPackages, withPackagesNote } from "@/lib/pos/salePackages";
 
 interface UazapiNumberOption {
   id: string;
@@ -108,8 +109,17 @@ export function ExpTrackingSendDialog({ order, open, onOpenChange }: Props) {
     [order, carrier, deliveryDays, tracking, trackingUrl],
   );
 
+  // Pedido em mais de um pacote: a mensagem leva os códigos de todos os pacotes.
+  const [packages, setPackages] = useState<ShipmentPackage[]>([]);
+  useEffect(() => {
+    if (!open || !order?.id) return;
+    let alive = true;
+    loadShipmentPackages([order.id]).then((map) => { if (alive) setPackages(map[order.id] || []); }).catch(() => { if (alive) setPackages([]); });
+    return () => { alive = false; };
+  }, [open, order?.id]);
+
   const tpl = templates.find((t) => t.id === templateId) || templates[0];
-  const preview = tpl ? renderTrackingMessage(tpl.body, values).trim() : "";
+  const preview = tpl ? withPackagesNote(renderTrackingMessage(tpl.body, values).trim(), packages, tracking) : "";
 
   const send = async () => {
     if (!order) return;

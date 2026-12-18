@@ -56,6 +56,8 @@ import { useCanRefund } from "@/hooks/useCanRefund";
 import { countChargebacksNeedingAction } from "@/lib/chargebacks";
 import { freightDate, freightCall } from "@/lib/saleFreight";
 import { ExpCorreiosShipmentPanel, confirmReprintOfFinishedShipment } from "./ExpCorreiosShipmentPanel";
+import { PackageHistory } from "./PackageHistory";
+import { type ShipmentPackage, loadShipmentPackages, packageWithCode, partialBadgeText, remainingItems, remainingPairs } from "@/lib/pos/salePackages";
 import { Printer, ClipboardList } from "lucide-react";
 import { getCorreiosLabelFormat, saveCorreiosLabelFormat, normalizeCorreiosLabelFormat, CORREIOS_LABEL_FORMATS, type CorreiosLabelFormat } from '@/lib/correiosLabelFormat';
 import { reserveCorreiosPrintTab, printCorreiosLabel } from '@/lib/openCorreiosLabel';
@@ -171,6 +173,8 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
   const [freightDates, setFreightDates] = useState<Record<string,string>>({});
   const [freightSummaries, setFreightSummaries] = useState<Record<string,{ cheapest:any; selected:any }>>({});
   const [correiosShipments, setCorreiosShipments] = useState<Record<string,{ id:string; codigo_objeto:string|null; status:string }>>({});
+  // Pacotes já enviados de cada pedido visível (envio parcial): uma leitura para a lista inteira.
+  const [shipmentPackages, setShipmentPackages] = useState<Record<string, ShipmentPackage[]>>({});
   const [printingBatch, setPrintingBatch] = useState(false);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
@@ -335,10 +339,12 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
       setOrders((current) => JSON.stringify(current) === JSON.stringify(rows) ? current : rows);
       const visibleIds = rows.slice(0, 100).map((row) => row.id);
       if (visibleIds.length) {
-        const [{ data: dates, error: datesError }, { data: ships, error: shipsError }] = await Promise.all([
+        const [{ data: dates, error: datesError }, { data: ships, error: shipsError }, packs] = await Promise.all([
           supabase.rpc("latest_sale_freight_summaries" as any, { p_sale_ids: visibleIds }),
-          supabase.from("correios_shipments").select("id,sale_ids,codigo_objeto,status").overlaps("sale_ids", visibleIds).not("status", "in", "(cancelada,erro)").limit(200),
+          supabase.from("correios_shipments").select("id,sale_ids,codigo_objeto,status,dispatched_at").overlaps("sale_ids", visibleIds).not("status", "in", "(cancelada,erro)").order("created_at").limit(200),
+          loadShipmentPackages(visibleIds).catch(() => null),
         ]);
+        if (packs) setShipmentPackages((current) => JSON.stringify(current) === JSON.stringify(packs) ? current : packs);
         if (!datesError) {
           const next: Record<string,string> = {}, sums: Record<string,{ cheapest:any; selected:any }> = {};
           for (const date of (dates || []) as { sale_id:string; quoted_at:string; cheapest:any; selected:any }[]) { next[date.sale_id] = date.quoted_at; sums[date.sale_id] = { cheapest: date.cheapest, selected: date.selected }; }
@@ -347,10 +353,11 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
         }
         if (!shipsError) {
           const map: Record<string,{ id:string; codigo_objeto:string|null; status:string }> = {};
-          for (const sh of (ships || []) as any[]) for (const id of sh.sale_ids) map[id] = { id: sh.id, codigo_objeto: sh.codigo_objeto, status: sh.status };
+          // Etiqueta de pacote que já saiu não é a etiqueta em uso: fica fora do selo e da impressão em lote.
+          for (const sh of (ships || []) as any[]) if (!sh.dispatched_at || stage === "concluido") for (const id of sh.sale_ids) map[id] = { id: sh.id, codigo_objeto: sh.codigo_objeto, status: sh.status };
           setCorreiosShipments((current) => JSON.stringify(current) === JSON.stringify(map) ? current : map);
         }
-      } else { setFreightDates({}); setFreightSummaries({}); setCorreiosShipments({}); }
+      } else { setFreightDates({}); setFreightSummaries({}); setCorreiosShipments({}); setShipmentPackages({}); }
       // Reduções de valor ativas dos pedidos visíveis (1 consulta, IN único).
       const ids = rows.map((r) => r.id).slice(0, 500);
       if (ids.length) {
@@ -1317,7 +1324,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
         )}
         {stage === "aguardando" && !loading && (
           <>
-            <ExpWaitingPanel storeId={effectiveStore} onRefresh={() => void load()} reloadKey={orders.length} />
+            <ExpWaitingPanel storeId={effectiveStore} onRefresh={() => void load()} reloadKey={orders.length} packagesBySale={shipmentPackages} />
             <p className="text-base font-black text-pos-text uppercase pt-2">
               Pedidos parados nesta etapa ({filtered.length})
             </p>
@@ -1389,6 +1396,11 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                           {freightDates[o.id] && <div className="flex flex-wrap items-center gap-2 mb-2"><span className="text-sm text-muted-foreground">Última cotação: {freightDate(freightDates[o.id])}</span>{stage === "conferencia" && !isStorePickupOrder(o) && !/motot[aá]xi/i.test(o.shipping_carrier || "") && <Button size="sm" variant="outline" onClick={(event) => { event.stopPropagation(); setConferenceOrder(o); }}><RefreshCw className="h-3.5 w-3.5 mr-1" />Recotar fretes</Button>}</div>}
                           {stage === "conferencia" && freightSummaries[o.id]?.cheapest && <p className="text-sm font-semibold text-pos-muted-text mb-2">Mais barato: {freightSummaries[o.id].cheapest.carrier} {freightSummaries[o.id].cheapest.service} {brl(Number(freightSummaries[o.id].cheapest.price))}{freightSummaries[o.id].cheapest.delivery_days != null ? ` · ${freightSummaries[o.id].cheapest.delivery_days} dias` : ""}{freightSummaries[o.id].selected ? ` — Selecionado: ${freightSummaries[o.id].selected.carrier} ${freightSummaries[o.id].selected.service} ${brl(Number(freightSummaries[o.id].selected.price))}` : ""}</p>}
                           {correiosShipments[o.id]?.codigo_objeto && <Badge className="mb-2 bg-sky-600 text-white text-sm font-black">Correios · {correiosShipments[o.id].codigo_objeto}</Badge>}
+                          {stage !== "concluido" && partialBadgeText(shipmentPackages[o.id]?.length || 0, remainingPairs(o.items)) && (
+                            <Badge className="mb-2 ml-0 flex w-fit items-center gap-1 border-2 border-amber-600 bg-amber-400 px-3 py-1 text-base font-black text-amber-950">
+                              <Package className="h-4 w-4" />{partialBadgeText(shipmentPackages[o.id].length, remainingPairs(o.items))}
+                            </Badge>
+                          )}
                           <div className="mb-3 flex flex-wrap gap-2" aria-label="Gateway do pagamento">
                             {[...new Set((o.group_order_ids?.length ? list.filter((sale) => o.group_order_ids?.includes(sale.id)) : [o]).map((sale) => sale.payment_gateway))].map((gateway) => (
                               <Badge key={gateway || "unknown"} variant="outline" className={`max-w-full min-h-12 px-4 py-2 border-2 rounded-md text-lg font-black uppercase whitespace-normal break-words ${gateway ? "bg-exp-prep/15 border-exp-prep text-exp-prep" : "bg-pos-elevated border-pos-border text-pos-muted-text"}`}>
@@ -1597,7 +1609,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                               onClick={(e) => e.stopPropagation()}
                               className="mt-1 inline-block text-base font-bold text-exp-done underline"
                             >
-                              Rastreio: {o.tracking_code}
+                              {packageWithCode(shipmentPackages[o.id] || [], o.tracking_code) ? `Rastreio do ${packageWithCode(shipmentPackages[o.id] || [], o.tracking_code)!.label} (já enviado)` : "Rastreio"}: {o.tracking_code}
                             </a>
                           )}
                         </div>
@@ -1820,6 +1832,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                     {expanded === o.id && (
                       <div className="border-t-2 border-pos-border bg-pos-elevated p-4 space-y-2">
                         {stage === "preparacao" && !isStorePickupOrder(o) && <ExpCorreiosShipmentPanel saleId={o.id} onTracking={() => load()} />}
+                        {shipmentPackages[o.id]?.length > 0 && <div className="mb-3"><PackageHistory packages={shipmentPackages[o.id]} remaining={stage === "concluido" ? [] : remainingItems(o.items)} remainingReady={stage === "conferencia"} /></div>}
                         {stage === "concluido" && <ExpCorreiosShipmentPanel saleId={o.id} printOnly finishedAt={o.expedition_finished_at} />}
                         {o.items.map((it) => (
                           <div key={it.id} className="flex items-start justify-between gap-3 py-2 border-b border-pos-border/60 last:border-0">

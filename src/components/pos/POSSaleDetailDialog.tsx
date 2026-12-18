@@ -23,6 +23,8 @@ import { WhatsAppNumberSelector } from "@/components/WhatsAppNumberSelector";
 import { openFiscalDocument } from "@/lib/openFiscalDocument";
 import { DeliveryCostDialog } from "./DeliveryCostDialog";
 import { ExpCorreiosShipmentPanel } from "./expedition/ExpCorreiosShipmentPanel";
+import { PackageHistory } from "./expedition/PackageHistory";
+import { type ShipmentPackage, loadShipmentPackages, remainingFromPackages } from "@/lib/pos/salePackages";
 import { CentralLinkButtons } from "./CentralLinkButtons";
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
@@ -168,6 +170,15 @@ export function POSSaleDetailDialog({ sale, onClose, customer, items, sellerName
   const [showCorreiosLabel, setShowCorreiosLabel] = useState(false);
   // Só consulta o envio quando a pessoa abre esta seção (ou chega nela pelo botão da lista).
   useEffect(() => { setShowCorreiosLabel(Boolean(sale && showLabelOnOpen)); }, [sale?.id, showLabelOnOpen]);
+  // Pedido enviado em mais de um pacote: histórico de cada pacote (uma leitura ao abrir a venda).
+  const [packages, setPackages] = useState<ShipmentPackage[]>([]);
+  useEffect(() => {
+    setPackages([]);
+    if (!sale?.id || isTinyOnly) return;
+    let alive = true;
+    loadShipmentPackages([sale.id]).then((map) => { if (alive) setPackages(map[sale.id] || []); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [sale?.id, isTinyOnly]);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editingPayment, setEditingPayment] = useState(false);
@@ -1613,6 +1624,13 @@ export function POSSaleDetailDialog({ sale, onClose, customer, items, sellerName
                   <Truck className="h-4 w-4" /> Registrar custo de entrega (mototaxista/transportadora)
                 </Button>
               </div>
+            )}
+
+            {packages.length > 0 && (
+              <PackageHistory
+                packages={packages}
+                remaining={remainingFromPackages((items || []) as any[], packages)}
+              />
             )}
 
             {/* Etiqueta dos Correios — reimprime sem mexer na etapa da Expedição */}

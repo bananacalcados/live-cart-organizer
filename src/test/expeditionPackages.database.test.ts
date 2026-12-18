@@ -53,6 +53,10 @@ describe('Expedição: envio em mais de um pacote', () => {
     expect(r.terceiro_com_codigo_do_segundo).toContain('precisa de etiqueta nova');
     expect(r.tres_pacotes).toBe('concluido|EE000000003BR|finalizada :: 1:EE000000001BR:P1:Rafaela / 2:EE000000002BR:P2:Rafaela / 3:EE000000003BR:P3:Rafaela');
   });
+  it('leitura do envio traz os pacotes do agrupamento inteiro e nada para envio único', () => {
+    expect(r.leitura_do_envio).toBe('1:JT888031119705,2:JT888031119999,2:JT888031119999');
+    expect(r.leitura_sem_pacote).toBe('0');
+  });
   it('tabela e funções fechadas para visitante; a equipe só lê', () => {
     expect(r.tabela_fechada).toBe('false|false|true');
     expect(r.funcoes_fechadas).toBe('_expedition_record_package:false:true,correios_shipment_cancel_tracking:false:false');

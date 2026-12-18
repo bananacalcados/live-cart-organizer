@@ -3431,6 +3431,13 @@
       "when": 1797618735918,
       "tag": "0489_expedition_sale_packages",
       "breakpoints": true
+    },
+    {
+      "idx": 490,
+      "version": "7",
+      "when": 1797619027590,
+      "tag": "0490_expedition_shipment_packages_read",
+      "breakpoints": true
     }
   ]
 }

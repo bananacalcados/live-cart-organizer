@@ -112,7 +112,7 @@ export async function finishPreflight(order: ExpOrder): Promise<FinishPreflight>
 export const GROUP_INCOMPLETE_MESSAGE = "Este envio tem mais pedidos da mesma cliente: confira todos antes de concluir. No computador eles aparecem juntos na Conferência.";
 export const OUTSIDE_CONFERENCE_MESSAGE = "Este envio ainda tem produtos fora da conferência. Bipe todos antes de concluir, ou marque o que falta como aguardando.";
 export const PARTIAL_CONFIRM_MESSAGE = (pairs: number) =>
-  `Este envio ainda tem ${pairs} par(es) aguardando.\n\nEnviar parcial: sai agora só o que foi conferido, com este rastreio. O restante fica como "Restante a enviar", sem rastreio, e vai precisar de etiqueta nova.`;
+  `Este pedido ainda tem ${pairs} ${pairs === 1 ? "par" : "pares"} aguardando produto.\n\nEnviar parcial: sai agora um pacote só com o que foi conferido, com este código de rastreio.\n\nO que falta fica como "restante" e sai depois em outro pacote, com etiqueta e código de rastreio novos.`;
 
 export type FinishConfirm = (message: string, action: string) => Promise<boolean>;
 

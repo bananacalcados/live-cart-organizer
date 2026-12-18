@@ -30,6 +30,8 @@ import { MobileInventoryRedirect } from "./mobile/inventory/MobileInventoryRedir
 const Inventory = lazy(() => import("./pages/Inventory"));
 const MobileInventoryApp = lazy(() => import("./mobile/inventory/MobileInventoryApp"));
 const MobilePdvApp = lazy(() => import("./mobile/pdv/MobilePdvApp"));
+// Conferência visual da Expedição com dados de teste: só no ambiente de desenvolvimento, fora da versão publicada.
+const ExpeditionPackagesGallery = import.meta.env.DEV ? lazy(() => import("./dev/ExpeditionPackagesGallery")) : null;
 import { MobilePdvRedirect } from "./mobile/pdv/MobilePdvRedirect";
 const InventoryCategories = lazy(() => import("./pages/InventoryCategories"));
 const InventoryProductCodes = lazy(() => import("./pages/InventoryProductCodes"));
@@ -211,6 +213,7 @@ const App = () => (
               {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
 
               {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
+              {ExpeditionPackagesGallery && <Route path="/dev/expedicao-pacotes" element={<ExpeditionPackagesGallery />} />}
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>

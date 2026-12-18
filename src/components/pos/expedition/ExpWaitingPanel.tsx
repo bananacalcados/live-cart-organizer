@@ -19,6 +19,8 @@ interface Props {
   onRefresh: () => void;
   /** Recarrega quando a lista da etapa muda. */
   reloadKey?: unknown;
+  /** Pedidos que já tiveram um pacote enviado (envio parcial), para marcar na linha do pedido. */
+  packagesBySale?: Record<string, unknown[]>;
 }
 
 interface WaitDep {
@@ -54,7 +56,7 @@ const missingOf = (it: ExpItem) =>
   Math.max(0, Number(it.quantity) || 0);
 
 /** Painel de faltas da etapa AGUARDANDO: produtos aguardados + pedidos que dependem deles. */
-export function ExpWaitingPanel({ storeId, onRefresh, reloadKey }: Props) {
+export function ExpWaitingPanel({ storeId, onRefresh, reloadKey, packagesBySale }: Props) {
   const [orders, setOrders] = useState<ExpOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -227,6 +229,9 @@ export function ExpWaitingPanel({ storeId, onRefresh, reloadKey }: Props) {
                   >
                     {STAGE_LABEL[d.order.expedition_stage] || d.order.expedition_stage}
                   </Badge>
+                  {!!packagesBySale?.[d.order.id]?.length && (
+                    <Badge className="border border-amber-600 bg-amber-400 text-xs font-black text-amber-950">Envio parcial — 1º pacote já saiu</Badge>
+                  )}
                   {expeditionWaitingRank(d.order) <= 3 && (
                     <Badge variant="outline" className="text-xs font-black border-orange-500 text-orange-600">
                       PRIORIDADE

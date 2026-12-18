@@ -12,9 +12,12 @@ import { openFiscalDocument } from "@/lib/openFiscalDocument";
 import { extractEdgeError } from "@/lib/edgeFunctionError";
 import { freightCall } from "@/lib/saleFreight";
 import { correiosLabelUrl, CORREIOS_LABEL_FORMATS, type CorreiosLabelFormat } from "@/lib/correiosLabelFormat";
+import { packageDay, packageLabel } from "@/lib/pos/salePackages";
+import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 
 /** Same emission and existing-label endpoints as desktop. No create/cancel pre-postage path. */
-export function MobileExpeditionDocuments({ order, allowEmission = false }: { order: ExpOrder; allowEmission?: boolean }) {
+export function MobileExpeditionDocuments({ order, allowEmission = false, packagesSent = 0 }: { order: ExpOrder; allowEmission?: boolean; /** Pacotes deste envio que já saíram (envio parcial). */ packagesSent?: number }) {
+  const { confirm: confirmAction, dialog: confirmDialog } = useConfirmDialog();
   const [confirm, setConfirm] = useState(false), [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const invoice = useQuery({ queryKey: ["mobile-expedition-invoice", order.id], queryFn: async () => {
@@ -23,10 +26,17 @@ export function MobileExpeditionDocuments({ order, allowEmission = false }: { or
     if (error) throw error; return data;
   } });
   const shipment = useQuery({ queryKey: ["mobile-expedition-label", order.id], queryFn: async () => {
-    const { data, error } = await supabase.from("correios_shipments").select("id,status,codigo_objeto,prepostagem_id")
-      .contains("sale_ids", [order.id]).not("status", "in", "(cancelada,erro)").order("created_at", { ascending: false }).limit(1).maybeSingle();
-    if (error) throw error; return data;
+    const { data, error } = await supabase.from("correios_shipments").select("id,status,codigo_objeto,prepostagem_id,dispatched_at,package_seq")
+      .contains("sale_ids", [order.id]).not("status", "in", "(cancelada,erro)").order("created_at", { ascending: false }).limit(6);
+    if (error) throw error;
+    const list = data || [];
+    // Etiqueta em uso: a que ainda não saiu; no envio concluído, a mais recente. As de pacotes que já saíram ficam só para consulta.
+    const current = list.find(row => !row.dispatched_at) || (order.expedition_stage === "concluido" ? list[0] : null) || null;
+    return { current, sent: list.filter(row => row.dispatched_at && row.id !== current?.id).sort((a, b) => (a.package_seq || 0) - (b.package_seq || 0)) };
   } });
+  const currentShipment = shipment.data?.current || null;
+  // Só para envio pelos Correios: transportadora digitada à mão não tem etiqueta do contrato.
+  const waitingLabel = packagesSent > 0 && order.expedition_stage !== "concluido" && !currentShipment && /correios|sedex|\bpac\b/i.test(`${order.shipping_carrier || ""} ${order.shipping_type || ""}`);
   const authorized = ["authorized", "autorizada", "autorizado"].includes(invoice.data?.status || "");
   const run = async (action: () => Promise<void>) => {
     if (lock.current) return;
@@ -63,9 +73,9 @@ export function MobileExpeditionDocuments({ order, allowEmission = false }: { or
     await openFiscalDocument(url, { autoPrint: false });
   });
   const label = (format: CorreiosLabelFormat) => run(async () => {
-    const s = shipment.data;
+    const s = currentShipment;
     if (!s?.prepostagem_id) throw new Error("Etiqueta ainda não disponível.");
-    if (order.expedition_stage === "concluido" && !window.confirm(`Este envio já foi concluído${order.expedition_finished_at ? ` em ${new Date(order.expedition_finished_at).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" })}` : ""}.\n\nAbrir a etiqueta de novo só se ela se perdeu ou estragou. Etiqueta repetida em outra caixa vira envio em dobro.`)) return;
+    if (order.expedition_stage === "concluido" && !(await confirmAction(`Este envio já foi concluído${order.expedition_finished_at ? ` em ${new Date(order.expedition_finished_at).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" })}` : ""}.\n\nAbrir a etiqueta de novo só se ela se perdeu ou estragou. Etiqueta repetida em outra caixa vira envio em dobro.`, "Abrir mesmo assim"))) return;
     // Existing pre-postage only: this endpoint cannot create another purchase.
     const r = await freightCall<{ shipment: Parameters<typeof correiosLabelUrl>[0] }>("correios-shipment", { action: "label", shipment_id: s.id, format });
     const url = correiosLabelUrl(r.shipment, format);
@@ -78,7 +88,11 @@ export function MobileExpeditionDocuments({ order, allowEmission = false }: { or
     {invoice.data && <p className="break-words text-sm">NF-e {invoice.data.numero ? `nº ${invoice.data.numero}` : ""} · {authorized ? "Autorizada" : invoice.data.status}{invoice.data.rejection_message ? ` — ${invoice.data.rejection_message}` : ""}</p>}
     {allowEmission && !authorized && <Button className="h-12 w-full" disabled={busy || invoice.isPending || invoice.isError} onClick={() => setConfirm(true)}><FileText className="mr-2 h-5 w-5" />{invoice.data?.status === "pending_sefaz" ? "Consultar e retomar a mesma nota" : "Emitir nota fiscal"}</Button>}
     {authorized && <Button variant="outline" className="h-12 w-full" disabled={busy} onClick={() => void danfe()}><Download className="mr-2 h-5 w-5" />Abrir/baixar DANFE</Button>}
-    {shipment.data?.prepostagem_id && <div className="space-y-2">{CORREIOS_LABEL_FORMATS.map(f => <Button key={f.value} variant="outline" className="min-h-12 w-full whitespace-normal text-left" disabled={busy} onClick={() => void label(f.value)}><Download className="mr-2 h-5 w-5 shrink-0" />Abrir/baixar {f.label}</Button>)}</div>}
+    {(shipment.data?.sent || []).map(row => <div key={row.id} className="rounded-lg border bg-muted/40 p-3 text-sm"><p className="font-bold">{packageLabel(row.package_seq || 1)} — enviado{row.dispatched_at ? ` em ${packageDay(row.dispatched_at)}` : ""}</p><p className="break-all">Código {row.codigo_objeto || "—"}</p><p className="text-muted-foreground">Este pacote já saiu. A etiqueta dele fica só para consulta.</p></div>)}
+    {waitingLabel && <p className="rounded-lg border-2 border-dashed border-amber-500 bg-amber-500/10 p-3 text-sm font-semibold">{packageLabel(packagesSent + 1)} — restante: a etiqueta nova dos Correios é gerada no computador. Depois de gerada, ela aparece aqui para abrir.</p>}
+    {currentShipment?.prepostagem_id && packagesSent > 0 && order.expedition_stage !== "concluido" && <p className="font-bold">{packageLabel(packagesSent + 1)} — restante</p>}
+    {confirmDialog}
+    {currentShipment?.prepostagem_id && <div className="space-y-2">{CORREIOS_LABEL_FORMATS.map(f => <Button key={f.value} variant="outline" className="min-h-12 w-full whitespace-normal text-left" disabled={busy} onClick={() => void label(f.value)}><Download className="mr-2 h-5 w-5 shrink-0" />Abrir/baixar {f.label}</Button>)}</div>}
     {busy && <Loader2 className="mx-auto h-6 w-6 animate-spin" aria-label="Processando documento" />}
     <Sheet open={confirm} onOpenChange={v => !busy && setConfirm(v)}><SheetContent side="bottom" className="h-[100dvh] overflow-y-auto"><SheetHeader><SheetTitle>Confirmar emissão fiscal</SheetTitle><SheetDescription>Esta operação solicita uma nota à SEFAZ e não pode ser desfeita por este botão.</SheetDescription></SheetHeader><div className="mt-6 space-y-4"><p className="break-words font-bold">{order.customer_name} · #{order.id.slice(0, 8).toUpperCase()}</p><p>Total do pedido: {brl(order.total)}</p>{invoice.data?.status === "pending_sefaz" && <p>Será consultada e retomada a mesma nota, sem reservar outro número.</p>}<Button className="h-12 w-full" disabled={busy} onClick={() => void emit()}>Confirmar emissão</Button><Button variant="outline" className="h-12 w-full" disabled={busy} onClick={() => setConfirm(false)}>Voltar sem emitir</Button></div></SheetContent></Sheet>
   </section>;

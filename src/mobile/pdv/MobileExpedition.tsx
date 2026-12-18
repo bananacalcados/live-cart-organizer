@@ -28,6 +28,8 @@ import { ExpOrderEditDialog } from "@/components/pos/expedition/ExpOrderEditDial
 import { createScannerGuard, logRejectedScan } from "@/lib/pos/boxScan";
 import { expeditionShippingError, finishExpeditionGuarded, moveExpeditionOrders, type ExpeditionShipping } from "@/lib/pos/expeditionActions";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
+import { PackageHistory } from "@/components/pos/expedition/PackageHistory";
+import { type ShipmentPackage, loadShipmentPackages, nextPackageLabel, packageLabel, packageWithCode, partialBadgeText, remainingItems, remainingPairs } from "@/lib/pos/salePackages";
 import { useExpeditionOutbox } from "./useExpeditionOutbox";
 import { MobilePdvCamera } from "./MobilePdvCamera";
 import { fullVersionUrl } from "./sections";
@@ -47,7 +49,12 @@ function feedback(ok: boolean) {
   } catch { /* Sound is best-effort; visible feedback always remains. */ }
 }
 
-type MobileExpOrder = ExpOrder & { exchangeLock?: ExchangeLock };
+type MobileExpOrder = ExpOrder & { exchangeLock?: ExchangeLock; /** Pacotes que já saíram deste envio (envio parcial). */ packages?: ShipmentPackage[] };
+/** Selo da lista: pedido com parte já enviada não parece pedido novo nem concluído. */
+function PartialBadge({ order }: { order: MobileExpOrder }) {
+  const text = order.expedition_stage === "concluido" ? null : partialBadgeText(order.packages?.length || 0, remainingPairs(order.items));
+  return text ? <Badge className="h-auto whitespace-normal border-2 border-amber-600 bg-amber-400 text-sm font-black text-amber-950"><Package className="mr-1 h-4 w-4 shrink-0" />{text}</Badge> : null;
+}
 function ExchangeBadge({ order }: { order: MobileExpOrder }) {
   return order.exchangeLock ? <Badge variant="destructive" className="h-auto whitespace-normal">TROCA {order.exchangeLock.code}{order.exchangeLock.reason ? ` — ${order.exchangeLock.reason}` : ""}</Badge> : null;
 }
@@ -65,8 +72,11 @@ function MobileConference({ order, userId, onClose, onRefresh }: { order: Mobile
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [editing, setEditing] = useState(false);
   const [shippingFields, setShippingFields] = useState<ShippingFieldsValue>({ carrier: order.shipping_carrier || order.delivery_method || "", courier: order.courier_name || "", courierProviderId: "", cost: order.shipping_cost == null ? "" : String(order.shipping_cost) });
-  const [tracking, setTracking] = useState(order.tracking_code || "");
-  const [trackingUrl, setTrackingUrl] = useState(order.tracking_url || "");
+  // Restante de envio parcial: o campo não começa com o código do pacote que já saiu.
+  const packages = order.packages || [];
+  const inherited = !!packageWithCode(packages, order.tracking_code || "");
+  const [tracking, setTracking] = useState(inherited ? "" : order.tracking_code || "");
+  const [trackingUrl, setTrackingUrl] = useState(inherited ? "" : order.tracking_url || "");
   const [deliveryDays, setDeliveryDays] = useState(order.delivery_days || "");
   const input = useRef<HTMLInputElement>(null);
   const photos = useItemPhotos(order.items.map(itemPhotoKey));
@@ -103,6 +113,7 @@ function MobileConference({ order, userId, onClose, onRefresh }: { order: Mobile
     <div className="flex items-center justify-between gap-2"><div className="min-w-0"><h2 className="break-words text-lg font-bold">{order.customer_name || "Cliente"}</h2><p className="text-xs text-muted-foreground">Pedido {order.id.slice(0, 8).toUpperCase()}</p></div><Button variant="ghost" size="icon" className="h-11 w-11 shrink-0" aria-label="Voltar à fila" onClick={onClose}><X className="h-5 w-5" /></Button></div>
     <div className="flex items-center justify-between"><span className="text-3xl font-bold" aria-live="polite">{scanned} de {quantity}</span><Badge variant="outline">Conferência</Badge></div>
     <ExchangeBadge order={order} />
+    {packages.length > 0 && <PackageHistory packages={packages} remaining={remainingItems(order.items)} remainingReady />}
     {!outbox.online && <p className="flex items-center gap-2 text-sm text-destructive"><WifiOff className="h-5 w-5" />Sem internet · bipes guardados no aparelho</p>}
     {(outbox.pending > 0 || outbox.error) && <div className="space-y-2 border-l-4 border-primary pl-3"><p className="text-sm">{outbox.pending} bipe(s) pendente(s)</p>{outbox.error && <p role="alert" className="break-words text-sm text-destructive">{outbox.error}</p>}<Button variant="outline" className="h-11 w-full" disabled={!outbox.online || outbox.syncing} onClick={() => void outbox.sync()}><RefreshCw className={`mr-2 h-4 w-4 ${outbox.syncing ? "animate-spin" : ""}`} />Sincronizar</Button></div>}
     {outbox.stale && <p role="alert" className="text-sm text-destructive">O pedido mudou. Volte à fila para conferir a etapa atual; os bipes anteriores continuam guardados.</p>}
@@ -115,9 +126,9 @@ function MobileConference({ order, userId, onClose, onRefresh }: { order: Mobile
     <section className="space-y-3 border-t pt-4" aria-label="Dados e forma de envio"><h3 className="font-bold">Dados e forma de envio</h3><p className="break-words text-sm">{mobileAddressLine(order) || "Endereço não informado"}</p><Button variant="outline" className="h-12 w-full" onClick={() => setEditing(true)}><Pencil className="mr-2 h-5 w-5" />Conferir/corrigir dados do pedido</Button>
       <ExpShippingFields value={shippingFields} onChange={setShippingFields} />
       {!order.is_store_pickup && !isMototaxi(shippingFields.carrier) && !isPickup(shippingFields.carrier) && <ExpFreightQuotePanel saleId={order.id} open onSelected={option => { setShippingFields(current => ({ ...current, carrier: option.shipping_carrier, cost: String(option.price), courier: "", courierProviderId: "" })); setDeliveryDays(option.delivery_days == null ? "" : String(option.delivery_days)); }} />}
-      {isCarrierWithTracking(shippingFields.carrier) && <><label className="block space-y-1 text-sm font-medium">Código de rastreio<Input aria-label="Código de rastreio" value={tracking} onChange={e => setTracking(e.target.value)} className="h-12" /></label><label className="block space-y-1 text-sm font-medium">Prazo de entrega (dias úteis)<Input value={deliveryDays} onChange={e => setDeliveryDays(e.target.value)} className="h-12" /></label><label className="block space-y-1 text-sm font-medium">Link de rastreio<Input value={trackingUrl} onChange={e => setTrackingUrl(e.target.value)} className="h-12" /></label></>}
+      {isCarrierWithTracking(shippingFields.carrier) && <><label className="block space-y-1 text-sm font-medium">{packages.length ? `Código de rastreio do ${packageLabel(packages[packages.length - 1].seq + 1)}` : "Código de rastreio"}<Input aria-label="Código de rastreio" value={tracking} onChange={e => setTracking(e.target.value)} className="h-12" /></label>{packages.length > 0 && (packageWithCode(packages, tracking) ? <p role="alert" className="text-sm font-semibold text-destructive">Este é o código do {packageWithCode(packages, tracking)!.label}, que já saiu. O {nextPackageLabel(packages[packages.length - 1].seq)} precisa de código novo.</p> : <p className="text-sm text-muted-foreground">Código novo, da etiqueta deste pacote.</p>)}<label className="block space-y-1 text-sm font-medium">Prazo de entrega (dias úteis)<Input value={deliveryDays} onChange={e => setDeliveryDays(e.target.value)} className="h-12" /></label><label className="block space-y-1 text-sm font-medium">Link de rastreio<Input value={trackingUrl} onChange={e => setTrackingUrl(e.target.value)} className="h-12" /></label></>}
     </section>
-    <MobileExpeditionDocuments order={{ ...order, shipping_address: { ...order.shipping_address, ...mobileOrderAddress(order) } }} allowEmission />
+    <MobileExpeditionDocuments order={{ ...order, shipping_address: { ...order.shipping_address, ...mobileOrderAddress(order) } }} allowEmission packagesSent={packages.length ? packages[packages.length - 1].seq : 0} />
     {missingShipping && <p role="alert" className="text-sm text-destructive">{missingShipping}</p>}
     {editing && <ExpOrderEditDialog order={{ ...order, shipping_address: { ...order.shipping_address, ...mobileOrderAddress(order) } }} storeId={order.store_id} open onOpenChange={setEditing} onSaved={() => { setEditing(false); onRefresh(); }} />}
     <Button className="h-12 w-full text-base" disabled={!complete || outbox.pending > 0 || outbox.stale || outbox.invalid || !!missingShipping || busy || !outbox.online || order.exchangeLock?.canConclude === false} onClick={() => void conclude()}>{busy ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <CheckCircle2 className="mr-2 h-5 w-5" />}Concluir conferência e despacho</Button>
@@ -156,18 +167,20 @@ function MobileOrderDetail({ order, onClose, onSaved, onConference }: { order: M
     <div className="flex items-center gap-2"><Button variant="ghost" size="icon" className="h-11 w-11" aria-label="Voltar à lista" onClick={onClose}><ArrowLeft className="h-5 w-5" /></Button><div className="min-w-0 flex-1"><h2 className="break-words text-lg font-bold">{order.customer_name || "Cliente"}</h2><p className="text-xs text-muted-foreground">#{order.id.slice(0, 8).toUpperCase()} · {order.store_name || "Loja"}</p></div></div>
     <div className="flex flex-wrap items-center gap-2"><ShippingBadge order={order} /><Badge variant="outline">{originLabel(order)}</Badge></div>
     <ExchangeBadge order={order} />
+    <PartialBadge order={order} />
     <DataStatus order={order} />
+    {!!order.packages?.length && <PackageHistory packages={order.packages} remaining={order.expedition_stage === "concluido" ? [] : remainingItems(order.items)} remainingReady={order.expedition_stage === "conferencia"} />}
     <div className="divide-y rounded-lg border px-3">
       <Row label="Telefone" value={order.resolved_phone || order.customer_phone} /><Row label="CPF" value={order.customer_cpf} /><Row label="E-mail" value={order.customer_email} />
       <Row label="Endereço" value={[a.address, a.number, a.complement, a.neighborhood].filter(Boolean).join(", ")} /><Row label="Cidade" value={[a.city, a.state].filter(Boolean).join("/")} /><Row label="CEP" value={a.cep} />
-      <Row label="Frete" value={shippingMethodOf(order)} /><Row label="Valor do frete" value={order.shipping_cost == null ? null : brl(order.shipping_cost)} /><Row label="Entregador" value={order.courier_name} /><Row label="Rastreio" value={order.tracking_code} />
+      <Row label="Frete" value={shippingMethodOf(order)} /><Row label="Valor do frete" value={order.shipping_cost == null ? null : brl(order.shipping_cost)} /><Row label="Entregador" value={order.courier_name} /><Row label={packageWithCode(order.packages || [], order.tracking_code || "") ? `Rastreio do ${packageWithCode(order.packages || [], order.tracking_code || "")!.label} (já enviado)` : "Rastreio"} value={order.tracking_code} />
       <Row label="Pagamento" value={[order.payment_method, order.payment_gateway].filter(Boolean).join(" · ")} /><Row label="Total" value={brl(order.total)} />
       <Row label="Vendedor(a)" value={order.seller_label} /><Row label="Live" value={order.event_name} /><Row label="Observações" value={order.shipping_notes || order.notes} />
     </div>
     <ul className="space-y-2">{order.items.map(item => <li key={item.id} className="flex items-center gap-3"><ItemPhotoThumb photo={photos.get(itemPhotoKey(item))} size={56} alt={item.product_name || "Item"} /><div className="min-w-0 flex-1"><p className="break-words text-sm font-semibold">{item.product_name}</p><p className="text-xs text-muted-foreground">{item.variant_name} · {item.size} · {item.quantity} par(es)</p></div></li>)}</ul>
     <Button className="h-12 w-full" onClick={() => setEditing(true)}><Pencil className="mr-2 h-5 w-5" />Editar dados do pedido</Button>
     {onConference && <Button variant="outline" className="h-12 w-full" onClick={onConference}><ScanBarcode className="mr-2 h-5 w-5" />Conferir pedido</Button>}
-    <MobileExpeditionDocuments order={order} />
+    <MobileExpeditionDocuments order={order} packagesSent={order.packages?.length ? order.packages[order.packages.length - 1].seq : 0} />
     {editing && <ExpOrderEditDialog order={{ ...order, shipping_address: { ...order.shipping_address, ...a } }} storeId={order.store_id} open={editing} onOpenChange={value => !value && setEditing(false)} onSaved={() => { setEditing(false); onSaved(); }} />}
   </section>;
 }
@@ -199,11 +212,15 @@ export function MobileExpedition({ storeId: _userStore }: { storeId: string }) {
     queryFn: async () => {
       const rows = sortMobileExpedition(await fetchExpeditionOrders(store, stage, undefined, "all", serverSearch, { limit: 50, offset, shipping, origin }), stage);
       if (!rows.length) return [] as MobileExpOrder[];
-      const { data, error } = await supabase.from("trocas_devolucoes").select("pedido_novo_id,codigo_devolucao,status,modo_expedicao")
-        .in("pedido_novo_id", rows.map(o => o.id)).not("status", "in", "(cancelada,concluida)");
+      // Trocas e pacotes já enviados da página inteira, em paralelo (uma leitura cada, nunca por cartão).
+      const [{ data, error }, packages] = await Promise.all([
+        supabase.from("trocas_devolucoes").select("pedido_novo_id,codigo_devolucao,status,modo_expedicao")
+          .in("pedido_novo_id", rows.map(o => o.id)).not("status", "in", "(cancelada,concluida)"),
+        loadShipmentPackages(rows.map(o => o.id)),
+      ]);
       if (error) throw error;
       const locks = buildExchangeLocks(data || []);
-      return rows.map(o => ({ ...o, exchangeLock: locks[o.id] }));
+      return rows.map(o => ({ ...o, exchangeLock: locks[o.id], packages: packages[o.id] || [] }));
     } });
   const counts = useQuery({ queryKey: ["mobile-pdv-expedition-counts", store], queryFn: async () => {
     const { data, error } = await supabase.rpc("mobile_pdv_expedition_counts", { p_store_id: store === "all" ? null : store }); if (error) throw error;
@@ -263,6 +280,7 @@ export function MobileExpedition({ storeId: _userStore }: { storeId: string }) {
           <div className="flex flex-wrap items-center gap-2"><ShippingBadge order={order} /><span className="text-xs font-medium text-muted-foreground">{order.store_name || "Loja"}</span></div>
           <h2 className="break-words font-bold">{order.customer_name || "Cliente"}</h2>
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground"><span className="font-semibold text-foreground">{originLabel(order)}</span>{order.seller_label && <span>Vend.: {order.seller_label}</span>}<span>#{order.id.slice(0, 8).toUpperCase()}</span><span>{new Date(order.created_at).toLocaleDateString("pt-BR")}</span></div>
+          <PartialBadge order={order} />
           <DataStatus order={order} />
           <ExchangeBadge order={order} />
           {mobileAddressLine(order) && <p className="break-words text-xs text-muted-foreground">{mobileAddressLine(order)}</p>}

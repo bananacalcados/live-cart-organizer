@@ -23,6 +23,7 @@ CREATE TABLE shipment_simulations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
 \ir expeditionShipmentGuards.migration.sql
 \ir expeditionShipmentGuards.fix1.migration.sql
 \ir expeditionPackages.migration.sql
+\ir expeditionPackages.rpc.migration.sql
 CREATE TEMP TABLE results(caso text, resultado text);
 CREATE FUNCTION t_try(q text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN EXECUTE q; RETURN 'passou'; EXCEPTION WHEN others THEN RETURN 'bloqueado: ' || SQLERRM; END $$;
 CREATE FUNCTION t_call(p_sales uuid[], p_items uuid[], p_mode text, p_target text, p_ship jsonb) RETURNS jsonb LANGUAGE sql AS $$
@@ -108,6 +109,9 @@ DO $$ DECLARE g uuid := gen_random_uuid(); a uuid; b uuid; c uuid; d uuid; e uui
   INSERT INTO results VALUES ('grupo_restante_estado', t_state(b) || ' / ' || t_state(d));
   INSERT INTO results VALUES ('grupo_pacotes', t_pkgs(b) || ' || ' || t_pkgs(d));
 
+  -- Leitura da lista: a venda que foi inteira no 2º pacote enxerga os dois pacotes do envio.
+  INSERT INTO results VALUES ('leitura_do_envio', (SELECT string_agg(seq || ':' || tracking_code, ',' ORDER BY seq, sale_id) FROM expedition_shipment_packages(ARRAY[d])));
+  INSERT INTO results VALUES ('leitura_sem_pacote', (SELECT count(*)::text FROM expedition_shipment_packages(ARRAY[z, c])));
   -- 7) Três pacotes: o código do 2º também não pode ser reaproveitado no 3º.
   e := t_sale('Eva'); ie1 := t_item(e, 1, 0, 'P1'); ie2 := t_item(e, 0, 1, 'P2'); iz := t_item(e, 0, 1, 'P3');
   PERFORM t_finish(ARRAY[e], ARRAY[ie1], 'EE000000001BR', 'true');
