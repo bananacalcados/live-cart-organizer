@@ -1,6 +1,8 @@
 # Fase 2 do "Sem reposição": o par é de quem pagar primeiro
 
-Só plano. Nada de código nem banco foi alterado. As 8 regras do dono ficam como estão.
+Plano aceito pelo dono com as decisões e ajustes abaixo. As 8 regras do dono ficam como estão.
+
+**Escopo desta execução: somente as etapas 0 e 1.** Parar ao fim da etapa 1 e devolver o resumo, com o resultado de cada conferência da etapa 0. Etapas 2 a 5 só com autorização nova. Nada é publicado.
 
 ## O que conferi hoje (leitura)
 
@@ -39,6 +41,9 @@ Pares que sobram = conta atual do painel (estoque da loja da live, menos o que e
 - Pedido pago e segurado (pago sem par, oferta esgotada) continua descontado pelo pedido.
 - Pedido cancelado ou estornado deixa de descontar; venda cancelada devolve o estoque. O par volta sozinho para a live; o item não volta para nenhum carrinho.
 - O painel da apresentadora passa a usar essa mesma conta, então o número cai no segundo do pagamento.
+- A trava da fase 1 (criar/alterar/reabrir carrinho) passa a usar ESSA MESMA conta já na etapa 1, independente da chave. Assim não dá para criar carrinho com um par já pago nos segundos antes de virar venda. Condição: os 20 testes da fase 1 continuam passando.
+- Pagar na entrega e retirada ainda não paga contam como par levado a partir da liberação para a Expedição.
+- Item com "Exceção de estoque" que é PAGO não desconta par do sistema: enquanto é só pedido, não entra no desconto; depois que vira venda (e o estoque da loja baixa), a conta soma esse par de volta, até o próximo balanço daquele produto. Ele também não derruba item de outros carrinhos e não gera "pago sem par".
 
 ## Dois pagamentos ao mesmo tempo
 
@@ -78,19 +83,19 @@ Uma configuração com três posições: desligado, só avisar, completo. Nasce 
 
 | # | O que entra | Risco | Loja fechada? |
 |---|---|---|---|
-| 0 | Conferências só de leitura (lista abaixo) | nenhum | não |
-| 1 | Conta nova, marcação no pedido e gatilho, tudo em "desligado"; testes em banco de teste | baixo | sim, para criar o gatilho |
-| 2 | Posição "só avisar": registra o que seria removido, não remove | baixo | não |
+| 0 | Conferências só de leitura (lista abaixo), com o resultado de cada uma no resumo | nenhum | não |
+| 1 | Conta nova (já usada pela trava da fase 1 e pelo painel), marcação no pedido e gatilho do pagamento com a chave em "desligado"; testes em banco de teste | baixo | sim, para criar o gatilho |
+| 2 | Posição "só avisar": registra o que seria removido, não remove. Só é útil numa live com produtos marcados "Sem reposição"; a conferência mostra quantos produtos estavam marcados e quantas remoções teriam acontecido | baixo | não |
 | 3 | Telas: selos, faixa, painel usando a conta nova; publicar | baixo | não |
 | 4 | Posição "completo": remoção do item e aviso de pago sem par / valor antigo | médio | sim, sem live |
 | 5 | Cancelamento do Pix antigo no Mercado Pago | médio/alto | sim, sem live |
 | 6 | Regras e memória atualizadas | nenhum | não |
 
-Cada etapa é conferida antes da próxima. Etapa 2 roda pelo menos uma live inteira.
+Cada etapa é conferida antes da próxima. Etapa 2 roda pelo menos uma live inteira com produtos marcados.
 
 ## Testes
 
-Banco de teste (junto dos testes da fase 1): 1 par e 3 carrinhos; 2 pares e 5 carrinhos (só cai no 2º); carrinho com outros itens; carrinho que fica vazio; dois pagamentos juntos; cartão em análise; cada forma de ficar pago; item com exceção; estorno e cancelamento devolvendo o par; pago antes e depois de virar venda (sem contar duas vezes); erro forçado na remoção (pagamento confirma); live sem produto marcado (sai cedo); chave nas três posições; produto não marcado igual a hoje.
+Banco de teste (junto dos testes da fase 1): 1 par e 3 carrinhos; 2 pares e 5 carrinhos (só cai no 2º); carrinho com outros itens; carrinho que fica vazio; dois pagamentos juntos; cartão em análise; cada forma de ficar pago; item com exceção em carrinho aberto (nunca sai sozinho); item com exceção PAGO (não desconta par, não derruba os outros, não vira "pago sem par", antes e depois de virar venda); carrinho pede 2 e sobra 1 (baixa para 1); pagar na entrega liberado para a Expedição conta como par levado; trava da fase 1 barrando carrinho novo no intervalo entre o pagamento e a venda no PDV; os 20 testes da fase 1; estorno e cancelamento devolvendo o par; pago antes e depois de virar venda (sem contar duas vezes); erro forçado na remoção (pagamento confirma); live sem produto marcado (sai cedo); chave nas três posições; produto não marcado igual a hoje.
 Tela: selo, "Ciente", faixa do admin, painel, total novo no link do carrinho. Nenhum pagamento real nos testes.
 
 ## Detalhes técnicos
@@ -100,15 +105,12 @@ Tela: selo, "Ciente", faixa do admin, painel, total novo no link do carrinho. Ne
 - Resolução de variação reaproveita a da fase 1; busca dos outros carrinhos usa o índice por evento.
 - Etapa 0 confere: mensagens disparadas por mudança de itens; conteúdo guardado da cobrança Pix; devolução de estoque ao cancelar venda; cancelamento de Pix no AustPay/Pagar.me; retirada em outra loja (baixa em estoque diferente do contado); venda "a pagar na retirada" e baixa de estoque.
 
-## Decisões que faltam (com minha recomendação)
+## Decisões do dono (fechadas)
 
-1. Carrinho que fica vazio: deixar aberto, vazio, com o selo vermelho, para a equipe oferecer outro número. Recomendo isso; cancelar faria a cliente perder o prêmio/sorteio.
-2. Item com "Exceção de estoque":
-   - a) nunca sai sozinho (recomendo). Risco: se a equipe errou, duas pagam e vira aviso de devolução para você.
-   - b) sai como os outros. Risco: o sistema desfaz o que a funcionária conferiu na mão e a venda se perde.
-   - c) sai só se a exceção for de outro dia. Mais difícil de explicar para a equipe.
-3. Pedido "pago sem par": segurar fora da Expedição até você decidir (recomendo), ou deixar seguir e só avisar.
-4. Pagar na entrega e retirada ainda não paga: contam como par levado quando liberados para a Expedição? Recomendo que sim, porque o par sai da prateleira.
-5. Carrinho pede 2 e sobra 1: baixar para 1 em vez de tirar tudo. Recomendo.
-6. Aviso extra no seu WhatsApp quando houver "pago sem par". Recomendo, só nesse caso.
-7. "Ciente" no selo do cartão: qualquer funcionária. Recomendo.
+1. Carrinho que fica vazio: fica aberto, vazio, com o selo vermelho.
+2. Item com "Exceção de estoque": nunca sai sozinho do carrinho. Se for pago, vale o que está em "Conta de pares".
+3. Pedido "pago sem par": fica segurado fora da Expedição até o admin decidir.
+4. Pagar na entrega e retirada ainda não paga contam como par levado quando liberados para a Expedição.
+5. Carrinho pede 2 e sobra 1: a quantidade baixa para 1, a linha não sai.
+6. Aviso extra no WhatsApp do dono só quando houver "pago sem par".
+7. "Ciente" no selo do cartão: qualquer funcionária.
