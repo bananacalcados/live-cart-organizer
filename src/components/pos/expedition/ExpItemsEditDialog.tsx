@@ -165,6 +165,8 @@ export function ExpItemsEditDialog({ order, storeId, open, onOpenChange, onSaved
   const total = Math.max(subtotal - Number(order.discount || 0), 0) + Number(order.shipping_cost || 0);
 
   const save = async () => {
+    // Lista vinda de uma leitura que falhou não pode ser gravada: apagaria os itens reais do pedido.
+    if (order.load_gaps?.includes("items")) return toast.error("Os itens deste pedido não carregaram. Atualize a Expedição antes de editar.");
     if (!items.length) return toast.error("O pedido precisa ter ao menos um produto");
     setSaving(true);
     try {

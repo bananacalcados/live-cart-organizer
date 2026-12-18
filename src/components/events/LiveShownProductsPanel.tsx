@@ -109,6 +109,8 @@ const BRL = (value: number | null) => value == null
   : `R$ ${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const db = supabase as any;
 const HIDDEN = "__excluido__";
+// Mesmo corte da regra do servidor (_live_no_restock_codes): antes disso, produto mostrado sem linha salva continua vendendo sem par.
+const UNSAVED_NO_RESTOCK_SINCE = Date.parse("2026-12-18T21:00:00Z");
 
 async function currentUserName(): Promise<string> {
   const { data } = await supabase.auth.getUser();
@@ -243,8 +245,8 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
         interest_free_installments: null,
         available_sizes: null,
         promotion_id: null,
-        // Sem linha salva o servidor também trata como "sem reposição" (_live_no_restock_codes).
-        no_restock: true,
+        // Sem linha salva o servidor trata como "sem reposição" só o que foi mostrado a partir da mudança (_live_no_restock_codes).
+        no_restock: new Date(s.shown_at).getTime() >= UNSAVED_NO_RESTOCK_SINCE,
         sizes: sizeMap.get(presenterVariantKey(product.master_id, product.color)) || [],
         shown_at: s.shown_at,
         shown_by: s.shown_by,
@@ -653,7 +655,9 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
                     </div>
                   )}
                   {!r.preparedId && (
-                    <p className="mt-2 rounded-md border border-destructive/50 bg-destructive/10 px-2 py-1.5 text-xs font-semibold text-destructive">Sem reposição: só vende com par</p>
+                    <p className={cn("mt-2 rounded-md border px-2 py-1.5 text-xs font-semibold", r.no_restock ? "border-destructive/50 bg-destructive/10 text-destructive" : "border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400")}>
+                      {r.no_restock ? "Sem reposição: só vende com par" : "Vende mesmo sem par (mostrado antes da mudança)"}
+                    </p>
                   )}
                   {r.is_current ? (
                     <Button size="sm" variant="outline" className="mt-2 h-7 w-full gap-1 text-xs" disabled={busy === r.code} onClick={() => stop(r)} aria-label={`Parar apresentação ${r.code}`}>

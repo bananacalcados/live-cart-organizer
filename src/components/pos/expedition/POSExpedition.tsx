@@ -704,7 +704,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
   );
 
   const bulkEligible = useMemo(
-    () => filtered.filter((o) => selected.has(o.id) && !(o.is_avulso && !o.avulso_ready) && stage !== "conferencia" && stage !== "concluido"),
+    () => filtered.filter((o) => selected.has(o.id) && !(o.is_avulso && !o.avulso_ready) && !o.load_gaps?.includes("items") && stage !== "conferencia" && stage !== "concluido"),
     [filtered, selected, stage],
   );
 
@@ -717,7 +717,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
     });
 
   const selectAllVisible = () => {
-    const eligible = filtered.filter((o) => !(o.is_avulso && !o.avulso_ready));
+    const eligible = filtered.filter((o) => !(o.is_avulso && !o.avulso_ready) && !o.load_gaps?.includes("items"));
     if (selected.size === eligible.length) setSelected(new Set());
     else setSelected(new Set(eligible.map((o) => o.id)));
   };
@@ -1681,7 +1681,8 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                           )}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                        {/* Itens não carregados: nenhuma ação do cartão fica disponível (editar produtos apagaria os itens reais; avançar moveria o pedido sem os itens). */}
+                        <fieldset disabled={!!o.load_gaps?.includes("items")} title={o.load_gaps?.includes("items") ? "Itens não carregados: use “tentar de novo” antes de mexer neste pedido" : undefined} className="m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 p-0 disabled:opacity-50" onClick={(e) => e.stopPropagation()}>
                           {o.payment_on_delivery && (
                             <Button
                               size="lg"
@@ -1906,7 +1907,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                           >
                             <Trash2 className="h-5 w-5 mr-1" /> EXCLUIR
                           </Button>
-                        </div>
+                        </fieldset>
                       </div>
                     </div>
 

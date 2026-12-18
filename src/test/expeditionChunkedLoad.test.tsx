@@ -100,6 +100,14 @@ describe("Expedição: itens em blocos", () => {
     expect(orders).toHaveLength(150);
     expect(orders.filter((o) => o.load_gaps?.includes("items"))).toHaveLength(50);
   });
+  it("pedido com itens não carregados só aparece na aba da etapa gravada na venda", async () => {
+    h.sales = makeSales(150, "separacao");
+    h.failItemsFor = id(120);
+    const waiting = await fetchExpeditionOrders("all", "aguardando");
+    expect(waiting.some((o) => o.load_gaps?.includes("items"))).toBe(false);
+    const picking = await fetchExpeditionOrders("all", "separacao");
+    expect(picking.filter((o) => o.load_gaps?.includes("items"))).toHaveLength(50);
+  });
   it("os blocos vão um de cada vez e a falha de um não derruba os outros", async () => {
     let running = 0, max = 0;
     const r = await readInChunks<{ id: string }>(Array.from({ length: 250 }, (_, i) => String(i)), 100, async (chunk) => {

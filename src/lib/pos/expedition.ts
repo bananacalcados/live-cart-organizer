@@ -535,7 +535,8 @@ export async function fetchExpeditionOrders(
         null,
     } as ExpOrder;
   // Pedido com itens não carregados fica na lista (com o aviso), para não sumir da etapa por falha de leitura.
-  }).filter((order) => !itemStage || order.items.length > 0 || !!order.load_gaps?.includes("items"));
+  // e só aparece na aba da etapa gravada na venda, porque sem os itens não dá para saber em quais outras ele está.
+  }).filter((order) => !itemStage || order.items.length > 0 || (!!order.load_gaps?.includes("items") && order.expedition_stage === stage));
   return pageIds ? pageIds.flatMap(id => { const row = enriched.find(o => o.id === id); return row ? [row] : []; }) : enriched;
 }
 
