@@ -37236,6 +37236,10 @@ export type Database = {
         Returns: Json
       }
       expedition_scan_pending: { Args: { p_sale_ids: string[] }; Returns: Json }
+      expedition_set_shipping_note: {
+        Args: { p_note: string; p_sale_id: string }
+        Returns: Json
+      }
       expedition_shipment_packages: {
         Args: { p_sale_ids: string[] }
         Returns: {

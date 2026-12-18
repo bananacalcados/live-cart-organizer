@@ -3459,6 +3459,13 @@
       "when": 1797621998505,
       "tag": "0493_reverse_arrival_review_fixes",
       "breakpoints": true
+    },
+    {
+      "idx": 494,
+      "version": "7",
+      "when": 1797622295391,
+      "tag": "0494_expedition_shipping_note_edit",
+      "breakpoints": true
     }
   ]
 }

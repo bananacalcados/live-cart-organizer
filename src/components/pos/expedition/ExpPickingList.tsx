@@ -26,6 +26,8 @@ interface Props {
   stage: ExpStage;
   onRefresh: () => void;
   storeId?: string;
+  /** Pedido com aviso de atenção: confirma na tela antes de mover (false = não continuar). */
+  guard?: (saleIds: string[], action: string) => Promise<boolean>;
 }
 
 interface PickLine {
@@ -63,7 +65,7 @@ const pendingItems = (o: ExpOrder, waiting: boolean) =>
 const prefixOf = (o: ExpOrder) => (expeditionPriorityRank(o) <= 2 ? "p" : "n");
 
 /** Etapa SEPARAÇÃO: lista unificada de produtos a separar (não de pedidos). */
-export function ExpPickingList({ orders, stage, onRefresh, storeId }: Props) {
+export function ExpPickingList({ orders, stage, onRefresh, storeId, guard }: Props) {
   const [separated, setSeparated] = useState<Record<string, number>>({});
   const [stock, setStock] = useState<Record<string, StockRow[]>>({});
   const [resolved, setResolved] = useState<
@@ -317,6 +319,7 @@ export function ExpPickingList({ orders, stage, onRefresh, storeId }: Props) {
 
   const moveEntries = async (entries: PickEntry[], to: "conferencia" | "aguardando", label: string) => {
     if (!entries.length) return;
+    if (guard && !(await guard(entries.map((e) => e.o.id), to === "conferencia" ? "avançar a seleção para a Conferência" : "mandar a seleção para Aguardando"))) return;
     setAdvancing(true);
     try {
       await persistPicked(entries, to);
@@ -350,6 +353,7 @@ export function ExpPickingList({ orders, stage, onRefresh, storeId }: Props) {
   const sendLineToWaiting = async (line: PickLine, qty: number) => {
     let left = Math.max(0, Math.min(qty, line.quantity));
     if (!left) return;
+    if (guard && !(await guard(line.orders.map((o) => o.id), "mandar este produto para Aguardando"))) return;
     setAdvancing(true);
     try {
       const orderIds = new Set(line.orders.map((o) => o.id));

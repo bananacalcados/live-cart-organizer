@@ -25,6 +25,8 @@ import { ExpShippingFields, ShippingFieldsValue } from "./ExpShippingFields";
 import { ExpFreightQuotePanel } from "./ExpFreightQuotePanel";
 import { ExpCorreiosShipmentPanel } from "./ExpCorreiosShipmentPanel";
 import { PackageHistory } from "./PackageHistory";
+import { ShippingNotesBlock, useShippingAlertGate } from "./ShippingNotes";
+import type { ShippingNote } from "@/lib/pos/shippingAlert";
 import { type ShipmentPackage, loadShipmentPackages, nextPackageLabel, packageLabel, packageWithCode, remainingItems, withPackagesNote } from "@/lib/pos/salePackages";
 import { correiosTrackingUrl } from "@/lib/correiosTracking";
 import { ExpOrderEditDialog } from "./ExpOrderEditDialog";
@@ -49,6 +51,8 @@ interface Props {
   onFinished: () => void;
   /** Recarrega o pedido no pai (após edições de dados/itens). */
   onRefresh?: () => void;
+  /** Observações do envio de todos os pedidos deste cartão (aviso de atenção vira faixa e pede confirmação). */
+  notes?: ShippingNote[];
 }
 
 interface CheckState {
@@ -63,7 +67,8 @@ interface UazapiNumberOption {
   phone_display: string | null;
 }
 
-export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFinished, onRefresh }: Props) {
+export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFinished, onRefresh, notes = [] }: Props) {
+  const alertGate = useShippingAlertGate();
   // Envio unificado: o card representa vários pedidos do mesmo cliente.
   const groupIds = useMemo(
     () => (order.group_order_ids?.length ? order.group_order_ids : [order.id]),
@@ -507,6 +512,8 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
       return toast.error("Informe o valor do envio");
 
     if (finishLock.current) return;
+    if (!(await alertGate.ask(notes, "concluir este envio"))) return;
+    if (finishLock.current) return;
     finishLock.current = true;
     setFinishing(true);
     try {
@@ -546,6 +553,8 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
         </DialogHeader>
 
         <div className="space-y-5">
+          {alertGate.dialog}
+          <ShippingNotesBlock notes={notes} />
           {packages.length > 0 && <PackageHistory packages={packages} remaining={remainingItems(order.items)} remainingReady />}
           {/* Bipagem */}
           <div className="rounded-xl border-2 border-exp-check/40 p-4">
@@ -767,7 +776,7 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
                 setFreightRefresh((n) => n + 1);
                 onRefresh?.();
               }} />
-              {open && <ExpCorreiosShipmentPanel saleId={order.id} refreshKey={freightRefresh} packagesSent={packages.length ? packages[packages.length - 1].seq : 0} onTracking={(code) => { setTracking(code); setTrackingUrl(code ? correiosTrackingUrl(code) : ""); onRefresh?.(); }} />}
+              {open && <ExpCorreiosShipmentPanel saleId={order.id} refreshKey={freightRefresh} packagesSent={packages.length ? packages[packages.length - 1].seq : 0} guard={(action) => alertGate.ask(notes, action)} onTracking={(code) => { setTracking(code); setTrackingUrl(code ? correiosTrackingUrl(code) : ""); onRefresh?.(); }} />}
               </>
             )}
             {!isMototaxi(carrier) && !isPickup(carrier) && (

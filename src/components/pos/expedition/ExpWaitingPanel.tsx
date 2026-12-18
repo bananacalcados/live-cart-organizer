@@ -21,6 +21,8 @@ interface Props {
   reloadKey?: unknown;
   /** Pedidos que já tiveram um pacote enviado (envio parcial), para marcar na linha do pedido. */
   packagesBySale?: Record<string, unknown[]>;
+  /** Pedido com aviso de atenção: confirma na tela antes de avançar (false = não continuar). */
+  guard?: (saleIds: string[], action: string) => Promise<boolean>;
 }
 
 interface WaitDep {
@@ -56,7 +58,7 @@ const missingOf = (it: ExpItem) =>
   Math.max(0, Number(it.quantity) || 0);
 
 /** Painel de faltas da etapa AGUARDANDO: produtos aguardados + pedidos que dependem deles. */
-export function ExpWaitingPanel({ storeId, onRefresh, reloadKey, packagesBySale }: Props) {
+export function ExpWaitingPanel({ storeId, onRefresh, reloadKey, packagesBySale, guard }: Props) {
   const [orders, setOrders] = useState<ExpOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -123,6 +125,7 @@ export function ExpWaitingPanel({ storeId, onRefresh, reloadKey, packagesBySale 
 
   /** Marca o produto como chegado/separado em todos os pedidos que dependem dele. */
   const markArrived = async (deps: WaitDep[], label: string) => {
+    if (guard && !(await guard([...new Set(deps.map((d) => d.order.id))], "avançar este produto para a Conferência"))) return;
     setBusy(label);
     try {
       throwIfAnyError(await Promise.all(

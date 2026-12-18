@@ -58,8 +58,11 @@ import { countChargebacksNeedingAction } from "@/lib/chargebacks";
 import { freightDate, freightCall } from "@/lib/saleFreight";
 import { ExpCorreiosShipmentPanel, confirmReprintOfFinishedShipment } from "./ExpCorreiosShipmentPanel";
 import { PackageHistory } from "./PackageHistory";
+import { ShippingNotesBlock, ShippingNoteEditDialog, useShippingAlertGate } from "./ShippingNotes";
+import { alertNotes, alertsOfOrders, buildShippingNotes, loadAlertCounts, shippingNoteLabel, totalAlerts } from "@/lib/pos/shippingAlert";
+import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { type ShipmentPackage, loadShipmentPackages, packageWithCode, partialBadgeText, remainingItems, remainingPairs } from "@/lib/pos/salePackages";
-import { Printer, ClipboardList } from "lucide-react";
+import { Printer, ClipboardList, AlertTriangle } from "lucide-react";
 import { getCorreiosLabelFormat, saveCorreiosLabelFormat, normalizeCorreiosLabelFormat, CORREIOS_LABEL_FORMATS, type CorreiosLabelFormat } from '@/lib/correiosLabelFormat';
 import { reserveCorreiosPrintTab, printCorreiosLabel } from '@/lib/openCorreiosLabel';
 import { SupportGuardBanner } from '@/components/exchange-desk/SupportGuardBanner';
@@ -212,6 +215,14 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
   const [priceAdjOpen, setPriceAdjOpen] = useState(false);
   const [priceAdj, setPriceAdj] = useState<Record<string, { refund_amount: number }>>({});
   const [bulkBusy, setBulkBusy] = useState(false);
+  // Aviso de atenção do envio (observação que começa com ⚠): faixa no cartão, confirmação antes de avançar e filtro "Com aviso".
+  const { isAdmin } = useIsAdmin();
+  const alertGate = useShippingAlertGate();
+  const [filterAlert, setFilterAlert] = useState(false);
+  const [alertCounts, setAlertCounts] = useState<Record<string, number>>({});
+  const [noteOrder, setNoteOrder] = useState<ExpOrder | null>(null);
+  const notesFor = useMemo(() => buildShippingNotes(orders), [orders]);
+  const askAlert = (list: ExpOrder[], action: string) => alertGate.ask(alertsOfOrders(list, notesFor), action);
   const [showFilters, setShowFilters] = useState(false);
   /** Expedir os pedidos de TODAS as lojas a partir desta tela (a loja de origem de cada pedido é preservada). */
   const [allStores, setAllStores] = useState(false);
@@ -267,6 +278,9 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
     const c: Record<string, number> = {};
     for (const row of data || []) c[row.stage] = Number(row.total);
     setCounts((current) => JSON.stringify(current) === JSON.stringify(c) ? current : c);
+    // Contador do filtro "Com aviso": complemento, nunca derruba a tela.
+    const alerts = await loadAlertCounts(allStores ? null : storeId).catch(() => null);
+    if (alerts) setAlertCounts((current) => JSON.stringify(current) === JSON.stringify(alerts) ? current : alerts);
   };
 
 
@@ -316,6 +330,8 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
     const ids = [...new Set(filtered.flatMap((o) => (o.group_order_ids?.length ? o.group_order_ids : [o.id])).map((id) => correiosShipments[id]).filter((sh) => sh?.status === "rotulo_emitido").flatMap((sh) => sh ? [sh.id] : []))].slice(0, 50);
     if (!ids.length) return toast.error("Nenhuma etiqueta Correios emitida nos pedidos desta etapa");
     if (stage === "concluido" && !confirmReprintOfFinishedShipment()) return;
+    const printing = filtered.filter((o) => (o.group_order_ids?.length ? o.group_order_ids : [o.id]).some((id) => correiosShipments[id]?.status === "rotulo_emitido"));
+    if (!(await askAlert(printing, "imprimir as etiquetas do dia"))) return;
     setPrintingBatch(true);
     let tab: Window | undefined;
     try {
@@ -429,6 +445,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
     const q = fold(search.trim());
     const pq = productSearch.trim().toLowerCase();
     return orders.filter((o) => {
+      if (filterAlert && !alertNotes(notesFor(o)).length) return false;
       if (filterTest === "hide" && o.is_test) return false;
       if (filterTest === "only" && !o.is_test) return false;
       if (filterOrigin !== "all" && o.origin !== filterOrigin) return false;
@@ -536,7 +553,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
         o.items.some((i) => (i.product_name || "").toLowerCase().includes(q) || (i.sku || "").toLowerCase().includes(q))
       );
     });
-  }, [orders, search, productSearch, filterTest, filterOrigin, filterAvulso, filterShipping, filterPeriod, filterDay, filterExpDate, filterExpDay, filterExpFrom, filterExpTo]);
+  }, [orders, notesFor, filterAlert, search, productSearch, filterTest, filterOrigin, filterAvulso, filterShipping, filterPeriod, filterDay, filterExpDate, filterExpDay, filterExpFrom, filterExpTo]);
 
 
   const groups = useMemo(() => {
@@ -589,6 +606,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
       toast.error("Pedido avulso: edite e complete produto, dados do cliente e envio antes de avançar");
       return;
     }
+    if (!(await askAlert([o], "avançar este pedido"))) return;
     setBusyId(o.id);
     try {
       await moveExpeditionOrders([o], to);
@@ -622,6 +640,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
 
   const unifyGroup = async (list: ExpOrder[]) => {
     if (list.length < 2) return;
+    if (!(await askAlert(list, "unificar estes pedidos em um envio"))) return;
     const gid = list[0].expedition_group_id || crypto.randomUUID();
     try {
       const { error } = await supabase
@@ -701,6 +720,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
     if (!bulkEligible.length) return;
     const to = nextStage(stage);
     if (!to) return;
+    if (!(await askAlert(bulkEligible, `avançar ${bulkEligible.length} pedido(s) em massa`))) return;
     setBulkBusy(true);
     try {
       if (stage === "separacao") {
@@ -729,6 +749,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
 
   const bulkSendWaiting = async () => {
     if (!bulkEligible.length) return;
+    if (!(await askAlert(bulkEligible, `mandar ${bulkEligible.length} pedido(s) para Aguardando`))) return;
     setBulkBusy(true);
     try {
       await moveVisibleItems(bulkEligible, "aguardando");
@@ -746,6 +767,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
     const to = prevStage(stage);
     if (!to || !bulkSelectedOrders.length) return;
     if (stage === "concluido" && !window.confirm(REOPEN_FINISHED_MESSAGE(bulkSelectedOrders.length))) return;
+    if (!(await askAlert(bulkSelectedOrders, `voltar ${bulkSelectedOrders.length} pedido(s) de etapa`))) return;
     setBulkBusy(true);
     try {
       await moveExpeditionOrders(bulkSelectedOrders, to, "bulk_back");
@@ -818,6 +840,17 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
 
             <Button variant="outline" size="lg" onClick={() => void load()} disabled={loading}>
               <RefreshCw className={`h-5 w-5 ${loading ? "animate-spin" : ""}`} />
+            </Button>
+            <Button
+              variant={filterAlert ? "destructive" : "outline"}
+              size="lg"
+              className={filterAlert ? "" : totalAlerts(alertCounts) > 0 ? "border-2 border-destructive text-destructive" : ""}
+              aria-pressed={filterAlert}
+              onClick={() => setFilterAlert((v) => !v)}
+              title="Mostrar só os pedidos com aviso de atenção"
+            >
+              <AlertTriangle className="h-5 w-5" />
+              <span className="ml-2 font-bold">Com aviso ({totalAlerts(alertCounts)})</span>
             </Button>
             <Button
               variant={showFilters ? "default" : "outline"}
@@ -1318,9 +1351,16 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
 
       {/* List */}
       <div className={`flex-1 overflow-y-auto p-4 space-y-4 ${showPurchases || showSimu || showRefunds || showChargebacks || showBuyList || showExchanges ? "hidden" : ""}`}>
+        {filterAlert && (
+          <p role="status" className="rounded-lg border-2 border-destructive bg-destructive/10 px-4 py-2 text-base font-bold text-pos-text">
+            Mostrando só pedidos com aviso de atenção ({filtered.length} nesta etapa).
+            {totalAlerts(alertCounts) > 0 ? ` Em aberto: ${EXP_STAGES.filter((s) => alertCounts[s.id]).map((s) => `${s.label} ${alertCounts[s.id]}`).join(" · ")}.` : " Nenhum pedido em aberto com aviso."}
+          </p>
+        )}
         {stage === "separacao" && !loading && filtered.length > 0 && (
           <>
             <ExpPickingList
+              guard={(saleIds, action) => askAlert(orders.filter((o) => saleIds.includes(o.id)), action)}
               orders={filtered}
               stage={stage}
               onRefresh={() => void load(true)}
@@ -1334,7 +1374,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
         )}
         {stage === "aguardando" && !loading && (
           <>
-            <ExpWaitingPanel storeId={effectiveStore} onRefresh={() => void load()} reloadKey={orders.length} packagesBySale={shipmentPackages} />
+            <ExpWaitingPanel guard={(saleIds, action) => askAlert(orders.filter((o) => saleIds.includes(o.id)), action)} storeId={effectiveStore} onRefresh={() => void load()} reloadKey={orders.length} packagesBySale={shipmentPackages} />
             <p className="text-base font-black text-pos-text uppercase pt-2">
               Pedidos parados nesta etapa ({filtered.length})
             </p>
@@ -1391,6 +1431,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                     key={o.id}
                     className={`rounded-xl bg-pos-card border-2 ${stageStyles[stage].ring} shadow-pos-card overflow-hidden`}
                   >
+                    {notesFor(o).length > 0 && <div className="px-4 pt-4"><ShippingNotesBlock notes={notesFor(o)} /></div>}
                     <div className="p-4 cursor-pointer" onClick={() => toggleExpand(o)}>
                       <div className="flex items-start justify-between gap-3 flex-wrap">
                         {stage !== "conferencia" && stage !== "concluido" && (
@@ -1743,6 +1784,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                                 className="border-amber-500 text-amber-600 text-base font-black"
                                 disabled={busyId === o.id}
                                 onClick={async () => {
+                                  if (!(await askAlert([o], "mandar este pedido para Aguardando"))) return;
                                   setBusyId(o.id);
                                   try { await moveVisibleItems([o], "aguardando"); await load(); }
                                   catch (e: any) { toast.error(e.message || "Erro ao mover produto"); }
@@ -1756,6 +1798,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                                 className="bg-exp-pick hover:bg-exp-pick/90 text-white text-base font-black"
                                 disabled={busyId === o.id}
                                 onClick={async () => {
+                                  if (!(await askAlert([o], "mandar este pedido para a Conferência"))) return;
                                   setBusyId(o.id);
                                   try { await moveVisibleItems([o], "conferencia"); await load(); }
                                   catch (e: any) { toast.error(e.message || "Erro ao mover produto"); }
@@ -1772,6 +1815,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                                className="bg-exp-check hover:bg-exp-check/90 text-white text-base font-black"
                               disabled={busyId === o.id}
                                onClick={async () => {
+                                 if (!(await askAlert([o], "avançar este produto para a Conferência"))) return;
                                  setBusyId(o.id);
                                  try {
                                    await moveExpeditionOrders([o], "conferencia", "waiting");
@@ -1792,7 +1836,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                             <Button
                               size="lg"
                               className="bg-exp-check hover:bg-exp-check/90 text-white text-base font-black"
-                              onClick={() => setConferenceOrder(o)}
+                              onClick={async () => { if (await askAlert([o], "abrir a conferência deste envio")) setConferenceOrder(o); }}
                             >
                               <ScanBarcode className="h-5 w-5 mr-1" /> CONFERIR E FINALIZAR
                             </Button>
@@ -1830,6 +1874,17 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                               </Button>
                             </>
                           )}
+                          {isAdmin && (
+                            <Button
+                              size="lg"
+                              variant="outline"
+                              className="border-2 text-base font-black"
+                              onClick={() => setNoteOrder(o)}
+                              title="Escrever, editar ou limpar o aviso do envio (só administrador)"
+                            >
+                              <AlertTriangle className="h-5 w-5 mr-1" /> AVISO
+                            </Button>
+                          )}
                           <Button
                             size="lg"
                             variant="outline"
@@ -1846,7 +1901,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
 
                     {expanded === o.id && (
                       <div className="border-t-2 border-pos-border bg-pos-elevated p-4 space-y-2">
-                        {stage === "preparacao" && !isStorePickupOrder(o) && <ExpCorreiosShipmentPanel saleId={o.id} onTracking={() => load()} />}
+                        {stage === "preparacao" && !isStorePickupOrder(o) && <ExpCorreiosShipmentPanel saleId={o.id} onTracking={() => load()} guard={(action) => askAlert([o], action)} />}
                         {shipmentPackages[o.id]?.length > 0 && <div className="mb-3"><PackageHistory packages={shipmentPackages[o.id]} remaining={stage === "concluido" ? [] : remainingItems(o.items)} remainingReady={stage === "conferencia"} /></div>}
                         {stage === "concluido" && <ExpCorreiosShipmentPanel saleId={o.id} printOnly finishedAt={o.expedition_finished_at} />}
                         {o.items.map((it) => (
@@ -1920,6 +1975,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
           storeId={storeId}
 
           order={conferenceOrder}
+          notes={notesFor(conferenceOrder)}
           open={!!conferenceOrder}
           onOpenChange={(v) => !v && setConferenceOrder(null)}
           onRefresh={() => load()}
@@ -1956,6 +2012,15 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
         />
       )}
 
+      {alertGate.dialog}
+      {noteOrder && (
+        <ShippingNoteEditDialog
+          open
+          targets={(noteOrder.group_order_ids?.length ? noteOrder.group_order_ids.map((id) => orders.find((x) => x.id === id)).filter((x): x is ExpOrder => !!x) : [noteOrder]).map((x) => ({ saleId: x.id, label: shippingNoteLabel(x), text: x.shipping_notes || "" }))}
+          onOpenChange={(v) => !v && setNoteOrder(null)}
+          onSaved={() => void load(true)}
+        />
+      )}
       {itemsOrder && (
         <ExpItemsEditDialog
           order={itemsOrder}

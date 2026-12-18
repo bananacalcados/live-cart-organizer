@@ -14,7 +14,7 @@ import { packageDay, packageLabel } from '@/lib/pos/salePackages';
 
 export interface CorreiosShipment { id: string; codigo_objeto: string | null; servico_nome: string | null; status: string; error_message: string | null; combined_url?: string | null; label_url?: string | null; thermal_url?: string | null; thermal_label_url?: string | null; a4_url?: string | null; own_url?: string | null; own_a4_url?: string | null; sale_ids?: string[]; /** Pacote que já saiu: fica só para consulta. */ dispatched_at?: string | null; package_seq?: number | null }
 interface Summary { ok: boolean; problems: string[]; summary: { pacote?: number; restante?: boolean; remetente?: { nome: string; cnpj: string }; servico: string; price: number; package: { peso_g: number; c: number; l: number; a: number }; nfes: { numero: string; chave: string }[]; destinatario: { nome: string; endereco: Record<string, string> } } }
-interface Props { saleId: string; refreshKey?: unknown; onTracking?: (code: string) => void; printOnly?: boolean; /** Data em que o envio foi concluído: reimprimir pede confirmação. */ finishedAt?: string | null; /** Só mostra o que já existe (para cancelar a pré-postagem); nunca oferece gerar etiqueta. */ cancelOnly?: boolean; /** Quantos pacotes deste envio já saíram (envio parcial): a etiqueta a gerar é a do pacote seguinte. */ packagesSent?: number; /** Ainda há produto deste pedido para enviar: a etiqueta de pacote que já saiu nunca é oferecida para imprimir. */ remainderPending?: boolean }
+interface Props { saleId: string; refreshKey?: unknown; onTracking?: (code: string) => void; printOnly?: boolean; /** Data em que o envio foi concluído: reimprimir pede confirmação. */ finishedAt?: string | null; /** Só mostra o que já existe (para cancelar a pré-postagem); nunca oferece gerar etiqueta. */ cancelOnly?: boolean; /** Pedido com aviso de atenção: confirma na tela antes de gerar ou imprimir a etiqueta. */ guard?: (action: string) => Promise<boolean>; /** Quantos pacotes deste envio já saíram (envio parcial): a etiqueta a gerar é a do pacote seguinte. */ packagesSent?: number; /** Ainda há produto deste pedido para enviar: a etiqueta de pacote que já saiu nunca é oferecida para imprimir. */ remainderPending?: boolean }
 /** Confirmação síncrona (mantém o clique que abre a aba de impressão). */
 export function reprintWarning(finishedAt?: string | null) {
   const day = finishedAt ? new Date(finishedAt).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }) : null;
@@ -26,7 +26,7 @@ export function confirmReprintOfFinishedShipment(finishedAt?: string | null) {
 }
 const STATUS: Record<string, string> = { criada: 'Pré-postagem criada', rotulo_emitido: 'Etiqueta emitida', postada: 'Postada' };
 
-export function ExpCorreiosShipmentPanel({ saleId, refreshKey, onTracking, printOnly, finishedAt, cancelOnly, packagesSent = 0, remainderPending = false }: Props) {
+export function ExpCorreiosShipmentPanel({ saleId, refreshKey, onTracking, printOnly, finishedAt, cancelOnly, packagesSent = 0, remainderPending = false, guard }: Props) {
   const [shipment, setShipment] = useState<CorreiosShipment | null>(null);
   // Etiquetas de pacotes que já saíram: só consulta, sem reimprimir nem cancelar.
   const [sent, setSent] = useState<CorreiosShipment[]>([]);
@@ -57,12 +57,14 @@ export function ExpCorreiosShipmentPanel({ saleId, refreshKey, onTracking, print
   const run = async <T,>(fn: () => Promise<T>) => { if (busy) return; setBusy(true); setError(''); try { return await fn(); } catch (e) { setError(e instanceof Error ? e.message : 'Falha'); } finally { setBusy(false); } };
   const apply = (s: CorreiosShipment) => { setShipment(s); if (s.codigo_objeto) onTracking?.(s.codigo_objeto); if (s.error_message) setError(s.error_message); };
   const [onlyNfe, setOnlyNfe] = useState<string | null>(null);
-  const openPreview = (only: string | null = null) => run(async () => { setOnlyNfe(only); setPreview(await freightCall<Summary>('correios-shipment', { action: 'create', sale_id: saleId, dry_run: true, ...(only ? { only_nfe_chave: only } : {}) })); });
+  const openPreview = (only: string | null = null) => run(async () => { if (guard && !(await guard('gerar a etiqueta deste envio'))) return; setOnlyNfe(only); setPreview(await freightCall<Summary>('correios-shipment', { action: 'create', sale_id: saleId, dry_run: true, ...(only ? { only_nfe_chave: only } : {}) })); });
   const create = () => run(async () => { const r = await freightCall<{ shipment: CorreiosShipment }>('correios-shipment', { action: 'create', sale_id: saleId, ...(onlyNfe ? { only_nfe_chave: onlyNfe } : {}) }); setPreview(null); apply(r.shipment); if (r.shipment.codigo_objeto) toast.success('Etiqueta Correios gerada'); });
   const open = (format: CorreiosLabelFormat) => run(async () => {
     if (!shipment) return;
     // O clique em "Imprimir mesmo assim" é o gesto que abre a aba de impressão.
     if (printOnly && !(await confirm(reprintWarning(finishedAt), 'Imprimir mesmo assim'))) return;
+    // O clique em "Continuar" do aviso é o gesto que abre a aba de impressão.
+    if (guard && !(await guard('imprimir a etiqueta deste envio'))) return;
     const tab = reserveCorreiosPrintTab();
     try {
       setPrintFormat(format); saveCorreiosLabelFormat(format);
