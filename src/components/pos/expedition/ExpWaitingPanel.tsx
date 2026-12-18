@@ -4,6 +4,7 @@ import { ItemPhotoThumb } from "@/components/pos/ItemPhotoThumb";
 import { syncWaitingProductsFlag } from "./waitingFlag";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { throwIfAnyError } from "@/lib/pos/expeditionActions";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -122,7 +123,7 @@ export function ExpWaitingPanel({ storeId, onRefresh, reloadKey }: Props) {
   const markArrived = async (deps: WaitDep[], label: string) => {
     setBusy(label);
     try {
-      await Promise.all(
+      throwIfAnyError(await Promise.all(
         deps.map((d) =>
           supabase
             .from("pos_sale_items")
@@ -132,7 +133,7 @@ export function ExpWaitingPanel({ storeId, onRefresh, reloadKey }: Props) {
             } as any)
             .eq("id", d.item.id),
         ),
-      );
+      ));
       const touchedOrders = [...new Map(deps.map((d) => [d.order.id, d.order])).values()];
       const { error } = await supabase
         .from("pos_sales")

@@ -3396,6 +3396,13 @@
       "when": 1797610015078,
       "tag": "0484_product_photo_ai_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 485,
+      "version": "7",
+      "when": 1797615375274,
+      "tag": "0485_expedition_item_stage_qty_guard",
+      "breakpoints": true
     }
   ]
 }

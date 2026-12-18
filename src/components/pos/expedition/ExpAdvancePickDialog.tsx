@@ -3,6 +3,7 @@ import { itemPhotoKey } from "@/lib/pos/itemPhotoCache";
 import { ItemPhotoThumb } from "@/components/pos/ItemPhotoThumb";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { throwIfAnyError } from "@/lib/pos/expeditionActions";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -58,13 +59,13 @@ export function ExpAdvancePickDialog({ orders, open, onOpenChange, onDone }: Pro
         qty: have[r.item.id] ? Number(r.item.quantity) || 0 : 0,
       }));
       for (let i = 0; i < updates.length; i += 20) {
-        await Promise.all(
+        throwIfAnyError(await Promise.all(
           updates
             .slice(i, i + 20)
             .map((u) =>
               supabase.from("pos_sale_items").update({ expedition_picked_qty: u.qty } as any).eq("id", u.id),
             ),
-        );
+        ));
       }
 
       // 2) move os pedidos (grupo inteiro junto) e marca a espera por produto

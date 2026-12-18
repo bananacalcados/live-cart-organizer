@@ -4,6 +4,7 @@ import { ItemPhotoThumb } from "@/components/pos/ItemPhotoThumb";
 import { syncWaitingProductsFlag } from "./waitingFlag";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { throwIfAnyError } from "@/lib/pos/expeditionActions";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -302,7 +303,7 @@ export function ExpPickingList({ orders, stage, onRefresh, storeId }: Props) {
       }
     }
     for (let i = 0; i < updates.length; i += 20) {
-      await Promise.all(
+      throwIfAnyError(await Promise.all(
         updates.slice(i, i + 20).map((u) =>
           supabase.from("pos_sale_items").update({
             expedition_picked_qty: u.picked,
@@ -310,7 +311,7 @@ export function ExpPickingList({ orders, stage, onRefresh, storeId }: Props) {
             expedition_waiting_qty: u.waiting,
           } as any).eq("id", u.id),
         ),
-      );
+      ));
     }
   };
 
@@ -381,14 +382,14 @@ export function ExpPickingList({ orders, stage, onRefresh, storeId }: Props) {
       }
 
       for (let i = 0; i < itemUpdates.length; i += 20) {
-        await Promise.all(
+        throwIfAnyError(await Promise.all(
           itemUpdates.slice(i, i + 20).map((u) =>
             supabase
               .from("pos_sale_items")
               .update({ expedition_waiting_qty: u.waiting, expedition_picked_qty: u.picked } as any)
               .eq("id", u.id),
           ),
-        );
+        ));
       }
 
       // O pedido só muda de etapa quando NÃO sobra mais nada dele na Separação.

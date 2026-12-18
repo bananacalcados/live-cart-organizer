@@ -10,6 +10,12 @@ export const expeditionItemSnapshot = (item: ExpItem) => ({
   completed: Number(item.expedition_completed_qty) || 0, picked: Number(item.expedition_picked_qty) || 0,
 });
 
+/** Gravações diretas de etapa: se o banco recusar uma (ex.: outra pessoa já moveu o par), nada segue adiante. */
+export function throwIfAnyError(results: { error: any }[]) {
+  const failed = results.find((r) => r?.error)?.error;
+  if (failed) throw failed;
+}
+
 export function expeditionOrderSnapshots(orders: ExpOrder[]) {
   return orders.flatMap(order => order.group_snapshots || (order.group_order_ids?.length ? order.group_order_ids : [order.id])
     .map(id => ({ id, stage: order.expedition_stage, ...(order.updated_at && id === order.id ? { updated_at: order.updated_at } : {}) })));
