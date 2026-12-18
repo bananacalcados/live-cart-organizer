@@ -3424,6 +3424,13 @@
       "when": 1797617442165,
       "tag": "0488_expedition_group_partial_shipment",
       "breakpoints": true
+    },
+    {
+      "idx": 489,
+      "version": "7",
+      "when": 1797618735918,
+      "tag": "0489_expedition_sale_packages",
+      "breakpoints": true
     }
   ]
 }

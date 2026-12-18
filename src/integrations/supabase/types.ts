@@ -5644,6 +5644,7 @@ export type Database = {
           combined_path: string | null
           created_at: string
           created_by: string | null
+          dispatched_at: string | null
           error_message: string | null
           group_id: string | null
           id: string
@@ -5651,6 +5652,7 @@ export type Database = {
           label_path: string | null
           nfe_chaves: string[]
           package: Json | null
+          package_seq: number | null
           prepostagem_id: string | null
           price: number | null
           request: Json | null
@@ -5671,6 +5673,7 @@ export type Database = {
           combined_path?: string | null
           created_at?: string
           created_by?: string | null
+          dispatched_at?: string | null
           error_message?: string | null
           group_id?: string | null
           id?: string
@@ -5678,6 +5681,7 @@ export type Database = {
           label_path?: string | null
           nfe_chaves?: string[]
           package?: Json | null
+          package_seq?: number | null
           prepostagem_id?: string | null
           price?: number | null
           request?: Json | null
@@ -5697,6 +5701,7 @@ export type Database = {
           combined_path?: string | null
           created_at?: string
           created_by?: string | null
+          dispatched_at?: string | null
           error_message?: string | null
           group_id?: string | null
           id?: string
@@ -5704,6 +5709,7 @@ export type Database = {
           label_path?: string | null
           nfe_chaves?: string[]
           package?: Json | null
+          package_seq?: number | null
           prepostagem_id?: string | null
           price?: number | null
           request?: Json | null
@@ -22997,6 +23003,135 @@ export type Database = {
           },
         ]
       }
+      pos_sale_packages: {
+        Row: {
+          carrier: string | null
+          created_at: string
+          delivered_at: string | null
+          id: string
+          items: NonNullable<Json>
+          last_real_sync: string | null
+          real_events: Json | null
+          real_service_code: string | null
+          sale_id: string
+          seq: number
+          shipped_at: string
+          shipped_by: string | null
+          shipped_by_name: string | null
+          tracking_carrier: string | null
+          tracking_code: string | null
+          tracking_url: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          carrier?: string | null
+          created_at?: string
+          delivered_at?: string | null
+          id?: string
+          items?: NonNullable<Json>
+          last_real_sync?: string | null
+          real_events?: Json | null
+          real_service_code?: string | null
+          sale_id: string
+          seq: number
+          shipped_at?: string
+          shipped_by?: string | null
+          shipped_by_name?: string | null
+          tracking_carrier?: string | null
+          tracking_code?: string | null
+          tracking_url?: string | null
+        }
+        Update: {
+          carrier?: string | null
+          created_at?: string
+          delivered_at?: string | null
+          id?: string
+          items?: NonNullable<Json>
+          last_real_sync?: string | null
+          real_events?: Json | null
+          real_service_code?: string | null
+          sale_id?: string
+          seq?: number
+          shipped_at?: string
+          shipped_by?: string | null
+          shipped_by_name?: string | null
+          tracking_carrier?: string | null
+          tracking_code?: string | null
+          tracking_url?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pos_sale_packages_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "fiscal_report_double_exit_notes"
+            referencedColumns: ["sale_id"]
+          },
+          {
+            foreignKeyName: "pos_sale_packages_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "fiscal_report_online_nfce"
+            referencedColumns: ["sale_id"]
+          },
+          {
+            foreignKeyName: "pos_sale_packages_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "pos_sales"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pos_sale_packages_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "v_live_buyer_purchase_number"
+            referencedColumns: ["sale_id"]
+          },
+          {
+            foreignKeyName: "pos_sale_packages_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "v_live_first_purchase_cohort"
+            referencedColumns: ["first_live_sale_id"]
+          },
+          {
+            foreignKeyName: "pos_sale_packages_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "v_sale_base"
+            referencedColumns: ["sale_id"]
+          },
+          {
+            foreignKeyName: "pos_sale_packages_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "v_sale_cogs"
+            referencedColumns: ["sale_id"]
+          },
+          {
+            foreignKeyName: "pos_sale_packages_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "v_sale_discounts"
+            referencedColumns: ["sale_id"]
+          },
+          {
+            foreignKeyName: "pos_sale_packages_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "v_sale_shipping"
+            referencedColumns: ["sale_id"]
+          },
+          {
+            foreignKeyName: "pos_sale_packages_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "v_sale_taxes"
+            referencedColumns: ["sale_id"]
+          },
+        ]
+      }
       pos_sale_price_adjustments: {
         Row: {
           auto_rule_gateway: string | null
@@ -35127,6 +35262,16 @@ export type Database = {
         Args: { p_ids: string[] }
         Returns: string[]
       }
+      _expedition_record_package: {
+        Args: {
+          p_ids: string[]
+          p_items: Json
+          p_partial: boolean
+          p_shipping: Json
+          p_trk: string
+        }
+        Returns: number
+      }
       _group_draft_owner: { Args: { p_id: string }; Returns: string }
       _group_draft_signature: { Args: { p_id: string }; Returns: string }
       _ig_handle_clean: { Args: { p: string }; Returns: string }
@@ -36457,6 +36602,10 @@ export type Database = {
         Returns: number
       }
       correios_pi_apply_checks: { Args: { p_updates: Json }; Returns: number }
+      correios_shipment_cancel_tracking: {
+        Args: { p_shipment_id: string }
+        Returns: number
+      }
       count_campaign_audience: { Args: { p_filtro: Json }; Returns: number }
       count_products_by_brand: {
         Args: Record<PropertyKey, never>

@@ -28,6 +28,7 @@ import {
 } from '../_shared/frenet-tracking.ts';
 import { fetchCorreiosEvents } from '../_shared/correios-tracking.ts';
 import { publicDeliveryEstimate } from '../_shared/delivery-estimate-public.ts';
+import { publicPackages, type PackageRow, type PublicPackages } from '../_shared/shipment-packages-public.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -362,6 +363,71 @@ Deno.serve(withAccessLog("shipment-tracking-public", async (req) => {
       statusLabel = events[events.length - 1]?.title ?? 'Pedido enviado';
     }
 
+    // Pedido enviado em mais de um pacote: a cliente acompanha cada pacote, nunca só o último.
+    // Só consulta depois que algo saiu; envio único não tem pacotes e segue como sempre.
+    let packageInfo: PublicPackages | null = null;
+    if (sim.kind === 'order' && sim.sale_id && !localDelivery && (sim.real_tracking_code || sim.stage === 'enviado' || sim.stage === 'entregue')) {
+      try {
+        const { data: merged } = await supabase.from('shipment_simulations').select('sale_id').eq('merged_into_id', sim.id).not('sale_id', 'is', null).limit(100);
+        const saleIds = [...new Set([sim.sale_id as string, ...((merged || []) as { sale_id: string }[]).map((m) => m.sale_id)])];
+        const { data: pkgRows } = await supabase.from('pos_sale_packages')
+          .select('sale_id,seq,tracking_code,tracking_carrier,shipped_at,items,real_events,real_service_code,delivered_at,last_real_sync')
+          .in('sale_id', saleIds).order('seq').limit(200);
+        const rows = (pkgRows || []) as (PackageRow & { tracking_carrier: string | null; real_service_code: string | null; last_real_sync: string | null })[];
+        if (rows.length) {
+          const currentCode = String(sim.real_tracking_code || '').trim().toUpperCase();
+          // Pacote anterior ao que o acompanhamento segue agora: atualiza as movimentações dele no máximo a cada 30 minutos.
+          const seen = new Set<string>();
+          for (const row of rows) {
+            const pkgCode = String(row.tracking_code || '').trim().toUpperCase();
+            if (!pkgCode || pkgCode === currentCode || row.delivered_at || seen.has(pkgCode)) continue;
+            seen.add(pkgCode);
+            if (row.last_real_sync && now.getTime() - new Date(row.last_real_sync).getTime() < 30 * 60 * 1000) continue;
+            try {
+              let native: { servico_codigo: string } | null = null;
+              if (/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(pkgCode)) {
+                const { data } = await supabase.from('correios_shipments').select('servico_codigo').eq('codigo_objeto', pkgCode).overlaps('sale_ids', saleIds)
+                  .not('status', 'in', '(cancelada,erro)').order('created_at', { ascending: false }).limit(1).maybeSingle();
+                native = data;
+              }
+              const fetched = native ? await fetchCorreiosEvents(supabase, pkgCode)
+                : await fetchFrenetEvents(pkgCode, row.real_service_code || guessServiceCode(row.tracking_carrier), { carrier: row.tracking_carrier });
+              const patch: Record<string, unknown> = { last_real_sync: now.toISOString() };
+              if (fetched) {
+                const mergedEvents = mergeRealEvents(Array.isArray(row.real_events) ? (row.real_events as any[]) : [], fetched.events);
+                const delivered = [...mergedEvents].reverse().find((e) => isDeliveredEvent(e.description, row.tracking_carrier, e));
+                patch.real_events = mergedEvents;
+                patch.real_service_code = native?.servico_codigo || ('serviceCode' in fetched ? fetched.serviceCode : null);
+                if (delivered) patch.delivered_at = delivered.at;
+                for (const same of rows) if (String(same.tracking_code || '').trim().toUpperCase() === pkgCode) { same.real_events = mergedEvents; if (delivered) same.delivered_at = delivered.at; }
+              }
+              await supabase.from('pos_sale_packages').update(patch).in('sale_id', saleIds).eq('tracking_code', row.tracking_code);
+            } catch (e) {
+              console.error('Rastreio do pacote anterior falhou', (e as Error).message);
+            }
+          }
+          const [{ data: openItems }, { data: sales }] = await Promise.all([
+            supabase.from('pos_sale_items').select('sale_id,product_name,variant_name,size,quantity,expedition_completed_qty').in('sale_id', saleIds).limit(500),
+            supabase.from('pos_sales').select('id,status,status_cancelamento,expedition_deleted_at').in('id', saleIds).limit(100),
+          ]);
+          const live = new Set(((sales || []) as any[]).filter((s) => s.status !== 'cancelled' && s.status_cancelamento !== 'cancelado' && !s.expedition_deleted_at).map((s) => s.id));
+          const remaining = ((openItems || []) as any[]).filter((i) => live.has(i.sale_id))
+            .map((i) => ({ name: i.product_name, variant: i.variant_name, size: i.size, qty: (Number(i.quantity) || 0) - (Number(i.expedition_completed_qty) || 0) }))
+            .filter((i) => i.qty > 0);
+          const fulfillment = String(sim.fulfillment || 'carrier');
+          packageInfo = publicPackages(rows, {
+            currentCode, currentDeliveredAt: (sim.delivered_at as string | null) ?? null,
+            currentRealEvents: Array.isArray(sim.real_events) ? (sim.real_events as unknown[]) : [],
+            toPublic: (real, sentAt) => publicRealTrackingEvents(real as any[], String(sim.origin_city || ''), fulfillment, sentAt, now)
+              .filter((e) => new Date(e.at).getTime() <= now.getTime() + 60000),
+            remaining,
+          });
+        }
+      } catch (e) {
+        console.error('Pacotes do envio indisponíveis', (e as Error).message);
+      }
+    }
+
     const rawEstimate = sim.delivery_estimate as any;
     const deliveryEstimate = publicDeliveryEstimate(rawEstimate, sim.delivered_at);
     const visible = [...events].reverse();
@@ -379,6 +445,9 @@ Deno.serve(withAccessLog("shipment-tracking-public", async (req) => {
         order_reference: (sim.order_reference as string | null) ?? null,
         posted_at: events[0]?.at ?? null,
         events: visible,
+        packages: packageInfo?.packages ?? null,
+        remaining_items: packageInfo?.remaining ?? null,
+        remaining_label: packageInfo?.remaining_label ?? null,
       }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
     );

@@ -6,6 +6,7 @@ import { loadCorreiosSettings, getCorreiosToken, createCorreiosFetch, quoteCorre
 import { localDelivery, buildPackage } from '../_shared/freight-domain.ts';
 import { buildPrePostagemPayload, resolveLabelSender, parseNfeXml, correiosTrackingUrl, extractPdfBase64, saleAddress, type NfeSummary } from '../_shared/correios-prepost-domain.ts';
 import { buildLabelFormats, concatPdfs } from '../_shared/correios-label-pdf.ts';
+import { remainderPlan, remainderQuoteProblem, packageOrdinal } from '../_shared/correios-remainder.ts';
 import { buildOwnLabel, ownLabelsToA4, readOfficialDataMatrix, dataMatrixProblems } from '../_shared/correios-own-label.ts';
 
 const BUCKET = 'correios-labels';
@@ -171,7 +172,7 @@ Deno.serve(withAccessLog("correios-shipment", async (req) => {
     }
 
     if (b.action === 'list') {
-      const { data, error } = await db.from('correios_shipments').select('id,sale_id,sale_ids,codigo_objeto,servico_nome,status,created_at,label_generated_at,error_message').overlaps('sale_ids', b.sale_ids).not('status', 'in', ACTIVE).order('created_at', { ascending: false }).limit(200);
+      const { data, error } = await db.from('correios_shipments').select('id,sale_id,sale_ids,codigo_objeto,servico_nome,status,created_at,label_generated_at,error_message,dispatched_at,package_seq').overlaps('sale_ids', b.sale_ids).not('status', 'in', ACTIVE).order('created_at', { ascending: false }).limit(200);
       if (error) throw new Error('Não foi possível listar os envios');
       return reply({ shipments: data || [] });
     }
@@ -186,12 +187,25 @@ Deno.serve(withAccessLog("correios-shipment", async (req) => {
         if (error || !g?.length || g.length > 100) throw fail('Não foi possível carregar o agrupamento');
         sales = g;
       }
+      // Envio em mais de um pacote: a etiqueta do que já saiu fica guardada e o restante ganha pré-postagem própria.
+      const { data: pkgs, error: pkgErr } = await db.from('pos_sale_packages').select('sale_id,seq,shipped_at').in('sale_id', sales.map((s) => s.id)).order('seq', { ascending: false }).limit(200);
+      if (pkgErr) throw new Error('Não foi possível ler os pacotes já enviados');
+      const plan = remainderPlan(sales, (pkgs || []) as any[]);
+      if (plan.remainder) {
+        if (!plan.sales.length) throw fail('Este pedido não tem mais nada a enviar');
+        sales = plan.sales;
+      }
+      // No restante, a venda de referência é uma que ainda tem produto para sair.
+      const anchor: any = sales.find((s) => s.id === sale.id) || sales[0];
       const ids = sales.map((s) => s.id);
       if (sales.some((s) => s.status_cancelamento === 'cancelado' || s.expedition_deleted_at || s.expedition_stage === 'concluido')) throw fail('Há pedido cancelado, removido ou já concluído neste envio');
       if (sales.some((s) => localDelivery(s))) throw fail('Retirada na loja/mototáxi não usa etiqueta Correios');
-      const { data: existing } = await db.from('correios_shipments').select('*').overlaps('sale_ids', ids).not('status', 'in', ACTIVE).order('created_at', { ascending: false }).limit(1).maybeSingle();
+      const { data: existing } = await db.from('correios_shipments').select('*').overlaps('sale_ids', ids).not('status', 'in', ACTIVE).is('dispatched_at', null).order('created_at', { ascending: false }).limit(1).maybeSingle();
       if (existing && !b.dry_run) return reply({ shipment: await withUrls(existing), existing: true });
-      const { data: quoteRow } = await db.from('sale_freight_quotes').select('id,package,options,selected_option,quoted_at').contains('sale_ids', [sale.id]).order('quoted_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle();
+      const { data: quoteRow } = await db.from('sale_freight_quotes').select('id,package,options,selected_option,quoted_at').contains('sale_ids', [anchor.id]).order('quoted_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle();
+      // Peso, medidas e cotação do restante são informados de novo: a cotação do pacote anterior não vale.
+      const staleQuote = b.simulate_service_code ? null : remainderQuoteProblem(plan, quoteRow?.quoted_at);
+      if (staleQuote) { if (b.dry_run) return reply({ dry_run: true, ok: false, problems: [staleQuote], summary: { pacote: plan.seq, restante: true, sale_ids: ids } }); throw fail(staleQuote); }
       // simulate_service_code (dry_run only) previews a Correios option from the latest quote without selecting it.
       let quote: any = quoteRow;
       // Simulation without a usable quote: quote Correios in memory (default package per item), never saved or selected.
@@ -199,14 +213,14 @@ Deno.serve(withAccessLog("correios-shipment", async (req) => {
         const { data: its } = await db.from('pos_sale_items').select('quantity').in('sale_id', ids).limit(200);
         const pkg = buildPackage((its || []).map((i: any) => ({ quantity: Number(i.quantity) })));
         const st = await loadCorreiosSettings(db);
-        const r: any = await quoteCorreios(db, st, pkg, saleAddress(sale).cep, false, true);
+        const r: any = await quoteCorreios(db, st, pkg, saleAddress(anchor).cep, false, true);
         quote = { id: null, package: pkg, options: r.options || [], selected_option: null, simulated_quote: true, quote_error: r.error || null };
       }
       const option = (b.simulate_service_code ? ((quote as any)?.options || []).find((o: any) => o?.source === 'correios' && String(o.service_code) === b.simulate_service_code) : quote?.selected_option) as any;
       if (!quote || option?.source !== 'correios') throw fail(b.simulate_service_code ? 'A última cotação não tem essa opção dos Correios' : 'Selecione uma opção dos Correios na cotação');
       const nfeMap = await loadNfes(ids);
       const missingNfe = sales.filter((s) => !nfeMap.get(s.id)?.chave_acesso);
-      const summaryBase = { cotacao_simulada: !!quote.simulated_quote, servico: option.service, servico_codigo: option.service_code, price: option.price, package: quote.package, destinatario: { nome: sale.customer_name, endereco: saleAddress(sale) }, sale_ids: ids };
+      const summaryBase = { pacote: plan.seq, restante: plan.remainder, cotacao_simulada: !!quote.simulated_quote, servico: option.service, servico_codigo: option.service_code, price: option.price, package: quote.package, destinatario: { nome: anchor.customer_name, endereco: saleAddress(anchor) }, sale_ids: ids };
       if (missingNfe.length) {
         const msg = `NF-e autorizada não encontrada para: ${missingNfe.map((s) => `${s.customer_name || 'pedido'} (${s.id.slice(0, 8)})`).join(', ')}`;
         if (b.dry_run) return reply({ dry_run: true, ok: false, problems: [msg], summary: { ...summaryBase, nfes: [...nfeMap.values()].map((d) => ({ numero: d.numero, chave: d.chave_acesso })), nfe_faltantes: missingNfe.map((s) => s.id) } });
@@ -227,7 +241,7 @@ Deno.serve(withAccessLog("correios-shipment", async (req) => {
       const issuer = labelIds.map((id) => (companies || []).find((c: any) => c.id === nfeMap.get(id)?.company_id)?.cnpj);
       const resolved = resolveLabelSender(settings.remetente as any, issuer);
       if (!resolved.sender) { if (b.dry_run) return reply({ dry_run: true, ok: false, problems: [resolved.problem], summary: { ...summaryBase, nfes: nfes.map((n) => ({ numero: n.numero, serie: n.serie, chave: n.chave })) } }); throw fail(resolved.problem || 'Emitente não encontrado'); }
-      const { payload, problems } = buildPrePostagemPayload({ sender: resolved.sender, sale, serviceCode: String(option.service_code), pkg: quote.package as any, nfes, reference: sale.id.slice(0, 8) });
+      const { payload, problems } = buildPrePostagemPayload({ sender: resolved.sender, sale: anchor, serviceCode: String(option.service_code), pkg: quote.package as any, nfes, reference: anchor.id.slice(0, 8) });
       const summary = { ...summaryBase, remetente: { nome: payload.remetente.nome, cnpj: payload.remetente.cpfCnpj }, nfes: nfes.map((n) => ({ numero: n.numero, serie: n.serie, chave: n.chave })) };
       // Bipagem obrigatória da caixa: sem leitura válida de cada unidade não sai etiqueta de envio.
       const { data: scan, error: scanErr } = await userClient.rpc('expedition_scan_pending', { p_sale_ids: ids });
@@ -238,9 +252,9 @@ Deno.serve(withAccessLog("correios-shipment", async (req) => {
       if (scanProblem) { if (b.dry_run) return reply({ dry_run: true, ok: false, problems: [scanProblem], payload, summary }); throw fail(scanProblem); }
       if (b.dry_run) return reply({ dry_run: true, simulated: !!b.simulate_service_code, ok: !problems.length, problems, payload, summary });
       if (problems.length) throw fail(problems.join('; '));
-      const ins = await db.from('correios_shipments').insert({ sale_id: sale.id, group_id: sale.expedition_group_id, sale_ids: ids, servico_codigo: option.service_code, servico_nome: option.service, status: 'criada', request: payload, nfe_chaves: nfes.map((n) => n.chave), package: quote.package, price: option.price, created_by: userId }).select('*').single();
+      const ins = await db.from('correios_shipments').insert({ sale_id: anchor.id, group_id: anchor.expedition_group_id, package_seq: plan.remainder ? plan.seq : null, sale_ids: ids, servico_codigo: option.service_code, servico_nome: option.service, status: 'criada', request: payload, nfe_chaves: nfes.map((n) => n.chave), package: quote.package, price: option.price, created_by: userId }).select('*').single();
       if (ins.error) {
-        const { data: again } = await db.from('correios_shipments').select('*').eq('sale_id', sale.id).not('status', 'in', ACTIVE).maybeSingle();
+        const { data: again } = await db.from('correios_shipments').select('*').eq('sale_id', anchor.id).not('status', 'in', ACTIVE).is('dispatched_at', null).maybeSingle();
         if (again) return reply({ shipment: await withUrls(again), existing: true });
         throw new Error('Não foi possível registrar o envio');
       }
@@ -276,6 +290,7 @@ Deno.serve(withAccessLog("correios-shipment", async (req) => {
     if (b.action === 'cancel') {
       const shipment = await getShipment(b.shipment_id);
       if (shipment.status === 'postada') throw fail('Objeto já postado não pode ser cancelado');
+      if (shipment.dispatched_at) throw fail(`${packageOrdinal(Number(shipment.package_seq) || 1)} já enviado: a postagem não pode ser cancelada`);
       if (shipment.status === 'cancelada') return reply({ shipment: await withUrls(shipment) });
       if (shipment.prepostagem_id) {
         const settings = await loadCorreiosSettings(db);
@@ -284,7 +299,11 @@ Deno.serve(withAccessLog("correios-shipment", async (req) => {
       }
       const patch = { status: 'cancelada', cancelled_at: new Date().toISOString(), cancelled_by: userId, cancel_reason: b.reason };
       await db.from('correios_shipments').update(patch).eq('id', shipment.id);
-      if (shipment.codigo_objeto) await db.from('pos_sales').update({ tracking_code: null, tracking_carrier: null, tracking_url: null }).in('id', shipment.sale_ids).eq('tracking_code', shipment.codigo_objeto);
+      // Tira só o código deste pacote; se outro pacote do pedido já saiu, o pedido volta a mostrar o código dele.
+      if (shipment.codigo_objeto) {
+        const restored = await db.rpc('correios_shipment_cancel_tracking', { p_shipment_id: shipment.id });
+        if (restored.error) throw new Error('Pré-postagem cancelada, mas não foi possível tirar o código do pedido. Apague o rastreio na conferência');
+      }
       return reply({ shipment: await withUrls({ ...shipment, ...patch }) });
     }
 
