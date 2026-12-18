@@ -22,6 +22,8 @@ import {
   brl,
   customerKey,
   fetchExpeditionOrders,
+  fetchConcludedPage,
+  CONCLUDED_PAGE,
   nextStage,
   prevStage,
   trackingLink,
@@ -44,8 +46,9 @@ import { ExpBuyListPanel } from "./ExpBuyListPanel";
 import { ExpDeliveryPaymentDialog } from "./ExpDeliveryPaymentDialog";
 import { ExpDeleteOrderDialog } from "./ExpDeleteOrderDialog";
 import { variantColorLabel, sizeDisplayLabel } from "@/lib/pos/expeditionVariantDisplay";
-import { buildExchangeLocks, type ExchangeLock } from "@/lib/pos/exchangeReplacementLock";
-import { loadReverseStates } from "@/lib/pos/reverseArrival";
+import { type ExchangeLock } from "@/lib/pos/exchangeReplacementLock";
+import { loadCardExtras, type ExtraKind } from "@/lib/pos/expeditionExtras";
+import { ItemsCount, LoadGapsBanner, emptyListMessage } from "./ExpLoadGaps";
 import { ShipmentSimulations } from "@/components/expedition/ShipmentSimulations";
 import { ExpPriceAdjustmentDialog } from "./ExpPriceAdjustmentDialog";
 import { GatewayPriceRulesDialog } from "./GatewayPriceRulesDialog";
@@ -61,7 +64,7 @@ import { PackageHistory } from "./PackageHistory";
 import { ShippingNotesBlock, ShippingNoteEditDialog, useShippingAlertGate } from "./ShippingNotes";
 import { alertNotes, alertsOfOrders, buildShippingNotes, loadAlertCounts, shippingNoteLabel, totalAlerts } from "@/lib/pos/shippingAlert";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
-import { type ShipmentPackage, loadShipmentPackages, packageWithCode, partialBadgeText, remainingItems, remainingPairs } from "@/lib/pos/salePackages";
+import { type ShipmentPackage, packageWithCode, partialBadgeText, remainingItems, remainingPairs } from "@/lib/pos/salePackages";
 import { Printer, ClipboardList, AlertTriangle } from "lucide-react";
 import { getCorreiosLabelFormat, saveCorreiosLabelFormat, normalizeCorreiosLabelFormat, CORREIOS_LABEL_FORMATS, type CorreiosLabelFormat } from '@/lib/correiosLabelFormat';
 import { reserveCorreiosPrintTab, printCorreiosLabel } from '@/lib/openCorreiosLabel';
@@ -192,6 +195,17 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
     return () => clearTimeout(t);
   }, [search]);
   const [productSearch, setProductSearch] = useState("");
+  // Produto / SKU nos Concluídos: procurado no servidor, em todos os concluídos do período.
+  const [serverProduct, setServerProduct] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setServerProduct(productSearch.trim().length >= 2 ? productSearch.trim() : ""), 500);
+    return () => clearTimeout(t);
+  }, [productSearch]);
+  const concludedPages = useRef(1);
+  const [concludedMore, setConcludedMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  /** Complementos dos cartões que não carregaram (a tela avisa; nunca trata como "não tem"). */
+  const [extrasFailed, setExtrasFailed] = useState<ExtraKind[]>([]);
 
   const [expanded, setExpanded] = useState<string | null>(focusSaleId || null);
   useEffect(() => { if (focusSaleId) setExpanded(focusSaleId); }, [focusSaleId]);
@@ -222,6 +236,8 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
   const [alertCounts, setAlertCounts] = useState<Record<string, number>>({});
   const [noteOrder, setNoteOrder] = useState<ExpOrder | null>(null);
   const notesFor = useMemo(() => buildShippingNotes(orders), [orders]);
+  const ordersRef = useRef<ExpOrder[]>([]);
+  ordersRef.current = orders;
   const askAlert = (list: ExpOrder[], action: string) => alertGate.ask(alertsOfOrders(list, notesFor), action);
   const [showFilters, setShowFilters] = useState(false);
   /** Expedir os pedidos de TODAS as lojas a partir desta tela (a loja de origem de cada pedido é preservada). */
@@ -349,65 +365,53 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
   const loadSeq = useRef(0);
   // silent: recarga em segundo plano (tempo real) não troca a lista pelo carregando,
   // senão a tela pisca e o campo de bipagem perde o foco a cada venda da live.
-  const load = async (silent = false) => {
+  const load = async (silent = false, more = false) => {
     if (!storeId || showExchanges) return;
     const seq = ++loadSeq.current;
-    if (!silent) setLoading(true);
+    if (more) setLoadingMore(true); else if (!silent) setLoading(true);
     try {
-      const rows = await fetchExpeditionOrders(effectiveStore, stage, finishedRange, filterGateway, stage === "concluido" ? serverSearch : undefined);
-      if (seq !== loadSeq.current) return;
+      let fresh: ExpOrder[];
+      let rows: ExpOrder[];
+      if (stage === "concluido") {
+        // Concluídos em páginas de 200. "Carregar mais" lê só a página seguinte; a recarga em segundo plano relê as páginas já abertas.
+        const first = more ? concludedPages.current : 0;
+        const last = more ? first : silent ? Math.max(0, concludedPages.current - 1) : 0;
+        fresh = [];
+        let hasMore = false, read = 0;
+        for (let p = first; p <= last; p++) {
+          const r = await fetchConcludedPage(effectiveStore, finishedRange, filterGateway, serverSearch, { limit: CONCLUDED_PAGE, offset: p * CONCLUDED_PAGE, product: serverProduct || undefined });
+          if (seq !== loadSeq.current) return;
+          fresh.push(...r.orders); hasMore = r.hasMore; read++;
+          if (!r.hasMore) break;
+        }
+        concludedPages.current = first + read;
+        setConcludedMore(hasMore);
+        const seen = new Set<string>();
+        rows = (more ? [...ordersRef.current, ...fresh] : fresh).filter((o) => !seen.has(o.id) && !!seen.add(o.id));
+      } else {
+        rows = fresh = await fetchExpeditionOrders(effectiveStore, stage, finishedRange, filterGateway);
+        if (seq !== loadSeq.current) return;
+        setConcludedMore(false);
+      }
       setOrders((current) => JSON.stringify(current) === JSON.stringify(rows) ? current : rows);
-      const visibleIds = rows.slice(0, 100).map((row) => row.id);
-      if (visibleIds.length) {
-        const [{ data: dates, error: datesError }, { data: ships, error: shipsError }, packs] = await Promise.all([
-          supabase.rpc("latest_sale_freight_summaries" as any, { p_sale_ids: visibleIds }),
-          supabase.from("correios_shipments").select("id,sale_ids,codigo_objeto,status,dispatched_at").overlaps("sale_ids", visibleIds).not("status", "in", "(cancelada,erro)").order("created_at").limit(200),
-          loadShipmentPackages(visibleIds).catch(() => null),
-        ]);
-        if (packs) setShipmentPackages((current) => JSON.stringify(current) === JSON.stringify(packs) ? current : packs);
-        if (!datesError) {
-          const next: Record<string,string> = {}, sums: Record<string,{ cheapest:any; selected:any }> = {};
-          for (const date of (dates || []) as { sale_id:string; quoted_at:string; cheapest:any; selected:any }[]) { next[date.sale_id] = date.quoted_at; sums[date.sale_id] = { cheapest: date.cheapest, selected: date.selected }; }
-          setFreightDates((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
-          setFreightSummaries((current) => JSON.stringify(current) === JSON.stringify(sums) ? current : sums);
-        }
-        if (!shipsError) {
-          const map: Record<string,{ id:string; codigo_objeto:string|null; status:string }> = {};
-          // Etiqueta de pacote que já saiu não é a etiqueta em uso: fica fora do selo e da impressão em lote.
-          for (const sh of (ships || []) as any[]) if (!sh.dispatched_at || stage === "concluido") for (const id of sh.sale_ids) map[id] = { id: sh.id, codigo_objeto: sh.codigo_objeto, status: sh.status };
-          setCorreiosShipments((current) => JSON.stringify(current) === JSON.stringify(map) ? current : map);
-        }
-      } else { setFreightDates({}); setFreightSummaries({}); setCorreiosShipments({}); setShipmentPackages({}); }
-      // Reduções de valor ativas dos pedidos visíveis (1 consulta, IN único).
-      const ids = rows.map((r) => r.id).slice(0, 500);
-      if (ids.length) {
-        const { data: adj } = await supabase
-          .from("pos_sale_price_adjustments" as any)
-          .select("sale_id, refund_amount")
-          .in("sale_id", ids)
-          .is("reverted_at", null);
-        const m: Record<string, { refund_amount: number }> = {};
-        for (const a of (adj as any[]) || []) m[a.sale_id] = { refund_amount: Number(a.refund_amount) };
-        setPriceAdj((cur) => JSON.stringify(cur) === JSON.stringify(m) ? cur : m);
-        // Produto de troca: 1 consulta com IN (índice em pedido_novo_id).
-        // A mesma leitura traz a situação da reversa (chegou na loja / em trânsito / não postou) para o aviso do cartão.
-        let tds: any[] | null = await loadReverseStates({ replacementSaleIds: ids }).catch(() => null);
-        if (!tds) {
-          // Sem a situação da reversa a trava continua valendo, com o aviso de sempre.
-          const { data } = await supabase
-            .from("trocas_devolucoes")
-            .select("pedido_novo_id, codigo_devolucao, status, modo_expedicao")
-            .in("pedido_novo_id", ids)
-            .not("status", "in", "(cancelada,concluida)");
-          tds = (data as any[]) || [];
-        }
-        const locks = buildExchangeLocks(tds.filter((t) => t.pedido_novo_id));
-        setExchangeLocks((cur) => JSON.stringify(cur) === JSON.stringify(locks) ? cur : locks);
-      } else { setPriceAdj({}); setExchangeLocks({}); }
+      // Cotação, selo dos Correios, pacotes, nota reduzida e trava de troca de TODOS os pedidos lidos agora, em blocos.
+      const extras = await loadCardExtras(fresh.map((row) => row.id), stage);
+      if (seq !== loadSeq.current) return;
+      // O que falhou não apaga o que já estava na tela; "carregar mais" soma à lista.
+      const put = <T,>(set: React.Dispatch<React.SetStateAction<Record<string, T>>>, next: Record<string, T>, kind: ExtraKind) =>
+        set((cur) => { const merged = more || extras.failed.includes(kind) ? { ...cur, ...next } : next; return JSON.stringify(cur) === JSON.stringify(merged) ? cur : merged; });
+      put(setFreightDates, extras.freightDates, "freight");
+      put(setFreightSummaries, extras.freightSummaries as Record<string, { cheapest: any; selected: any }>, "freight");
+      put(setCorreiosShipments, extras.correios, "correios");
+      put(setShipmentPackages, extras.packages, "packages");
+      put(setPriceAdj, extras.priceAdj, "priceAdj");
+      put(setExchangeLocks, extras.locks, "locks");
+      setExtrasFailed((cur) => { const next = more ? [...new Set([...cur, ...extras.failed])] : extras.failed; return JSON.stringify(cur) === JSON.stringify(next) ? cur : next; });
       await loadCounts();
     } catch (e: any) {
       toast.error(e.message || "Erro ao carregar expedição");
     } finally {
+      if (more) setLoadingMore(false);
       if (seq === loadSeq.current) setLoading(false);
     }
   };
@@ -418,7 +422,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storeId, allStores, stage, finishedRange, filterGateway, showExchanges, stage === "concluido" ? serverSearch : ""]);
+  }, [storeId, allStores, stage, finishedRange, filterGateway, showExchanges, stage === "concluido" ? serverSearch : "", stage === "concluido" ? serverProduct : ""]);
 
   // Mantém o pedido aberto na conferência sincronizado com a lista recarregada
   // (edições de cliente/itens/endereço refletem imediatamente na NF-e e na conferência).
@@ -443,7 +447,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
   const filtered = useMemo(() => {
     const fold = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     const q = fold(search.trim());
-    const pq = productSearch.trim().toLowerCase();
+    const pq = fold(productSearch.trim());
     return orders.filter((o) => {
       if (filterAlert && !alertNotes(notesFor(o)).length) return false;
       if (filterTest === "hide" && o.is_test) return false;
@@ -538,12 +542,14 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
       // --- Filtro dedicado por produto (nome, SKU, variação, tamanho) ---
       if (pq) {
         const matchesProduct = o.items.some((i) =>
-          (i.product_name || "").toLowerCase().includes(pq) ||
-          (i.sku || "").toLowerCase().includes(pq) ||
-          (i.variant_name || "").toLowerCase().includes(pq) ||
-          (i.size || "").toLowerCase().includes(pq)
+          fold(i.product_name || "").includes(pq) ||
+          fold(i.sku || "").includes(pq) ||
+          fold(i.barcode || "").includes(pq) ||
+          fold(i.variant_name || "").includes(pq) ||
+          fold(i.size || "").includes(pq)
         );
-        if (!matchesProduct) return false;
+        // Itens não carregados: o pedido fica visível com o aviso, em vez de sumir da busca.
+        if (!matchesProduct && !o.load_gaps?.includes("items")) return false;
       }
       if (!q) return true;
       return (
@@ -822,8 +828,10 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar cliente, produto, rastreio..."
-                className="pl-9 h-12 w-64 text-base"
+                placeholder={stage === "concluido" ? "Cliente, telefone ou rastreio" : "Cliente, telefone, produto ou rastreio"}
+                aria-label={stage === "concluido" ? "Buscar por cliente, telefone ou rastreio" : "Buscar por cliente, telefone, produto ou rastreio"}
+                title={stage === "concluido" ? "Procura em todos os concluídos do período por cliente, telefone, e-mail, CPF ou rastreio. Produto fica no campo ao lado." : "Procura nos pedidos desta etapa"}
+                className="pl-9 h-12 w-72 text-base"
               />
             </div>
             {stage === "concluido" && (
@@ -832,7 +840,9 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                 <Input
                   value={productSearch}
                   onChange={(e) => setProductSearch(e.target.value)}
-                  placeholder="Filtrar por produto..."
+                  placeholder="Produto / SKU"
+                  aria-label="Buscar por produto ou SKU"
+                  title="Procura em todos os concluídos do período por nome do produto, variação, SKU, código de barras ou tamanho. Cliente fica no campo ao lado."
                   className="pl-9 h-12 w-64 text-base border-exp-done/50 focus-visible:ring-exp-done"
                 />
               </div>
@@ -1351,6 +1361,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
 
       {/* List */}
       <div className={`flex-1 overflow-y-auto p-4 space-y-4 ${showPurchases || showSimu || showRefunds || showChargebacks || showBuyList || showExchanges ? "hidden" : ""}`}>
+        <LoadGapsBanner orders={orders} failed={extrasFailed} onRetry={() => void load()} />
         {filterAlert && (
           <p role="status" className="rounded-lg border-2 border-destructive bg-destructive/10 px-4 py-2 text-base font-bold text-pos-text">
             Mostrando só pedidos com aviso de atenção ({filtered.length} nesta etapa).
@@ -1374,7 +1385,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
         )}
         {stage === "aguardando" && !loading && (
           <>
-            <ExpWaitingPanel guard={(saleIds, action) => askAlert(orders.filter((o) => saleIds.includes(o.id)), action)} storeId={effectiveStore} onRefresh={() => void load()} reloadKey={orders.length} packagesBySale={shipmentPackages} />
+            <ExpWaitingPanel guard={(list, action, all) => alertGate.ask(alertsOfOrders(list, buildShippingNotes(all?.length ? all : orders)), action)} storeId={effectiveStore} onRefresh={() => void load()} reloadKey={orders.length} packagesBySale={shipmentPackages} />
             <p className="text-base font-black text-pos-text uppercase pt-2">
               Pedidos parados nesta etapa ({filtered.length})
             </p>
@@ -1388,7 +1399,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
         ) : groups.length === 0 ? (
           <div className="text-center py-20">
             <Package className="h-16 w-16 mx-auto text-pos-muted-text/40" />
-            <p className="mt-3 text-xl font-bold text-pos-muted-text">Nenhum pedido nesta etapa</p>
+            <p className="mt-3 text-xl font-bold text-pos-muted-text">{emptyListMessage(stage, search, productSearch)}</p>
           </div>
         ) : (
           groups.map(([key, list], gi) => {
@@ -1444,7 +1455,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                           </div>
                         )}
                         <div className="min-w-0 flex-1">
-                          {freightDates[o.id] && <div className="flex flex-wrap items-center gap-2 mb-2"><span className="text-sm text-muted-foreground">Última cotação: {freightDate(freightDates[o.id])}</span>{stage === "conferencia" && !isStorePickupOrder(o) && !/motot[aá]xi/i.test(o.shipping_carrier || "") && <Button size="sm" variant="outline" onClick={(event) => { event.stopPropagation(); setConferenceOrder(o); }}><RefreshCw className="h-3.5 w-3.5 mr-1" />Recotar fretes</Button>}</div>}
+                          {freightDates[o.id] && <div className="flex flex-wrap items-center gap-2 mb-2"><span className="text-sm text-muted-foreground">Última cotação: {freightDate(freightDates[o.id])}</span>{stage === "conferencia" && !isStorePickupOrder(o) && !/motot[aá]xi/i.test(o.shipping_carrier || "") && <Button size="sm" variant="outline" onClick={async (event) => { event.stopPropagation(); if (await askAlert([o], "recotar o frete deste envio")) setConferenceOrder(o); }}><RefreshCw className="h-3.5 w-3.5 mr-1" />Recotar fretes</Button>}</div>}
                           {stage === "conferencia" && freightSummaries[o.id]?.cheapest && <p className="text-sm font-semibold text-pos-muted-text mb-2">Mais barato: {freightSummaries[o.id].cheapest.carrier} {freightSummaries[o.id].cheapest.service} {brl(Number(freightSummaries[o.id].cheapest.price))}{freightSummaries[o.id].cheapest.delivery_days != null ? ` · ${freightSummaries[o.id].cheapest.delivery_days} dias` : ""}{freightSummaries[o.id].selected ? ` — Selecionado: ${freightSummaries[o.id].selected.carrier} ${freightSummaries[o.id].selected.service} ${brl(Number(freightSummaries[o.id].selected.price))}` : ""}</p>}
                           {correiosShipments[o.id]?.codigo_objeto && <Badge className="mb-2 bg-sky-600 text-white text-sm font-black">Correios · {correiosShipments[o.id].codigo_objeto}</Badge>}
                           {stage !== "concluido" && partialBadgeText(shipmentPackages[o.id]?.length || 0, remainingPairs(o.items)) && (
@@ -1547,7 +1558,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                             )}
                           </div>
                           <div className="mt-1 text-base font-semibold text-pos-muted-text flex items-center gap-3 flex-wrap">
-                            <span>{o.items.length} item(ns)</span>
+                            <ItemsCount order={o} onRetry={() => void load()} />
                             <span>{brl(o.total)}</span>
                             {priceAdj[o.id] && (
                               <span className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
@@ -1889,9 +1900,9 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                             size="lg"
                             variant="outline"
                             className="border-2 border-destructive text-destructive text-base font-black"
-                            disabled={!!exchangeLocks[o.id]}
+                            disabled={!!exchangeLocks[o.id] || extrasFailed.includes("locks")}
                             onClick={() => setDeleteOrder(o)}
-                            title="Excluir/estornar este pedido da expedição"
+                            title={extrasFailed.includes("locks") ? "A trava de produto de troca não carregou: atualize a tela antes de excluir" : "Excluir/estornar este pedido da expedição"}
                           >
                             <Trash2 className="h-5 w-5 mr-1" /> EXCLUIR
                           </Button>
@@ -1967,6 +1978,18 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
               </div>
             );
           })
+        )}
+        {stage === "concluido" && !loading && orders.length > 0 && (
+          <div className="flex flex-col items-center gap-2 py-4">
+            <p role="status" className="text-base font-semibold text-pos-muted-text">
+              {orders.length} concluído(s) carregado(s){concludedMore ? " — há mais no período" : " — fim da lista do período"}
+            </p>
+            {concludedMore && (
+              <Button size="lg" variant="outline" className="text-base font-black" disabled={loadingMore} onClick={() => void load(true, true)}>
+                {loadingMore ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : null}Carregar mais {CONCLUDED_PAGE}
+              </Button>
+            )}
+          </div>
         )}
       </div>
 

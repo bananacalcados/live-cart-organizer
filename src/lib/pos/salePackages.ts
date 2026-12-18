@@ -50,12 +50,15 @@ export function groupPackages(rows: PackageRow[]): ShipmentPackage[] {
 
 /** Uma leitura para todos os pedidos da tela: devolve os pacotes do envio de cada um (inclui os do agrupamento). */
 export async function loadShipmentPackages(saleIds: string[]): Promise<Record<string, ShipmentPackage[]>> {
-  const ids = [...new Set(saleIds)].slice(0, 200);
+  const ids = [...new Set(saleIds)];
   if (!ids.length) return {};
-  const { data, error } = await supabase.rpc("expedition_shipment_packages" as any, { p_sale_ids: ids });
-  if (error) throw error;
+  // O servidor aceita 200 por chamada: listas maiores vão em blocos, um de cada vez, para nenhum pedido ficar sem o histórico.
   const byAnchor: Record<string, PackageRow[]> = {};
-  for (const row of (data || []) as PackageRow[]) (byAnchor[row.anchor_sale_id || row.sale_id] ||= []).push(row);
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await supabase.rpc("expedition_shipment_packages" as any, { p_sale_ids: ids.slice(i, i + 200) });
+    if (error) throw error;
+    for (const row of (data || []) as PackageRow[]) (byAnchor[row.anchor_sale_id || row.sale_id] ||= []).push(row);
+  }
   return Object.fromEntries(Object.entries(byAnchor).map(([id, rows]) => [id, groupPackages(rows)]));
 }
 

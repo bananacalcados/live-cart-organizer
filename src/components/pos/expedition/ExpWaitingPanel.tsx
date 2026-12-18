@@ -22,7 +22,8 @@ interface Props {
   /** Pedidos que já tiveram um pacote enviado (envio parcial), para marcar na linha do pedido. */
   packagesBySale?: Record<string, unknown[]>;
   /** Pedido com aviso de atenção: confirma na tela antes de avançar (false = não continuar). */
-  guard?: (saleIds: string[], action: string) => Promise<boolean>;
+  /** Confirmação do aviso de atenção: recebe os pedidos tocados e a lista do próprio painel (que não depende dos filtros da tela). */
+  guard?: (list: ExpOrder[], action: string, all?: ExpOrder[]) => Promise<boolean>;
 }
 
 interface WaitDep {
@@ -67,7 +68,9 @@ export function ExpWaitingPanel({ storeId, onRefresh, reloadKey, packagesBySale,
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setOrders(await fetchExpeditionOrders(storeId, "aguardando"));
+      const rows = await fetchExpeditionOrders(storeId, "aguardando");
+      setOrders(rows);
+      if (rows.some((o) => o.load_gaps?.includes("items"))) toast.error("Os produtos de alguns pedidos não carregaram. Atualize para tentar de novo.");
     } catch (e: any) {
       toast.error(e?.message || "Erro ao carregar produtos aguardados");
     } finally {
@@ -125,7 +128,7 @@ export function ExpWaitingPanel({ storeId, onRefresh, reloadKey, packagesBySale,
 
   /** Marca o produto como chegado/separado em todos os pedidos que dependem dele. */
   const markArrived = async (deps: WaitDep[], label: string) => {
-    if (guard && !(await guard([...new Set(deps.map((d) => d.order.id))], "avançar este produto para a Conferência"))) return;
+    if (guard && !(await guard([...new Map(deps.map((d) => [d.order.id, d.order])).values()], "avançar este produto para a Conferência", orders))) return;
     setBusy(label);
     try {
       throwIfAnyError(await Promise.all(

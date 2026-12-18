@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { isOnlineOnlyStore } from "@/lib/pos/onlineStore";
+import { ITEM_CHUNK, RPC_CHUNK, readInChunks } from "./chunkedRead";
 import { filterExpeditionGateway } from "@/lib/expeditionGateway";
 
 
@@ -90,6 +91,8 @@ export interface ExpItem {
 
 export interface ExpOrder {
   id: string;
+  /** Leituras que falharam para este pedido: a tela mostra "não carregado", nunca zero. */
+  load_gaps?: ("items" | "delivery")[];
   updated_at?: string;
   tracking_url?: string | null;
   delivery_days?: string | null;
@@ -289,6 +292,9 @@ export function accentInsensitiveRegex(term: string): string {
  * A loja de origem de cada venda nunca é alterada: as ações continuam gravando
  * na própria venda, então a conclusão fica registrada na loja original.
  */
+export const CONCLUDED_PAGE = 200;
+export interface ConcludedPage { limit: number; offset: number; product?: string; meta?: { hasMore: boolean } }
+
 export async function fetchExpeditionOrders(
   storeId: string,
   stage: ExpStage,
@@ -296,6 +302,7 @@ export async function fetchExpeditionOrders(
   gateway = "all",
   search?: string,
   page?: { limit: number; offset: number; shipping?: string; origin?: string },
+  concluded?: ConcludedPage,
 ): Promise<ExpOrder[]> {
   const allStores = storeId === "all";
   let pageIds: string[] | undefined;
@@ -309,6 +316,19 @@ export async function fetchExpeditionOrders(
     pageIds = data || [];
     if (!pageIds.length) return [];
   }
+  // Concluídos (computador): busca por produto no servidor, em todos os concluídos do período.
+  let productIds: string[] | undefined;
+  const productTerm = (concluded?.product || "").trim();
+  if (concluded && productTerm.length >= 2) {
+    const { data, error } = await supabase.rpc("expedition_concluded_product_search" as never, {
+      p_store_id: allStores ? null : storeId, p_product: productTerm, p_from: finishedRange?.from ?? null, p_to: finishedRange?.to ?? null,
+      p_customer: (search || "").trim() || null, p_limit: concluded.limit, p_offset: concluded.offset,
+    } as never);
+    if (error) throw error;
+    productIds = ((data || []) as { sale_id: string }[]).map((r) => r.sale_id);
+    if (concluded.meta) concluded.meta.hasMore = productIds.length >= concluded.limit;
+    if (!productIds.length) return [];
+  }
   const SALE_COLS =
     "id, store_id, created_at, paid_at, total, discount, subtotal, status, sale_type, payment_method, payment_method_detail, payment_gateway, payment_details, notes, customer_id, customer_name, customer_phone, customer_email, customer_cpf, shipping_address, shipping_notes, shipping_cost, seller_id, event_id, source_order_id, expedition_stage, expedition_group_id, expedition_finished_at, shipped_at, shipped_source, shipping_carrier, tracking_code, tracking_carrier, courier_name, pickup_store_id, has_gift, gift_description, gift_added_at, gift_after_completion, payment_on_delivery, expected_payment_method, delivery_payment_received_at, delivery_payment_method, pickup_date, is_store_pickup, is_sedex, shipping_type, sales_channel, expedition_waiting_products, expedition_stock_missing, expedition_stock_missing_note";
 
@@ -319,9 +339,12 @@ export async function fetchExpeditionOrders(
       .from("pos_sales")
       .select(SALE_COLS + (page ? ",updated_at,tracking_url,delivery_days" : ""))
       .in("sale_type", ["live", "online"])
-      .order("created_at", { ascending: stage !== "concluido" })
-      .limit(page ? page.limit : allStores ? 800 : 400);
+      .order("created_at", { ascending: stage !== "concluido" });
+    // Concluídos em páginas: ordem estável e uma linha a mais só para saber se há próxima página.
+    if (concluded) q = productIds ? q.order("id").limit(concluded.limit) : q.order("id").range(concluded.offset, concluded.offset + concluded.limit);
+    else q = q.limit(page ? page.limit : allStores ? 800 : 400);
     if (pageIds) q = q.in("id", pageIds);
+    if (productIds) q = q.in("id", productIds);
     q = itemStage
       ? q.in("expedition_stage", ["separacao", "aguardando", "conferencia"])
       : q.eq("expedition_stage", stage);
@@ -333,9 +356,9 @@ export async function fetchExpeditionOrders(
     if (finishedRange?.to) q = q.lte("expedition_finished_at", finishedRange.to);
     // Busca no servidor (Concluídos): procura em TODOS os pedidos, não só nos carregados.
     const term = (search || "").trim().replace(/[,()*%\\"]/g, " ").trim();
-    if (!page && term.length >= 3) {
+    if (!page && !productIds && term.length >= 3) {
       const digits = term.replace(/\D/g, "");
-      const parts = [`customer_name.imatch.${accentInsensitiveRegex(term)}`, `customer_email.ilike.*${term}*`];
+      const parts = [`customer_name.imatch.${accentInsensitiveRegex(term)}`, `customer_email.ilike.*${term}*`, `tracking_code.ilike.*${term}*`];
       if (digits.length >= 4) parts.push(`customer_phone.ilike.*${digits}*`, `customer_cpf.ilike.*${digits}*`);
       if (/^[0-9a-f-]{8,36}$/i.test(term) && term.length === 36) parts.push(`id.eq.${term}`);
       q = q.or(parts.join(","));
@@ -348,11 +371,14 @@ export async function fetchExpeditionOrders(
 
   let { data: sales, error } = page
     ? await baseQuery()
-    : await baseQuery().not("status", "in", `(${UNPAID_STATUSES.join(",")})`).or(PAID_FILTER);
+    : concluded
+      // Uma consulta só (pago OU pagamento na entrega), para a página não depender de duas listas.
+      ? await baseQuery().or(`and(status.not.in.(${UNPAID_STATUSES.join(",")}),or(${PAID_FILTER})),and(payment_on_delivery.is.true,status.neq.cancelled)`)
+      : await baseQuery().not("status", "in", `(${UNPAID_STATUSES.join(",")})`).or(PAID_FILTER);
 
   // Fallback defensivo: se o filtro composto falhar no PostgREST, ainda exibimos
   // a aba (apenas com o filtro simples de status não-pagos).
-  if (error && page) throw error;
+  if (error && (page || concluded)) throw error;
   if (error) {
     const retry = await baseQuery().not("status", "in", `(${UNPAID_STATUSES.join(",")})`);
     if (retry.error) throw retry.error;
@@ -363,7 +389,7 @@ export async function fetchExpeditionOrders(
   // sem pagamento confirmado (mototaxista recebe no ato da entrega).
   let rows = (sales || []) as any[];
   try {
-    const { data: podSales } = page ? { data: [] } : await baseQuery().eq("payment_on_delivery", true);
+    const { data: podSales } = page || concluded ? { data: [] } : await baseQuery().eq("payment_on_delivery", true);
     for (const s of (podSales || []) as any[]) {
       if (s.status === "cancelled") continue;
       if (!rows.some((r) => r.id === s.id)) rows.push(s);
@@ -372,6 +398,10 @@ export async function fetchExpeditionOrders(
     /* best-effort */
   }
 
+  if (concluded && !productIds) {
+    if (concluded.meta) concluded.meta.hasMore = rows.length > concluded.limit;
+    rows = rows.slice(0, concluded.limit);
+  }
   if (!rows.length) return [];
 
 
@@ -388,19 +418,16 @@ export async function fetchExpeditionOrders(
 
 
   const [itemsRes, sellersRes, eventsRes, ordersRes, storesRes] = await Promise.all([
-    supabase.from("pos_sale_items").select("id,sale_id,sku,barcode,product_name,variant_name,size,quantity,unit_price,total_price,expedition_picked_qty,expedition_conference_qty,expedition_waiting_qty,expedition_completed_qty").in("sale_id", ids),
+    // Itens em blocos de 100, um de cada vez: a lista inteira de pedidos não cabe no endereço da consulta
+    // (com ~700 pedidos o servidor recusava tudo e os cartões apareciam com 0 item).
+    readInChunks<any>(ids, ITEM_CHUNK, (chunk) => supabase.from("pos_sale_items").select("id,sale_id,sku,barcode,product_name,variant_name,size,quantity,unit_price,total_price,expedition_picked_qty,expedition_conference_qty,expedition_waiting_qty,expedition_completed_qty").in("sale_id", chunk)),
     sellerIds.length
       ? supabase.from("pos_sellers").select("id, name").in("id", sellerIds as string[])
       : Promise.resolve({ data: [] as any[] }),
     eventIds.length
       ? supabase.from("events").select("id, name").in("id", eventIds as string[])
       : Promise.resolve({ data: [] as any[] }),
-    orderIds.length
-      ? supabase
-          .from("orders")
-          .select("id, delivery_method, is_pickup, pickup_store_id")
-          .in("id", orderIds as string[])
-      : Promise.resolve({ data: [] as any[] }),
+    readInChunks<any>(orderIds as string[], ITEM_CHUNK, (chunk) => supabase.from("orders").select("id, delivery_method, is_pickup, pickup_store_id").in("id", chunk)),
     // Nome da loja de retirada (etiqueta RETIRADA — LOJA X)
     supabase.from("pos_stores").select("id, name"),
   ]);
@@ -409,7 +436,9 @@ export async function fetchExpeditionOrders(
   );
 
   const itemsBySale = new Map<string, ExpItem[]>();
-  for (const it of (itemsRes.data || []) as any[]) {
+  const itemsFailed = new Set(itemsRes.failedIds);
+  const deliveryFailed = new Set(ordersRes.failedIds);
+  for (const it of itemsRes.rows) {
     const arr = itemsBySale.get(it.sale_id) || [];
     const total = Number(it.quantity) || 0;
     const conference = Math.max(0, Number(it.expedition_conference_qty) || 0);
@@ -430,7 +459,7 @@ export async function fetchExpeditionOrders(
   }
   const sellerMap = new Map((sellersRes.data || []).map((s: any) => [s.id, s.name]));
   const eventMap = new Map((eventsRes.data || []).map((e: any) => [e.id, e.name]));
-  const orderMap = new Map((ordersRes.data || []).map((o: any) => [o.id, o]));
+  const orderMap = new Map(ordersRes.rows.map((o: any) => [o.id, o]));
 
   // Enriquecimento opcional (atendente do chat + instância). NUNCA pode derrubar a lista:
   // é consultado por telefone exato e qualquer falha é ignorada.
@@ -440,18 +469,18 @@ export async function fetchExpeditionOrders(
   if (phones.length) {
     try {
       const [assignRes, instRes] = await Promise.all([
-        supabase
+        readInChunks<any>(phones, RPC_CHUNK, (chunk) => supabase
           .from("chat_conversation_assignments")
           .select("phone, assigned_name, whatsapp_number_id, updated_at")
-          .in("phone", phones.slice(0, 200))
+          .in("phone", chunk)
           .order("updated_at", { ascending: false })
-          .limit(300),
+          .limit(300)),
         supabase.from("whatsapp_numbers_safe").select("id, label, phone_display"),
       ]);
       for (const i of ((instRes as any).data || []) as any[]) {
         instMap.set(i.id, i.label || i.phone_display || "Instância");
       }
-      for (const a of ((assignRes as any).data || []) as any[]) {
+      for (const a of assignRes.rows) {
         const suf = onlyDigits(a.phone).slice(-8);
         if (!suf) continue;
         if (a.assigned_name && !attendantBySuffix.has(suf)) attendantBySuffix.set(suf, a.assigned_name);
@@ -473,8 +502,12 @@ export async function fetchExpeditionOrders(
     const chatSeller = storeIsOnlineOnly ? null : suf ? attendantBySuffix.get(suf) || null : null;
     const seller_label = saleSeller || linkSeller || chatSeller || null;
     const waId = suf ? instBySuffix.get(suf) || null : null;
+    const gaps: ("items" | "delivery")[] = [];
+    if (itemsFailed.has(s.id)) gaps.push("items");
+    if (s.source_order_id && deliveryFailed.has(s.source_order_id)) gaps.push("delivery");
     return {
       ...s,
+      ...(gaps.length ? { load_gaps: gaps } : {}),
       items: itemsBySale.get(s.id) || [],
       origin: getOrigin(s),
       is_avulso: isAvulsoSale(s),
@@ -501,10 +534,24 @@ export async function fetchExpeditionOrders(
         s.tracking_carrier ||
         null,
     } as ExpOrder;
-  }).filter((order) => !itemStage || order.items.length > 0);
+  // Pedido com itens não carregados fica na lista (com o aviso), para não sumir da etapa por falha de leitura.
+  }).filter((order) => !itemStage || order.items.length > 0 || !!order.load_gaps?.includes("items"));
   return pageIds ? pageIds.flatMap(id => { const row = enriched.find(o => o.id === id); return row ? [row] : []; }) : enriched;
 }
 
+
+/** Página dos Concluídos no computador: 200 por vez, com busca por cliente e por produto feitas no servidor. */
+export async function fetchConcludedPage(
+  storeId: string,
+  finishedRange: { from?: string; to?: string } | undefined,
+  gateway: string,
+  search: string | undefined,
+  page: { limit: number; offset: number; product?: string },
+): Promise<{ orders: ExpOrder[]; hasMore: boolean }> {
+  const meta = { hasMore: false };
+  const orders = await fetchExpeditionOrders(storeId, "concluido", finishedRange, gateway, search, undefined, { ...page, meta });
+  return { orders, hasMore: meta.hasMore };
+}
 
 export const customerKey = (o: ExpOrder) =>
   (o.customer_id ||
@@ -540,6 +587,7 @@ export function mergeExpeditionGroup(list: ExpOrder[]): ExpOrder {
     expected_payment_method:
       sorted.find((o) => o.payment_on_delivery && o.expected_payment_method)?.expected_payment_method ||
       master.expected_payment_method,
+    ...(sorted.some((o) => o.load_gaps?.length) ? { load_gaps: [...new Set(sorted.flatMap((o) => o.load_gaps || []))] } : {}),
     group_order_ids: sorted.map((o) => o.id),
     group_snapshots: sorted.map(o => ({ id: o.id, stage: o.expedition_stage, ...(o.updated_at ? { updated_at: o.updated_at } : {}) })),
   };

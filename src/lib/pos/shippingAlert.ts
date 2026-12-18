@@ -50,13 +50,11 @@ export function alertsOfOrders(orders: NoteOrder[], notesFor: (o: NoteOrder) => 
 export const OPEN_EXPEDITION_STAGES = ["novo", "preparacao", "separacao", "aguardando", "conferencia"] as const;
 /** Pedidos em aberto com aviso de atenção, por etapa (contador do filtro "Com aviso"). Uma leitura leve por carga. */
 export async function loadAlertCounts(storeId: string | null): Promise<Record<string, number>> {
-  let q = supabase.from("pos_sales").select("id, expedition_stage").in("expedition_stage", [...OPEN_EXPEDITION_STAGES])
-    .in("sale_type", ["live", "online"]).neq("status", "cancelled").like("shipping_notes", "⚠%").limit(200);
-  if (storeId) q = q.eq("store_id", storeId);
-  const { data, error } = await q;
+  // Mesma regra das abas (pago ou pagamento na entrega; etapa pelos itens), contada no servidor.
+  const { data, error } = await supabase.rpc("expedition_alert_counts" as never, { p_store_id: storeId } as never);
   if (error) throw error;
   const out: Record<string, number> = {};
-  for (const row of data || []) { const s = row.expedition_stage || ""; out[s] = (out[s] || 0) + 1; }
+  for (const row of (data || []) as { stage: string; total: number }[]) out[row.stage] = Number(row.total) || 0;
   return out;
 }
 export const totalAlerts = (counts: Record<string, number>) => Object.values(counts).reduce((s, n) => s + n, 0);

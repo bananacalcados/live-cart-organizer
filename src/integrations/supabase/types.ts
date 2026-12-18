@@ -37177,6 +37177,13 @@ export type Database = {
         Args: { p_dry_run?: boolean; p_rule?: string }
         Returns: Json
       }
+      expedition_alert_counts: {
+        Args: { p_store_id?: string }
+        Returns: {
+          stage: string
+          total: number
+        }[]
+      }
       expedition_cancel_sale: {
         Args: {
           p_reason?: string
@@ -37188,6 +37195,20 @@ export type Database = {
       expedition_clear_stock_missing: {
         Args: { p_note: string; p_operator_name?: string; p_sale_id: string }
         Returns: Json
+      }
+      expedition_concluded_product_search: {
+        Args: {
+          p_customer?: string
+          p_from?: string
+          p_limit?: number
+          p_offset?: number
+          p_product: string
+          p_store_id: string
+          p_to?: string
+        }
+        Returns: {
+          sale_id: string
+        }[]
       }
       expedition_divergence_report: {
         Args: {

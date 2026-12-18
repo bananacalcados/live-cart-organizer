@@ -227,6 +227,8 @@ export function MobileExpedition({ storeId: _userStore }: { storeId: string }) {
     queryFn: async () => {
       const rows = sortMobileExpedition(await fetchExpeditionOrders(store, stage, undefined, "all", serverSearch, { limit: 50, offset, shipping, origin }), stage);
       if (!rows.length) return [] as MobileExpOrder[];
+      // Sem os itens a conferência ficaria vazia: melhor mostrar o erro e tentar de novo do que tratar como pedido sem itens.
+      if (rows.some(o => o.load_gaps?.includes("items"))) throw new Error("Itens não carregados. Tente de novo.");
       // Trocas e pacotes já enviados da página inteira, em paralelo (uma leitura cada, nunca por cartão).
       const lockRows = async (): Promise<ExchangeLockRow[]> => {
         // Mesma leitura traz a situação da reversa; se ela falhar, a trava continua com o aviso de sempre.
