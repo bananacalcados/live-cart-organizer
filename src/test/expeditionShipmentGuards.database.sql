@@ -47,9 +47,14 @@ DO $$ DECLARE g uuid := gen_random_uuid(); g2 uuid := gen_random_uuid(); a uuid;
   INSERT INTO results VALUES ('grupo_completo_estado', t_state(a) || ' / ' || t_state(b));
   -- 3) Lote misto com envio parcial explícito: C sai inteira, D fica aguardando sem rastreio.
   c := t_sale('Bia', g2); d := t_sale('Bia', g2); ic := t_item(c, 1); id_ := t_item(d, 0, 1);
+  UPDATE pos_sales SET tracking_code = 'BB222222222BR' WHERE id IN (c, d); -- etiqueta gerada para o grupo antes de conferir
   INSERT INTO results VALUES ('parcial_sem_confirmar', t_finish(ARRAY[c,d], ARRAY[ic], 'BB222222222BR', 'false'));
   INSERT INTO results VALUES ('parcial_confirmado', t_finish(ARRAY[c,d], ARRAY[ic], 'BB222222222BR', 'true'));
   INSERT INTO results VALUES ('parcial_estado', t_state(c) || ' / ' || t_state(d));
+  PERFORM t_call(ARRAY[d], ARRAY[id_], 'waiting', 'conferencia', '{}');
+  INSERT INTO results VALUES ('grupo_restante_mesma_etiqueta', t_finish(ARRAY[d], ARRAY[id_], 'BB222222222BR'));
+  INSERT INTO results VALUES ('grupo_restante_etiqueta_nova', t_finish(ARRAY[d], ARRAY[id_], 'BB999999999BR'));
+  INSERT INTO results VALUES ('grupo_restante_estado', t_state(d) || '|' || (SELECT count(*) FROM pos_expedition_events WHERE sale_id = c AND kind = 'partial_shipment'));
   -- 3b) Venda com um item pronto e outro aguardando: o que saiu registra o envio; o restante exige etiqueta nova.
   f := t_sale('Duda'); if1 := t_item(f, 1); if2 := t_item(f, 0, 1);
   INSERT INTO results VALUES ('parcial_mesma_venda', t_finish(ARRAY[f], ARRAY[if1], 'DD444444444BR', 'true'));

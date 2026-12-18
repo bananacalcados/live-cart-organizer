@@ -87,6 +87,8 @@ export function POSWhatsAppPixDialog({
   // Trava síncrona + chave por tentativa: dois cliques (ou um reenvio) não criam duas vendas.
   const generateLock = useRef(false);
   const creationKey = useRef<string>(crypto.randomUUID());
+  // Cada abertura é uma tentativa nova (o diálogo fica montado enquanto fechado).
+  useEffect(() => { if (open) creationKey.current = crypto.randomUUID(); }, [open]);
   const handleGenerate = async () => {
     if (generateLock.current) return;
     generateLock.current = true;

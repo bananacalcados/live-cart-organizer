@@ -141,7 +141,9 @@ export function POSShipments({ storeId }: Props) {
       // Optimistic local update so the order moves between tabs imediatamente
       setOrders(prev => prev.map(o => o.id === id ? { ...o, ...payload } as ShipmentOrder : o));
 
-      await supabase.from('pos_sales').update(payload).eq('id', id);
+      // O banco pode recusar (ex.: rastreio que já está em outro envio): mostra o motivo e desfaz a mudança da tela.
+      const { error } = await supabase.from('pos_sales').update(payload).eq('id', id);
+      if (error) throw error;
       toast.success(`Status atualizado para ${STATUS_MAP[newStatus]?.label || newStatus}`);
       setExpandedId(null);
     } catch (e: any) {

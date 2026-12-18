@@ -29,6 +29,10 @@ describe('Expedição: pedidos despachados não ficam abertos', () => {
     expect(r.restante_mesma_etiqueta).toContain('precisa de etiqueta nova');
     expect(r.restante_etiqueta_nova).toBe('passou');
     expect(r.restante_estado).toBe('concluido|DD555555555BR|finalizada');
+    // Parcial entre pedidos do mesmo grupo: o que ficou não reaproveita o código do que saiu.
+    expect(r.grupo_restante_mesma_etiqueta).toContain('precisa de etiqueta nova');
+    expect(r.grupo_restante_etiqueta_nova).toBe('passou');
+    expect(r.grupo_restante_estado).toBe('concluido|BB999999999BR|finalizada|1');
   });
   it('produto fora da conferência e fora do aguardando impede concluir', () => {
     expect(r.item_fora_da_conferencia).toContain('fora da conferência');

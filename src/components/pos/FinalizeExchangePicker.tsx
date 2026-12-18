@@ -966,19 +966,18 @@ export function FinalizeExchangePicker({ open, sellerId, sellerName, initialSale
                       if (!phone) throw new Error("Cliente sem WhatsApp cadastrado");
                       const number = waNumbers.find((n) => n.id === waNumberId);
                       const provider = number?.provider || null;
+                      // Grava antes de enviar: código já usado em outro envio é recusado e a cliente não recebe código errado.
+                      const { error: trackingSaveError } = await supabase.from("pos_sales").update({
+                        tracking_code: trackingCode.trim(),
+                        tracking_carrier: trackingCarrier.trim() || null,
+                      } as any).eq("id", posSaleId);
+                      if (trackingSaveError) throw trackingSaveError;
                       const msgId = await posSendText({
                         provider, phone, message: waMessage, numberId: waNumberId,
                       });
                       if (!msgId) throw new Error("Falha ao enviar WhatsApp");
 
                       await recordOutgoingWhatsappMessage({ phone, message: waMessage, messageId: msgId, numberId: waNumberId });
-
-                      const { error: trackingSaveError } = await supabase.from("pos_sales").update({
-                        tracking_code: trackingCode.trim(),
-                        tracking_carrier: trackingCarrier.trim() || null,
-                      } as any).eq("id", posSaleId);
-                      // Código já usado em outro envio: o banco recusa e a troca não é marcada como despachada.
-                      if (trackingSaveError) throw trackingSaveError;
 
                       await supabase.from("trocas_devolucoes").update({
                         tracking_code: trackingCode.trim(),

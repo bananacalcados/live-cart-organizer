@@ -182,8 +182,13 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    supabase.from("pos_expedition_events").select("details").in("sale_id", groupIds).eq("kind", "partial_shipment")
-      .order("created_at", { ascending: false }).limit(1).maybeSingle()
+    // Envio unificado: o parcial pode ter sido registrado em outro pedido do grupo (o que saiu primeiro).
+    const saleIds = order.expedition_group_id
+      ? supabase.from("pos_sales").select("id").eq("expedition_group_id", order.expedition_group_id).limit(100)
+          .then(({ data }) => [...new Set([...groupIds, ...((data || []) as { id: string }[]).map((row) => row.id)])])
+      : Promise.resolve(groupIds);
+    saleIds.then((ids) => supabase.from("pos_expedition_events").select("details").in("sale_id", ids).eq("kind", "partial_shipment")
+      .order("created_at", { ascending: false }).limit(1).maybeSingle())
       .then(({ data }) => {
         if (!alive) return;
         const d = (data?.details || null) as { tracking?: string | null; date?: string | null } | null;
@@ -191,7 +196,7 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
         if (d?.tracking) setTracking((current) => (current.trim().toUpperCase() === String(d.tracking).trim().toUpperCase() ? "" : current));
       });
     return () => { alive = false; };
-  }, [open, groupIds]);
+  }, [open, groupIds, order.expedition_group_id]);
   const finishLock = useRef(false); // trava imediata: o estado só desabilita o botão no próximo render
   const [sendingWa, setSendingWa] = useState(false);
   const [numbers, setNumbers] = useState<UazapiNumberOption[]>([]);

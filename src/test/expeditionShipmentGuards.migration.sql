@@ -78,7 +78,7 @@ IF coalesce(p_shipping->>'carrier','')='' THEN RAISE EXCEPTION 'Selecione a form
 v_trk:=nullif(btrim(p_shipping->>'tracking'),'');
 -- Restante de envio parcial exige etiqueta nova: o código do que já saiu não pode ser reaproveitado.
 IF v_trk IS NOT NULL THEN
-SELECT e.details INTO v_prev FROM public.pos_expedition_events e WHERE e.sale_id=ANY(ids) AND e.kind='partial_shipment' AND upper(btrim(e.details->>'tracking'))=upper(v_trk) ORDER BY e.created_at DESC LIMIT 1;
+SELECT e.details INTO v_prev FROM public.pos_expedition_events e WHERE e.sale_id IN (SELECT g.id FROM public.pos_sales g WHERE g.id=ANY(ids) OR g.expedition_group_id IN (SELECT x.expedition_group_id FROM public.pos_sales x WHERE x.id=ANY(ids) AND x.expedition_group_id IS NOT NULL)) AND e.kind='partial_shipment' AND upper(btrim(e.details->>'tracking'))=upper(v_trk) ORDER BY e.created_at DESC LIMIT 1;
 IF v_prev IS NOT NULL THEN RAISE EXCEPTION 'O restante deste pedido precisa de etiqueta nova: o código % é do envio parcial de %', v_trk, coalesce(v_prev->>'date','antes') USING HINT='expedition_partial_label'; END IF;
 END IF;
 DELETE FROM public.pos_expedition_checks WHERE sale_id=ANY(ids);
@@ -104,10 +104,14 @@ FOR r IN SELECT s.id,
   IF r.done OR r.shipped_now THEN
     UPDATE public.pos_sales SET expedition_stage=v_stage,expedition_finished_at=CASE WHEN r.done THEN coalesce(p_finished_at,now()) ELSE NULL END,expedition_waiting_products=NOT r.done,shipping_carrier=p_shipping->>'carrier',tracking_carrier=p_shipping->>'tracking_carrier',tracking_code=v_trk,tracking_url=nullif(btrim(p_shipping->>'tracking_url'),''),delivery_days=nullif(btrim(p_shipping->>'delivery_days'),''),courier_name=nullif(btrim(p_shipping->>'courier'),'') WHERE id=r.id;
   ELSE
-    -- Nada desta venda saiu: não recebe rastreio nem transportadora.
-    UPDATE public.pos_sales SET expedition_stage=v_stage,expedition_finished_at=NULL,expedition_waiting_products=true WHERE id=r.id AND (expedition_stage IS DISTINCT FROM v_stage OR expedition_waiting_products IS DISTINCT FROM true OR expedition_finished_at IS NOT NULL);
+    -- Nada desta venda saiu: não recebe rastreio nem transportadora, e perde o código deste envio se já estava gravado nela.
+    UPDATE public.pos_sales SET expedition_stage=v_stage,expedition_finished_at=NULL,expedition_waiting_products=true,
+      tracking_url=CASE WHEN v_trk IS NOT NULL AND upper(btrim(coalesce(tracking_code,'')))=upper(v_trk) THEN NULL ELSE tracking_url END,
+      tracking_code=CASE WHEN v_trk IS NOT NULL AND upper(btrim(coalesce(tracking_code,'')))=upper(v_trk) THEN NULL ELSE tracking_code END
+    WHERE id=r.id AND (expedition_stage IS DISTINCT FROM v_stage OR expedition_waiting_products IS DISTINCT FROM true OR expedition_finished_at IS NOT NULL OR (v_trk IS NOT NULL AND upper(btrim(coalesce(tracking_code,'')))=upper(v_trk)));
   END IF;
-  IF NOT r.done AND r.shipped_now THEN
+  -- Envio parcial: toda venda que saiu agora registra o envio (quem/quando), mesmo a que ficou concluída.
+  IF v_partial AND r.shipped_now THEN
     PERFORM public._expedition_log_event(r.id,'partial_shipment',jsonb_build_object('tracking',v_trk,'carrier',p_shipping->>'carrier','date',to_char(now() AT TIME ZONE 'America/Sao_Paulo','DD/MM'),
       'items',(SELECT jsonb_agg(jsonb_build_object('id',x->>'id','qty',x->>'qty')) FROM jsonb_array_elements(p_items) x JOIN public.pos_sale_items pi ON pi.id=(x->>'id')::uuid AND pi.sale_id=r.id)));
   END IF;
