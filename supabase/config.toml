@@ -372,3 +372,6 @@ verify_jwt = false
 
 [functions.photo-ai-job-done]
 verify_jwt = false
+
+[functions.photo-ai-job-watch]
+verify_jwt = false

@@ -94,7 +94,9 @@ export function useAiPhotoJobs(masterId: string, nextPosition: (colorKey: string
   const track = useCallback((job: PendingJob) => {
     pending.current[job.job_id] = job;
     // Anota no sistema; se falhar, a anotação do aparelho continua valendo.
-    void jobsTable().upsert({ job_id: job.job_id, master_id: job.master, color_key: job.color, color: job.label }, { onConflict: "job_id", ignoreDuplicates: true }).then(() => {}, () => {});
+    void jobsTable().upsert({ job_id: job.job_id, master_id: job.master, color_key: job.color, color: job.label }, { onConflict: "job_id", ignoreDuplicates: true })
+      // Com a anotação gravada, o servidor acompanha a geração: a foto entra na cor mesmo se a tela for fechada.
+      .then(() => supabase.functions.invoke("photo-ai-job-watch", { body: { job_id: job.job_id } })).then(() => {}, () => {});
     if (userId) addPending(userId, job);
     // Usuário ainda carregando: grava assim que souber quem é, senão a geração paga se perde ao sair da tela.
     else supabase.auth.getSession().then(({ data }) => { const id = data.session?.user?.id; if (id) addPending(id, job); });
