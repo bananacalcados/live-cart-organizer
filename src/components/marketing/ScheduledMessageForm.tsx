@@ -21,7 +21,7 @@ import { WhatsAppFormattingToolbar } from "./WhatsAppFormattingToolbar";
 import { type ShopifyProduct } from "@/lib/shopify";
 import { fetchMarketingProducts, erpMasterFromId } from "@/lib/marketing/erpMarketing";
 import { erpMasterOf, getProductSource } from "@/lib/liveProductSource";
-import { whatsappSendCandidates } from "@/lib/whatsapp/erpProductPhotos";
+import { resolveSendableImage, whatsappSendCandidates } from "@/lib/whatsapp/erpProductPhotos";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
@@ -1012,9 +1012,11 @@ export function ScheduledMessageForm({ open, onOpenChange, onSubmit, onSendNow, 
   const selectShopifyProduct = async (product: ShopifyProduct, rawImageUrl: string) => {
     // NÃO REMOVER: Shopify conserva a URL original; JPG só com Marketing ERP e procedência ERP (inclusive vinculados).
     const fromErp = !!product.node.variants && !!erpMasterOf(product);
-    const imageUrl = fromErp && (await getProductSource("product_source_marketing")) === "erp"
+    const jpgUrl = fromErp && (await getProductSource("product_source_marketing")) === "erp"
       ? whatsappSendCandidates(rawImageUrl)[0] || rawImageUrl
       : rawImageUrl;
+    // Foto gerada por IA não tem JPG no serviço: confere e usa a cópia JPG; sem ela, mantém a foto original.
+    const imageUrl = jpgUrl !== rawImageUrl ? (await resolveSendableImage(rawImageUrl, "meta")) || rawImageUrl : jpgUrl;
     const erpOnly = !!erpMasterFromId(product.node.id);
     const targetBlock = blocks.find(b => b.id === shopifyTargetBlockId);
     if (!targetBlock) return;

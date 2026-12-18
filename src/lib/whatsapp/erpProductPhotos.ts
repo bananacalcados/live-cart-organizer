@@ -2,6 +2,7 @@
 // Interruptor app_settings.product_source_whatsapp (padrão "shopify" = comportamento antigo).
 import { supabase } from "@/integrations/supabase/client";
 import type { ErpCatalogItem } from "@/lib/liveProductSource";
+import { jpegCopyOfWebp } from "@/lib/whatsapp/webpToJpeg";
 
 export interface ErpColorCard {
   id: string;            // erp:<produto>:<cor>
@@ -65,17 +66,28 @@ export function whatsappSendCandidates(url: string | null | undefined): string[]
   return m ? [`${m[1]}_g.jpg`, u] : [u];
 }
 
-/** Confere que a foto abre (evita mandar imagem quebrada). Meta só recebe JPG/PNG. */
-export async function resolveSendableImage(url: string | null | undefined, provider: string, fetcher: typeof fetch = fetch): Promise<string | null> {
+/**
+ * Confere que a foto abre (evita mandar imagem quebrada). Meta só recebe JPG/PNG.
+ * Foto gerada por IA só existe em WebP (não tem o gêmeo _g.jpg): para a Meta, usa uma cópia JPG
+ * feita uma vez por foto; se nem isso der, devolve null e o envio vira só texto.
+ */
+export async function resolveSendableImage(
+  url: string | null | undefined, provider: string, fetcher: typeof fetch = fetch,
+  toJpeg: (webpUrl: string) => Promise<string | null> = jpegCopyOfWebp,
+): Promise<string | null> {
+  let webp: string | null = null;
   for (const c of whatsappSendCandidates(url)) {
-    if (provider === "meta" && /\.webp(\?|$)/i.test(c)) continue;
+    const isWebp = /\.webp(\?|$)/i.test(c);
     try {
       const r = await fetcher(c, { method: "HEAD" });
       const type = r.headers.get("content-type") || "";
-      if (r.ok && type.startsWith("image/")) return c;
+      if (!(r.ok && type.startsWith("image/"))) continue;
+      if (provider === "meta" && (isWebp || type.startsWith("image/webp"))) { webp = c; continue; }
+      return c;
     } catch { /* tenta a próxima */ }
   }
-  return null;
+  if (!webp) return null;
+  try { return await toJpeg(webp); } catch { return null; }
 }
 
 /** Estoque por loja das variações exibidas (uma consulta por página, pelo código de barras/SKU). */

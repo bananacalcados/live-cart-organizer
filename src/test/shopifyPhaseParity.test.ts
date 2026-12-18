@@ -53,6 +53,7 @@ async function select(source: string, p: any, mode = 'photo_only', forLink = fal
     setBlocks: (fn: (value: any[]) => any[]) => { blocks = fn(blocks); }, createBlock: (type: string) => ({ id: 'new', type }),
     setShowShopifyPicker: vi.fn(), setShopifyForLink: vi.fn(), toast: { success: vi.fn(), error: vi.fn() },
     appendDraftMedia, getOfficialProductUrl, whatsappSendCandidates, erpMasterOf, getProductSource, erpMasterFromId,
+    resolveSendableImage: async (u: string) => whatsappSendCandidates(u)[0],
   };
   await executable(source, context)(p, image);
   return blocks;

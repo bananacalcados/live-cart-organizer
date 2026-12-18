@@ -29,8 +29,23 @@ describe("WhatsApp com produtos do ERP", () => {
     const u = "https://fotos.servidorbanana.com/f/08/abc_m.webp";
     expect(whatsappSendCandidates(u)[0]).toBe("https://fotos.servidorbanana.com/f/08/abc_g.jpg");
     expect(await resolveSendableImage(u, "meta", head({ "https://fotos.servidorbanana.com/f/08/abc_g.jpg": "image/jpeg" }))).toMatch(/_g\.jpg$/);
-    expect(await resolveSendableImage(u, "meta", head({ [u]: "image/webp" }))).toBeNull();
+    expect(await resolveSendableImage(u, "meta", head({ [u]: "image/webp" }), async () => null)).toBeNull();
     expect(await resolveSendableImage(u, "uazapi", head({ [u]: "image/webp" }))).toBe(u);
+  });
+  it("foto de IA só em WebP: Meta recebe a cópia JPG; os outros recebem o WebP sem converter", async () => {
+    const u = "https://fotos.servidorbanana.com/f/8c/8c772eb0efc6ef05c87bf98e002c6d1b_m.webp";
+    const copy = vi.fn(async () => "https://x/catalog-jpg/8c772eb0efc6ef05c87bf98e002c6d1b.jpg");
+    expect(await resolveSendableImage(u, "meta", head({ [u]: "image/webp" }), copy)).toMatch(/catalog-jpg\/.+\.jpg$/);
+    expect(copy).toHaveBeenCalledWith(u);
+    copy.mockClear();
+    expect(await resolveSendableImage(u, "uazapi", head({ [u]: "image/webp" }), copy)).toBe(u);
+    expect(copy).not.toHaveBeenCalled();
+    // com o JPG do serviço disponível, não converte
+    expect(await resolveSendableImage(u, "meta", head({ [u.replace("_m.webp", "_g.jpg")]: "image/jpeg", [u]: "image/webp" }), copy)).toMatch(/_g\.jpg$/);
+    expect(copy).not.toHaveBeenCalled();
+    // foto que nem em WebP abre não tenta converter; conversão que falha vira só texto
+    expect(await resolveSendableImage(u, "meta", head({}), copy)).toBeNull();
+    expect(await resolveSendableImage(u, "meta", head({ [u]: "image/webp" }), async () => { throw new Error("x"); })).toBeNull();
   });
   it("foto que não abre não é enviada (vira só texto)", async () => {
     expect(await resolveSendableImage("https://x/y.jpg", "uazapi", head({}))).toBeNull();
