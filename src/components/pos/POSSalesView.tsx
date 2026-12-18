@@ -29,6 +29,8 @@ import { NewExchangePicker } from "./NewExchangePicker";
 import { PresentialExchangePicker } from "./PresentialExchangePicker";
 import { FinalizeExchangePicker } from "./FinalizeExchangePicker";
 import { ExchangeSearchList } from "./ExchangeSearchList";
+import { ExchangeArrivedQueue } from "./ExchangeArrivedQueue";
+import { loadArrivedCount } from "@/lib/pos/reverseArrival";
 import { ConditionalFinalizePicker, ConditionalPickResult } from "./ConditionalFinalizePicker";
 import { printConditionalReceipt } from "@/lib/pos/conditionalReceipt";
 
@@ -114,6 +116,16 @@ export function POSSalesView({ storeId, sellerId, preloadedSellers, sellersPrelo
   const [showExchangeTypePicker, setShowExchangeTypePicker] = useState(false);
   const [showFinalizeExchange, setShowFinalizeExchange] = useState(false);
   const [showExchangeSearch, setShowExchangeSearch] = useState(false);
+  // Fila "Chegaram e não foram finalizadas" (reversa entregue, troca/devolução aberta)
+  const [showArrivedQueue, setShowArrivedQueue] = useState(false);
+  const [finalizeArrivedSale, setFinalizeArrivedSale] = useState<string | null>(null);
+  const [arrivedCount, setArrivedCount] = useState<number | null>(null);
+  useEffect(() => {
+    if (!showExchangeMenu) return;
+    let alive = true;
+    loadArrivedCount().then((n) => { if (alive) setArrivedCount((cur) => cur === n ? cur : n); }).catch(() => { if (alive) setArrivedCount(null); });
+    return () => { alive = false; };
+  }, [showExchangeMenu]);
   // Condicional: pedido enviado ao cliente para experimentar (2 etapas)
   const [conditionalStage, setConditionalStage] = useState<ConditionalStage | null>(null);
   const [showConditionalMenu, setShowConditionalMenu] = useState(false);
@@ -2115,6 +2127,18 @@ export function POSSalesView({ storeId, sellerId, preloadedSellers, sellersPrelo
             <DialogHeader>
               <DialogTitle className="text-pos-white text-xl">🔁 Trocas / Devolução</DialogTitle>
             </DialogHeader>
+            {/* Reversas que já chegaram na loja e seguem abertas: contador lido ao abrir o menu. */}
+            <button
+              onClick={() => { setShowExchangeMenu(false); setShowArrivedQueue(true); }}
+              className={cn("w-full rounded-2xl border-2 p-4 flex items-center gap-3 text-left transition-all", (arrivedCount ?? 0) > 0 ? "border-emerald-400 bg-emerald-400/15 hover:bg-emerald-400/25" : "border-pos-white/15 bg-pos-white/5 hover:border-emerald-400/60")}
+            >
+              <div className="h-12 w-12 shrink-0 rounded-full bg-emerald-500/20 flex items-center justify-center text-2xl">📦</div>
+              <div className="min-w-0 flex-1">
+                <p className="font-bold text-pos-white">Chegaram e não foram finalizadas</p>
+                <p className="text-[11px] text-pos-white/60">O par devolvido já foi entregue na loja e a troca/devolução continua aberta</p>
+              </div>
+              {arrivedCount != null && <span className={cn("shrink-0 rounded-full px-3 py-1 text-lg font-black", arrivedCount > 0 ? "bg-emerald-400 text-black" : "bg-pos-white/10 text-pos-white/60")}>{arrivedCount}</span>}
+            </button>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-2">
               <button
                 onClick={() => { setShowExchangeMenu(false); setShowSiteExchange(true); }}
@@ -2208,7 +2232,25 @@ export function POSSalesView({ storeId, sellerId, preloadedSellers, sellersPrelo
           onClose={() => setShowExchangeSearch(false)}
         />
 
-        <Dialog open={!showSiteExchange && !showConditionalPicker && !showConditionalMenu && !showExchangeMenu && !showNewExchange && !showPresentialExchange && !showExchangeTypePicker && !showFinalizeExchange && !showExchangeSearch} onOpenChange={() => {}}>
+        {showArrivedQueue && (
+          <ExchangeArrivedQueue
+            open
+            onClose={() => setShowArrivedQueue(false)}
+            onFinalize={(row) => { if (row.sale_id) { setFinalizeArrivedSale(row.sale_id); setShowArrivedQueue(false); } }}
+          />
+        )}
+        {finalizeArrivedSale && (
+          <FinalizeExchangePicker
+            open
+            initialSaleId={finalizeArrivedSale}
+            sellerId={selectedSeller || undefined}
+            sellerName={sellers.find((s) => s.id === selectedSeller)?.name || undefined}
+            onCancel={() => { setFinalizeArrivedSale(null); setShowArrivedQueue(true); }}
+            onDone={() => { setFinalizeArrivedSale(null); onCloseSalesView?.(); }}
+          />
+        )}
+
+        <Dialog open={!showSiteExchange && !showConditionalPicker && !showConditionalMenu && !showExchangeMenu && !showNewExchange && !showPresentialExchange && !showExchangeTypePicker && !showFinalizeExchange && !showExchangeSearch && !showArrivedQueue && !finalizeArrivedSale} onOpenChange={() => {}}>
           <DialogContent className="bg-pos-black border-pos-orange/40 max-w-2xl">
             <DialogHeader>
               <DialogTitle className="text-pos-white text-xl">Tipo de venda</DialogTitle>

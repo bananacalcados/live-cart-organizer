@@ -37053,6 +37053,24 @@ export type Database = {
         Args: { p_items: Json; p_troca_id: string }
         Returns: string
       }
+      exchange_arrived_queue: {
+        Args: { p_limit?: number; p_offset?: number }
+        Returns: {
+          codigo_devolucao: string
+          customer_name: string
+          delivered_at: string
+          has_replacement: boolean
+          refund_state: string
+          replacement_sale_id: string
+          returned: Json
+          reverse_code: string
+          sale_id: string
+          status: string
+          td_id: string
+          tipo: string
+          total: number
+        }[]
+      }
       exchange_cancel: {
         Args: { p_motivo: string; p_troca_id: string }
         Returns: undefined
@@ -37117,6 +37135,25 @@ export type Database = {
         Returns: Json
       }
       exchange_recipient_data: { Args: { p_troca_id: string }; Returns: Json }
+      exchange_reverse_states: {
+        Args: { p_replacement_sale_ids?: string[]; p_td_ids?: string[] }
+        Returns: {
+          codigo_devolucao: string
+          label_at: string
+          modo_expedicao: string
+          pedido_novo_id: string
+          pedido_original_id: string
+          reverse_code: string
+          status: string
+          td_id: string
+          tipo: string
+          tracked: boolean
+          tracking_checked_at: string
+          tracking_delivered_at: string
+          tracking_posted_at: string
+          tracking_status: string
+        }[]
+      }
       exchange_suggested_size: {
         Args: { p_reason: string; p_size: string; p_verbatim: string }
         Returns: string
@@ -40031,6 +40068,13 @@ export type Database = {
       restore_pos_sale_item_stock: {
         Args: { p_barcode: string; p_sale_id: string; p_sku: string }
         Returns: undefined
+      }
+      reverse_tracking_due: {
+        Args: { p_limit?: number }
+        Returns: {
+          codigo: string
+          last_checked: string
+        }[]
       }
       revert_merge_batch: { Args: { p_batch_id: string }; Returns: Json }
       revert_sale_price_adjustment: {

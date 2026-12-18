@@ -18,3 +18,4 @@
 - Mobile expedition refunds use refundApi and the shared refund request/decision widgets with opt-in mobile presentation; no alternate financial path, and only the mounted refund screen subscribes to gateway_refunds changes.
 - Mobile conference concludes through finishExpeditionGuarded (group preflight, partial confirmation, carrier/code warning); it does not merge unified shipments, so a group with another sale still in conference is refused with a message pointing to the desktop.
 - Mobile shows the package history and the partial-dispatch badge from the same shared lib (lib/pos/salePackages) loaded once per page; the remainder's Correios label is still created only on desktop (existing-prepostage-only rule), mobile just opens it.
+- Mobile Trocas tab shows the read-only arrived-reverses queue through the shared ArrivedReverseList widget and lib/pos/reverseArrival; finalization stays on desktop.

@@ -17,7 +17,8 @@ import { itemPhotoKey } from "@/lib/pos/itemPhotoCache";
 import { brl, EXP_STAGES, fetchExpeditionOrders, nextStage, type ExpOrder, type ExpStage } from "@/lib/pos/expedition";
 import { advanceMode, canBulkAdvance, originLabel, shippingMethodOf, shippingTag, sortMobileExpedition, type ShippingTone } from "@/lib/pos/expeditionReadiness";
 import { mobileOrderAddress, mobileAddressLine, mobileMissingOrderData } from "./expeditionData";
-import { buildExchangeLocks, type ExchangeLock } from "@/lib/pos/exchangeReplacementLock";
+import { buildExchangeLocks, type ExchangeLock, type ExchangeLockRow } from "@/lib/pos/exchangeReplacementLock";
+import { loadReverseStates } from "@/lib/pos/reverseArrival";
 import { ExpShippingFields, type ShippingFieldsValue } from "@/components/pos/expedition/ExpShippingFields";
 import { ExpFreightQuotePanel } from "@/components/pos/expedition/ExpFreightQuotePanel";
 import { MobileExpeditionDocuments } from "./MobileExpeditionDocuments";
@@ -56,7 +57,10 @@ function PartialBadge({ order }: { order: MobileExpOrder }) {
   return text ? <Badge className="h-auto whitespace-normal border-2 border-amber-600 bg-amber-400 text-sm font-black text-amber-950"><Package className="mr-1 h-4 w-4 shrink-0" />{text}</Badge> : null;
 }
 function ExchangeBadge({ order }: { order: MobileExpOrder }) {
-  return order.exchangeLock ? <Badge variant="destructive" className="h-auto whitespace-normal">TROCA {order.exchangeLock.code}{order.exchangeLock.reason ? ` — ${order.exchangeLock.reason}` : ""}</Badge> : null;
+  if (!order.exchangeLock) return null;
+  const arrived = order.exchangeLock.tone === "action";
+  // Reversa entregue = cor de ação (verde); esperando o par = vermelho. A finalização é feita no computador.
+  return <Badge variant={arrived ? "secondary" : "destructive"} className={arrived ? "h-auto whitespace-normal rounded-lg bg-emerald-400 text-black hover:bg-emerald-400" : "h-auto whitespace-normal rounded-lg"}>{arrived ? "📦 " : ""}TROCA {order.exchangeLock.code}{order.exchangeLock.reason ? ` — ${order.exchangeLock.reason}` : ""}</Badge>;
 }
 
 function MobileConference({ order, userId, onClose, onRefresh }: { order: MobileExpOrder; userId: string; onClose: () => void; onRefresh: () => void }) {
@@ -213,14 +217,21 @@ export function MobileExpedition({ storeId: _userStore }: { storeId: string }) {
       const rows = sortMobileExpedition(await fetchExpeditionOrders(store, stage, undefined, "all", serverSearch, { limit: 50, offset, shipping, origin }), stage);
       if (!rows.length) return [] as MobileExpOrder[];
       // Trocas e pacotes já enviados da página inteira, em paralelo (uma leitura cada, nunca por cartão).
-      const [{ data, error }, packages] = await Promise.all([
-        supabase.from("trocas_devolucoes").select("pedido_novo_id,codigo_devolucao,status,modo_expedicao")
-          .in("pedido_novo_id", rows.map(o => o.id)).not("status", "in", "(cancelada,concluida)"),
+      const lockRows = async (): Promise<ExchangeLockRow[]> => {
+        // Mesma leitura traz a situação da reversa; se ela falhar, a trava continua com o aviso de sempre.
+        const states = await loadReverseStates({ replacementSaleIds: rows.map(o => o.id) }).catch(() => null);
+        if (states) return states.filter((t) => t.pedido_novo_id) as ExchangeLockRow[];
+        const { data, error } = await supabase.from("trocas_devolucoes").select("pedido_novo_id,codigo_devolucao,status,modo_expedicao")
+          .in("pedido_novo_id", rows.map(o => o.id)).not("status", "in", "(cancelada,concluida)");
+        if (error) throw error;
+        return (data || []) as ExchangeLockRow[];
+      };
+      const [data, packages] = await Promise.all([
+        lockRows(),
         // O histórico de pacotes é complemento: se a leitura falhar, a fila continua funcionando.
         loadShipmentPackages(rows.map(o => o.id)).catch(() => ({} as Record<string, ShipmentPackage[]>)),
       ]);
-      if (error) throw error;
-      const locks = buildExchangeLocks(data || []);
+      const locks = buildExchangeLocks(data);
       return rows.map(o => ({ ...o, exchangeLock: locks[o.id], packages: packages[o.id] || [] }));
     } });
   const counts = useQuery({ queryKey: ["mobile-pdv-expedition-counts", store], queryFn: async () => {

@@ -1,5 +1,6 @@
 // Fase 4 — Etapa 2: Finalizar Troca/Devolução (wizard)
 // list → confer → nfe (reposição) → tracking (WhatsApp) → concluída
+import { loadReverseStates, reverseSituation, type ReverseSituation, type ReverseStateRow } from "@/lib/pos/reverseArrival";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -46,6 +47,8 @@ const STORE_NAMES: Record<string, string> = {
 interface EventRow extends TdEvent {
   customer_name?: string | null;
   order_label?: string | null;
+  /** Situação da reversa (só nas que ainda esperam o par), para o aviso da lista. */
+  reverse?: ReverseSituation | null;
 }
 
 interface ConferRow {
@@ -135,6 +138,13 @@ export function FinalizeExchangePicker({ open, sellerId, sellerName, initialSale
   }, [search]);
 
   const enrich = useCallback(async (rows: EventRow[]) => {
+    // Situação da reversa da página inteira numa leitura só; se falhar, a lista abre sem o aviso.
+    const waiting = rows.filter((r) => r.status === "iniciada" || r.status === "aguardando_retorno");
+    if (waiting.length) {
+      const states: ReverseStateRow[] = await loadReverseStates({ tdIds: waiting.map((r) => r.id) }).catch(() => []);
+      const byId = new Map(states.map((st) => [st.td_id, st]));
+      for (const r of waiting) { const st = byId.get(r.id); r.reverse = st ? reverseSituation(st) : null; }
+    }
     const saleIds = [...new Set(rows.map((r) => r.pedido_original_id).filter(Boolean))] as string[];
     if (saleIds.length === 0) return rows;
     const { data: sales } = await supabase
@@ -522,6 +532,11 @@ export function FinalizeExchangePicker({ open, sellerId, sellerName, initialSale
                             {ev.status} · {new Date(ev.created_at).toLocaleDateString("pt-BR")}
                             {ev.codigo_postagem_reversa && ` · ${ev.codigo_postagem_reversa}`}
                           </p>
+                          {ev.reverse && (
+                            <p className={cn("mt-1 inline-block rounded px-2 py-0.5 text-[11px] font-bold", ev.reverse.tone === "action" ? "bg-emerald-400 text-black" : "bg-pos-white/10 text-pos-white/70")}>
+                              {ev.reverse.tone === "action" ? `📦 ${ev.reverse.short} — conferir o par e finalizar` : ev.reverse.short}
+                            </p>
+                          )}
                         </div>
                         <ChevronRight className="h-4 w-4 text-pos-white/30 shrink-0" />
                       </div>

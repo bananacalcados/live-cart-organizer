@@ -45,6 +45,7 @@ import { ExpDeliveryPaymentDialog } from "./ExpDeliveryPaymentDialog";
 import { ExpDeleteOrderDialog } from "./ExpDeleteOrderDialog";
 import { variantColorLabel, sizeDisplayLabel } from "@/lib/pos/expeditionVariantDisplay";
 import { buildExchangeLocks, type ExchangeLock } from "@/lib/pos/exchangeReplacementLock";
+import { loadReverseStates } from "@/lib/pos/reverseArrival";
 import { ShipmentSimulations } from "@/components/expedition/ShipmentSimulations";
 import { ExpPriceAdjustmentDialog } from "./ExpPriceAdjustmentDialog";
 import { GatewayPriceRulesDialog } from "./GatewayPriceRulesDialog";
@@ -65,6 +66,7 @@ import { SupportGuardBanner } from '@/components/exchange-desk/SupportGuardBanne
 const ExpRefundsPanel = lazyNamed(() => import("./ExpRefundsPanel"), "ExpRefundsPanel");
 const ExpChargebacksPanel = lazyNamed(() => import("./ExpChargebacksPanel"), "ExpChargebacksPanel");
 const ExchangeDesk = lazyNamed(() => import("@/pages/ExchangeDesk"), "default");
+const FinalizeExchangePicker = lazyNamed(() => import("@/components/pos/FinalizeExchangePicker"), "FinalizeExchangePicker");
 
 
 
@@ -170,6 +172,8 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
   useEffect(() => { if (canRefund) void loadChargebackCount(); }, [canRefund, showChargebacks, loadChargebackCount]);
   const [orders, setOrders] = useState<ExpOrder[]>([]);
   const [exchangeLocks, setExchangeLocks] = useState<Record<string, ExchangeLock>>({});
+  // Atalho do aviso "reversa entregue": abre a finalização manual já na venda da troca.
+  const [finalizeSaleId, setFinalizeSaleId] = useState<string | null>(null);
   const [freightDates, setFreightDates] = useState<Record<string,string>>({});
   const [freightSummaries, setFreightSummaries] = useState<Record<string,{ cheapest:any; selected:any }>>({});
   const [correiosShipments, setCorreiosShipments] = useState<Record<string,{ id:string; codigo_objeto:string|null; status:string }>>({});
@@ -370,12 +374,18 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
         for (const a of (adj as any[]) || []) m[a.sale_id] = { refund_amount: Number(a.refund_amount) };
         setPriceAdj((cur) => JSON.stringify(cur) === JSON.stringify(m) ? cur : m);
         // Produto de troca: 1 consulta com IN (índice em pedido_novo_id).
-        const { data: tds } = await supabase
-          .from("trocas_devolucoes")
-          .select("pedido_novo_id, codigo_devolucao, status, modo_expedicao")
-          .in("pedido_novo_id", ids)
-          .not("status", "in", "(cancelada,concluida)");
-        const locks = buildExchangeLocks((tds as any[]) || []);
+        // A mesma leitura traz a situação da reversa (chegou na loja / em trânsito / não postou) para o aviso do cartão.
+        let tds: any[] | null = await loadReverseStates({ replacementSaleIds: ids }).catch(() => null);
+        if (!tds) {
+          // Sem a situação da reversa a trava continua valendo, com o aviso de sempre.
+          const { data } = await supabase
+            .from("trocas_devolucoes")
+            .select("pedido_novo_id, codigo_devolucao, status, modo_expedicao")
+            .in("pedido_novo_id", ids)
+            .not("status", "in", "(cancelada,concluida)");
+          tds = (data as any[]) || [];
+        }
+        const locks = buildExchangeLocks(tds.filter((t) => t.pedido_novo_id));
         setExchangeLocks((cur) => JSON.stringify(cur) === JSON.stringify(locks) ? cur : locks);
       } else { setPriceAdj({}); setExchangeLocks({}); }
       await loadCounts();
@@ -1471,9 +1481,14 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                               </Badge>
                             )}
                             {exchangeLocks[o.id] && (
-                              <Badge className="bg-destructive text-destructive-foreground text-base font-black px-4 py-2 uppercase">
-                                TROCA {exchangeLocks[o.id].code}{exchangeLocks[o.id].reason ? ` — ${exchangeLocks[o.id].reason}` : ""}
+                              <Badge className={`text-base font-black px-4 py-2 uppercase h-auto whitespace-normal rounded-xl ${exchangeLocks[o.id].tone === "action" ? "bg-emerald-400 text-black hover:bg-emerald-400" : "bg-destructive text-destructive-foreground"}`}>
+                                {exchangeLocks[o.id].tone === "action" ? "📦 " : ""}TROCA {exchangeLocks[o.id].code}{exchangeLocks[o.id].reason ? ` — ${exchangeLocks[o.id].reason}` : ""}
                               </Badge>
+                            )}
+                            {exchangeLocks[o.id]?.tone === "action" && exchangeLocks[o.id].saleId && (
+                              <Button size="sm" className="bg-emerald-400 text-black hover:bg-emerald-300 font-black" onClick={() => setFinalizeSaleId(exchangeLocks[o.id].saleId)}>
+                                Conferir e finalizar a troca
+                              </Button>
                             )}
                             {o.is_test && (
                               <Badge className="bg-fuchsia-600 text-white text-sm font-black">TESTE</Badge>
@@ -2020,6 +2035,9 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
         }}
       />
 
+      {finalizeSaleId && (
+        <FinalizeExchangePicker open initialSaleId={finalizeSaleId} onCancel={() => setFinalizeSaleId(null)} onDone={() => { setFinalizeSaleId(null); load(); }} />
+      )}
     </div>
   );
 }

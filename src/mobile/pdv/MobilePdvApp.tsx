@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { MobileArrivedReverses } from "./MobileArrivedReverses";
 import { Link, NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, BarChart3, Check, DollarSign, Loader2, MessageSquare, Menu, Monitor, RotateCcw, ShoppingCart, Store, Truck, User, Users } from "lucide-react";
@@ -171,7 +172,7 @@ export default function MobilePdvApp() {
     <>
       <Routes>
         <Route index element={<Navigate to={`/m/pdv/${tabs[0]}`} replace />} />
-        {tabs.map((id) => <Route key={id} path={id === "whatsapp" ? "whatsapp/*" : id === "expedicao" ? "expedicao/*" : id} element={id === "whatsapp" && store ? <MobileWhatsapp storeId={store} sellerId={seller} /> : screen(MOBILE_PDV_TABS.find((t) => t.id === id)?.label || "PDV", id === "expedicao" && store ? <MobileExpeditionArea storeId={store} /> : <ComingSoon tab={id} />)} />)}
+        {tabs.map((id) => <Route key={id} path={id === "whatsapp" ? "whatsapp/*" : id === "expedicao" ? "expedicao/*" : id} element={id === "whatsapp" && store ? <MobileWhatsapp storeId={store} sellerId={seller} /> : screen(MOBILE_PDV_TABS.find((t) => t.id === id)?.label || "PDV", id === "expedicao" && store ? <MobileExpeditionArea storeId={store} /> : id === "trocas" ? <><MobileArrivedReverses /><ComingSoon tab={id} /></> : <ComingSoon tab={id} />)} />)}
         <Route path="mais" element={screen("Mais", <MoreScreen tabs={tabs} storeName={storeName!} sellerName={sellerName} onChangeStore={() => setPicking("store")} onChangeSeller={() => setPicking("seller")} storeId={store!} sellerId={seller} stores={stores} />)} />
         <Route path="*" element={<Navigate to={`/m/pdv/${tabs[0]}`} replace />} />
       </Routes>
