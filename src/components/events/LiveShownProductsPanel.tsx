@@ -243,7 +243,8 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
         interest_free_installments: null,
         available_sizes: null,
         promotion_id: null,
-        no_restock: false,
+        // Sem linha salva o servidor também trata como "sem reposição" (_live_no_restock_codes).
+        no_restock: true,
         sizes: sizeMap.get(presenterVariantKey(product.master_id, product.color)) || [],
         shown_at: s.shown_at,
         shown_by: s.shown_by,
@@ -354,7 +355,7 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
     if (error) {
       toast.error("Não foi possível salvar: " + error.message);
       load();
-    } else toast.success(value ? `${row.code}: só vende com par em estoque` : `${row.code}: volta a vender além do estoque`);
+    } else toast.success(value ? `${row.code}: só vende com par em estoque` : `${row.code}: exceção ligada, vende mesmo sem par`);
   };
 
   const toggleSize = async (row: BoardRow, size: string) => {
@@ -644,12 +645,15 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
                           <button type="button" className="shrink-0 rounded-full opacity-70 hover:opacity-100" aria-label="O que é sem reposição?"><HelpCircle className="h-4 w-4" /></button>
                         </PopoverTrigger>
                         <PopoverContent className="w-64 space-y-1.5 text-xs font-normal text-foreground">
-                          <p><strong>Chave desligada:</strong> o produto vende mesmo sem par no estoque, porque ainda dá para repor.</p>
-                          <p><strong>Chave ligada (sem reposição):</strong> só entra em carrinho a numeração que tem par. Sem par, só com exceção confirmada pela equipe.</p>
+                          <p><strong>Chave ligada (o normal):</strong> todo produto já nasce assim. Só entra em carrinho a numeração que tem par. Sem par, só com exceção confirmada pela equipe.</p>
+                          <p><strong>Chave desligada (exceção):</strong> desligue só nos poucos produtos que podem vender sem par no estoque, porque ainda dá para repor.</p>
                         </PopoverContent>
                       </Popover>
                       <Switch checked={r.no_restock} disabled={busy === `restock:${r.code}`} onCheckedChange={(value) => toggleNoRestock(r, value)} aria-label={`Sem reposição ${r.code}`} />
                     </div>
+                  )}
+                  {!r.preparedId && (
+                    <p className="mt-2 rounded-md border border-destructive/50 bg-destructive/10 px-2 py-1.5 text-xs font-semibold text-destructive">Sem reposição: só vende com par</p>
                   )}
                   {r.is_current ? (
                     <Button size="sm" variant="outline" className="mt-2 h-7 w-full gap-1 text-xs" disabled={busy === r.code} onClick={() => stop(r)} aria-label={`Parar apresentação ${r.code}`}>

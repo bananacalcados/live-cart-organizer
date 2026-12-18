@@ -23,6 +23,8 @@ INSERT INTO profiles VALUES ('00000000-0000-0000-0000-0000000000aa','  Ana Souza
 \ir liveNoRestock.migration2.sql
 \ir liveNoRestock.migration3.sql
 \ir liveNoRestock.migration4.sql
+CREATE TABLE live_shown_products(event_id uuid, code text, shown_at timestamptz default now(), shown_by text, source text, UNIQUE(event_id, code));
+\ir liveNoRestock.migration5.sql
 
 \set E '00000000-0000-0000-0000-0000000000e1'
 \set E2 '00000000-0000-0000-0000-0000000000e2'
@@ -225,6 +227,57 @@ UPDATE app_settings SET value = '"off"' WHERE key='live_no_restock_phase2';
 SELECT cart('u45','316',1,'{"stockException":{"confirmed":true,"id":"p3"}}'); UPDATE orders SET products = jsonb_build_array(item('316')) WHERE notes='u45';
 SELECT pay('u45'); INSERT INTO res SELECT 'desligar_para', COALESCE(no_restock_notice::text,'null') || '|' || is_paid::text FROM orders WHERE notes='u45';
 INSERT INTO res VALUES ('gatilho_nao_exposto', has_function_privilege('authenticated','public.live_no_restock_paid()','execute')::text || '|' || has_function_privilege('anon','public.live_no_restock_paid()','execute')::text);
+
+-- ===== Padrão invertido (18/12): produto nasce "sem reposição" e o mostrado sem linha salva segue a mesma regra =====
+\set E5 '00000000-0000-0000-0000-0000000000e5'
+\set E6 '00000000-0000-0000-0000-0000000000e6'
+INSERT INTO events VALUES (:'E5',:'S'),(:'E6',:'S');
+INSERT INTO product_color_codes VALUES ('NV','00000000-0000-0000-0000-000000000050','Azul'),('MS','00000000-0000-0000-0000-000000000051','Rosa'),('AN','00000000-0000-0000-0000-000000000052','Verde'),('EX','00000000-0000-0000-0000-000000000053','Roxo');
+INSERT INTO product_variants VALUES
+ ('00000000-0000-0000-0000-000000000501','00000000-0000-0000-0000-000000000050','36','Azul','V36','SKU-NV-36',true,'501'),
+ ('00000000-0000-0000-0000-000000000502','00000000-0000-0000-0000-000000000050','37','Azul','V37','SKU-NV-37',true,'502'),
+ ('00000000-0000-0000-0000-000000000511','00000000-0000-0000-0000-000000000051','36','Rosa','M36','SKU-MS-36',true,'511'),
+ ('00000000-0000-0000-0000-000000000512','00000000-0000-0000-0000-000000000051','37','Rosa','M37','SKU-MS-37',true,'512'),
+ ('00000000-0000-0000-0000-000000000521','00000000-0000-0000-0000-000000000052','36','Verde','A36','SKU-AN-36',true,'521'),
+ ('00000000-0000-0000-0000-000000000531','00000000-0000-0000-0000-000000000053','36','Roxo','X36','SKU-EX-36',true,'531');
+INSERT INTO pos_products(store_id,barcode,sku,stock) VALUES (:'S','V36','SKU-NV-36',1),(:'S','V37','SKU-NV-37',0),(:'S','M36','SKU-MS-36',1),(:'S','M37','SKU-MS-37',0),(:'S','A36','SKU-AN-36',0),(:'S','X36','SKU-EX-36',0);
+-- produto novo, criado como a tela cria (sem informar a chave): nasce true
+INSERT INTO live_presenter_products(event_id,code) VALUES (:'E5','NV');
+INSERT INTO res SELECT 'novo_nasce_true', no_restock::text FROM live_presenter_products WHERE event_id=:'E5' AND code='NV';
+-- evento novo: todos os produtos preparados nascem true
+INSERT INTO live_presenter_products(event_id,code) VALUES (:'E6','NV'),(:'E6','MS'),(:'E6','AN');
+INSERT INTO res SELECT 'evento_novo_todo_true', bool_and(no_restock)::text || '|' || count(*) FROM live_presenter_products WHERE event_id=:'E6';
+-- linhas que já existiam não mudam
+INSERT INTO res SELECT 'antigas_intactas', string_agg(code || '=' || no_restock::text, ',' ORDER BY code) FROM live_presenter_products WHERE event_id=:'E';
+-- o novo já trava sem par e vende com par
+SELECT try('novo_sem_par', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E5', jsonb_build_array(item('502'))));
+SELECT try('novo_com_par', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E5', jsonb_build_array(item('501'))));
+-- desligar a chave em um produto: persiste e volta a vender sem par; os outros seguem travados
+UPDATE live_presenter_products SET no_restock = false WHERE event_id=:'E5' AND code='NV';
+INSERT INTO res SELECT 'desligar_persiste', no_restock::text FROM live_presenter_products WHERE event_id=:'E5' AND code='NV';
+SELECT try('desligado_vende_sem_par', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E5', jsonb_build_array(item('502'))));
+-- mostrado no painel sem linha salva: segue a regra nova no servidor (com par vende, sem par trava)
+INSERT INTO live_shown_products(event_id,code,shown_at,shown_by,source) VALUES (:'E5','MS','2026-12-19 12:00+00','Ana','manual');
+SELECT try('mostrado_sem_linha_sem_par', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E5', jsonb_build_array(item('512'))));
+SELECT try('mostrado_sem_linha_com_par', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E5', jsonb_build_array(item('511'))));
+SELECT try('mostrado_sem_linha_excecao', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E5', jsonb_build_array(item('512',1,'{"stockException":{"confirmed":true,"id":"ms1"}}'))));
+-- live em que nada foi salvo, só mostrado: a trava também vale
+\set E7 '00000000-0000-0000-0000-0000000000e7'
+INSERT INTO events VALUES (:'E7',:'S');
+INSERT INTO live_shown_products(event_id,code,shown_at,shown_by,source) VALUES (:'E7','MS','2026-12-19 12:00+00','@cliente','comment');
+SELECT try('so_mostrado_trava', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E7', jsonb_build_array(item('512'))));
+-- mostrado antes da mudança (live antiga) e removido da lista: como era, vende sem par
+INSERT INTO live_shown_products(event_id,code,shown_at,shown_by,source) VALUES (:'E5','AN','2026-12-01 12:00+00','Ana','manual'),(:'E5','EX','2026-12-19 12:00+00','__excluido__','manual');
+SELECT try('mostrado_antes_da_mudanca', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E5', jsonb_build_array(item('521'))));
+SELECT try('removido_da_lista', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E5', jsonb_build_array(item('531'))));
+-- linha salva com a chave desligada manda mais que "mostrado": continua vendendo sem par
+INSERT INTO live_shown_products(event_id,code,shown_at,shown_by,source) VALUES (:'E5','NV','2026-12-19 12:00+00','Ana','manual');
+SELECT try('salvo_desligado_e_mostrado', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E5', jsonb_build_array(item('502'))));
+-- produto que não está na live (nem salvo nem mostrado): nada muda
+SELECT try('fora_da_live', format($q$INSERT INTO orders(event_id,products) VALUES (%L, %L)$q$, :'E5', jsonb_build_array(item('112'))));
+-- a lista de pares do painel não ganha os mostrados sem linha
+INSERT INTO res SELECT 'painel_sem_mostrados', COALESCE(string_agg(code, ',' ORDER BY code),'') FROM _live_presenter_pairs(:'E5', NULL, 200, 0);
+INSERT INTO res VALUES ('regra_nao_exposta', has_function_privilege('authenticated','public._live_no_restock_codes(uuid,text[])','execute')::text || '|' || has_function_privilege('anon','public._live_no_restock_codes(uuid,text[])','execute')::text);
 \t on
 \a
 SELECT 'RESULT_JSON:' || jsonb_object_agg(k, v)::text FROM res;

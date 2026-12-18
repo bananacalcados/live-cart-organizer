@@ -86,4 +86,19 @@ describe('Live: produto sem reposição só entra em carrinho com par', () => {
     expect([r.erro_nao_bloqueia, r.erro_anotado]).toEqual(['ok', 'true|true']);
     expect(r.desligar_para).toBe('null|true'); expect(r.gatilho_nao_exposto).toBe('false|false');
   });
+  it('padrão invertido: produto novo e evento novo nascem "sem reposição", sem mexer nos que já existiam', () => {
+    expect(r.novo_nasce_true).toBe('true'); expect(r.evento_novo_todo_true).toBe('true|3'); expect(r.antigas_intactas).toBe('NM=false,SR=true');
+    expect(r.novo_sem_par).toContain('/0/1'); expect(r.novo_com_par).toBe('ok');
+  });
+  it('desligar a chave em um produto persiste e libera só ele', () => {
+    expect([r.desligar_persiste, r.desligado_vende_sem_par, r.salvo_desligado_e_mostrado]).toEqual(['false', 'ok', 'ok']);
+  });
+  it('produto mostrado sem linha salva segue a regra nova no servidor', () => {
+    expect(r.mostrado_sem_linha_sem_par).toContain('LNR01'); expect(r.so_mostrado_trava).toContain('LNR01');
+    expect([r.mostrado_sem_linha_com_par, r.mostrado_sem_linha_excecao]).toEqual(['ok', 'ok']);
+  });
+  it('live antiga, produto removido da lista e produto fora da live ficam como estavam', () => {
+    expect([r.mostrado_antes_da_mudanca, r.removido_da_lista, r.fora_da_live]).toEqual(['ok', 'ok', 'ok']);
+    expect(r.painel_sem_mostrados).toBe('NV'); expect(r.regra_nao_exposta).toBe('false|false');
+  });
 });

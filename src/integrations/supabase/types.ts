@@ -35283,6 +35283,13 @@ export type Database = {
       _live_exc_same: { Args: { p_new: Json; p_old: Json }; Returns: boolean }
       _live_item_key: { Args: { p_item: Json }; Returns: string }
       _live_item_qty: { Args: { p_item: Json }; Returns: number }
+      _live_no_restock_codes: {
+        Args: { p_codes: string[]; p_event_id: string }
+        Returns: {
+          code: string
+          unsaved: boolean
+        }[]
+      }
       _live_presenter_pairs: {
         Args: {
           p_codes: string[]

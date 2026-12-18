@@ -3466,6 +3466,13 @@
       "when": 1797622295391,
       "tag": "0494_expedition_shipping_note_edit",
       "breakpoints": true
+    },
+    {
+      "idx": 495,
+      "version": "7",
+      "when": 1797627920248,
+      "tag": "0495_live_no_restock_default_true",
+      "breakpoints": true
     }
   ]
 }
