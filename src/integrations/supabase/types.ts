@@ -21146,6 +21146,105 @@ export type Database = {
         }
         Relationships: []
       }
+      pos_expedition_events: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          details: NonNullable<Json>
+          id: string
+          kind: string
+          sale_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          details?: NonNullable<Json>
+          id?: string
+          kind: string
+          sale_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          details?: NonNullable<Json>
+          id?: string
+          kind?: string
+          sale_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pos_expedition_events_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "fiscal_report_double_exit_notes"
+            referencedColumns: ["sale_id"]
+          },
+          {
+            foreignKeyName: "pos_expedition_events_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "fiscal_report_online_nfce"
+            referencedColumns: ["sale_id"]
+          },
+          {
+            foreignKeyName: "pos_expedition_events_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "pos_sales"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pos_expedition_events_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "v_live_buyer_purchase_number"
+            referencedColumns: ["sale_id"]
+          },
+          {
+            foreignKeyName: "pos_expedition_events_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "v_live_first_purchase_cohort"
+            referencedColumns: ["first_live_sale_id"]
+          },
+          {
+            foreignKeyName: "pos_expedition_events_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "v_sale_base"
+            referencedColumns: ["sale_id"]
+          },
+          {
+            foreignKeyName: "pos_expedition_events_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "v_sale_cogs"
+            referencedColumns: ["sale_id"]
+          },
+          {
+            foreignKeyName: "pos_expedition_events_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "v_sale_discounts"
+            referencedColumns: ["sale_id"]
+          },
+          {
+            foreignKeyName: "pos_expedition_events_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "v_sale_shipping"
+            referencedColumns: ["sale_id"]
+          },
+          {
+            foreignKeyName: "pos_expedition_events_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "v_sale_taxes"
+            referencedColumns: ["sale_id"]
+          },
+        ]
+      }
       pos_gamification: {
         Row: {
           badges: NonNullable<Json>
@@ -23037,6 +23136,7 @@ export type Database = {
           conditional_status: string | null
           courier_name: string | null
           created_at: string
+          creation_key: string | null
           crediario_due_date: string | null
           crediario_gateway: string | null
           crediario_paid_amount: number | null
@@ -23158,6 +23258,7 @@ export type Database = {
           conditional_status?: string | null
           courier_name?: string | null
           created_at?: string
+          creation_key?: string | null
           crediario_due_date?: string | null
           crediario_gateway?: string | null
           crediario_paid_amount?: number | null
@@ -23276,6 +23377,7 @@ export type Database = {
           conditional_status?: string | null
           courier_name?: string | null
           created_at?: string
+          creation_key?: string | null
           crediario_due_date?: string | null
           crediario_gateway?: string | null
           crediario_paid_amount?: number | null
@@ -35017,6 +35119,14 @@ export type Database = {
       _exp_norm: { Args: { p: string }; Returns: string }
       _exp_read_name: { Args: { p_code: string }; Returns: string }
       _exp_scan_keys: { Args: { p_code: string }; Returns: string[] }
+      _expedition_log_event: {
+        Args: { p_details: Json; p_kind: string; p_sale: string }
+        Returns: undefined
+      }
+      _expedition_open_group_siblings: {
+        Args: { p_ids: string[] }
+        Returns: string[]
+      }
       _group_draft_owner: { Args: { p_id: string }; Returns: string }
       _group_draft_signature: { Args: { p_id: string }; Returns: string }
       _ig_handle_clean: { Args: { p: string }; Returns: string }

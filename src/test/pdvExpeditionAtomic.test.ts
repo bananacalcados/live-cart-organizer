@@ -2,6 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 const sql = readFileSync('drizzle/migrations/0319_pdv_expedition_atomic_transitions_and_scans.sql','utf8') + readFileSync('drizzle/migrations/0321_pdv_transition_unambiguous_item_alias.sql','utf8') + readFileSync('drizzle/migrations/0458_expedition_conflict_no_retry.sql','utf8');
+// 18/12/2026: versão atual da função (envio inteiro, etapa por venda); as travas novas não podem mudar o que já era igual ao SQL antigo.
+const guards = readFileSync('src/test/expeditionShipmentGuards.migration.sql','utf8');
+const currentTransition = guards.slice(guards.indexOf('CREATE TABLE IF NOT EXISTS public.pos_expedition_events'), guards.indexOf('-- Rastreio único'));
 const release = readFileSync('drizzle/migrations/0219_shipped_at_tracking_cancel_before_ship.sql','utf8');
 const releaseStart = release.indexOf('CREATE OR REPLACE FUNCTION public.pos_sales_release_on_expedition()');
 const releaseEnd = release.indexOf('$function$',releaseStart); // migrations use $$, take exact function through its terminator below
@@ -31,6 +34,8 @@ CREATE TRIGGER item_done AFTER UPDATE OF expedition_completed_qty ON pos_sale_it
 ${releaseFunction}
 CREATE TRIGGER release_sale BEFORE UPDATE OF expedition_stage ON pos_sales FOR EACH ROW EXECUTE FUNCTION pos_sales_release_on_expedition();
 ${sql}
+ALTER TABLE pos_sales ADD COLUMN expedition_group_id uuid, ADD COLUMN status_cancelamento text DEFAULT 'ativo', ADD COLUMN expedition_deleted_at timestamptz;
+${currentTransition}
 INSERT INTO pos_sales(id,store_id,expedition_stage,updated_at,payment_details,sale_type,is_store_pickup,status,total,expedition_waiting_products) VALUES('${id}','${sid}','novo','${stamp}','{}','online',false,'paid',500,false);
 INSERT INTO pos_sale_items VALUES('${iid}','${id}',2,0,0,0,0,'123','Tenis','Branco','SKU');
 CREATE FUNCTION state() RETURNS jsonb LANGUAGE sql AS $$ SELECT jsonb_build_object('sales',(SELECT jsonb_agg(to_jsonb(s)) FROM pos_sales s),'items',(SELECT jsonb_agg(to_jsonb(i)) FROM pos_sale_items i),'checks',(SELECT jsonb_agg(to_jsonb(c)) FROM pos_expedition_checks c),'audit',(SELECT jsonb_agg(to_jsonb(a)-'n' ORDER BY n) FROM audit a)) $$;
@@ -52,7 +57,7 @@ describe('Expedition atomic RPC vs exact pre-mobile SQL, disposable DB only',()=
    program+=`\nBEGIN;UPDATE pos_sales SET expedition_stage='${stage}';UPDATE pos_sale_items SET expedition_conference_qty=${name==='finish'?2:name==='partial'?1:0},expedition_waiting_qty=${name==='waiting'?2:name==='partial'?1:0},expedition_picked_qty=${['finish','partial','waiting'].includes(name)?2:0};DELETE FROM audit;SAVEPOINT initial;${legacy}INSERT INTO results VALUES('${name}',state(),NULL);`;
    // Save legacy snapshot outside rollback using psql variable, all in one transaction => same now() for trigger timestamps.
    program+=`SELECT state() AS legacy_state \\gset\nROLLBACK TO initial;${current}INSERT INTO results VALUES('${name}',:'legacy_state'::jsonb,state());COMMIT;\n`;
-   program+=`UPDATE pos_sales SET expedition_stage='novo',sale_released_at=NULL,shipped_at=NULL,shipped_source=NULL,expedition_finished_at=NULL,expedition_waiting_products=false,shipping_carrier=NULL,tracking_carrier=NULL,tracking_code=NULL,tracking_url=NULL,delivery_days=NULL,courier_name=NULL;UPDATE pos_sale_items SET expedition_conference_qty=0,expedition_waiting_qty=0,expedition_completed_qty=0,expedition_picked_qty=0;DELETE FROM pos_expedition_checks;`;
+   program+=`DELETE FROM pos_expedition_events;UPDATE pos_sales SET expedition_stage='novo',sale_released_at=NULL,shipped_at=NULL,shipped_source=NULL,expedition_finished_at=NULL,expedition_waiting_products=false,shipping_carrier=NULL,tracking_carrier=NULL,tracking_code=NULL,tracking_url=NULL,delivery_days=NULL,courier_name=NULL;UPDATE pos_sale_items SET expedition_conference_qty=0,expedition_waiting_qty=0,expedition_completed_qty=0,expedition_picked_qty=0;DELETE FROM pos_expedition_checks;`;
   }
   // A stale second operator must fail before checks/items/stock effects.
   program+=`DELETE FROM audit;${call('advance','novo','preparacao')} CREATE TABLE concurrency(ok boolean);

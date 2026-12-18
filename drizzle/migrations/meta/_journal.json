@@ -3403,6 +3403,13 @@
       "when": 1797615375274,
       "tag": "0485_expedition_item_stage_qty_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 486,
+      "version": "7",
+      "when": 1797616645554,
+      "tag": "0486_expedition_shipment_guards",
+      "breakpoints": true
     }
   ]
 }
