@@ -1,4 +1,5 @@
 import { AutomationBuyersDialog } from "./AutomationBuyersDialog";
+import { parseAudienceRules, hasNarrowingFilter, normalizeDdds, MAX_PURCHASE_DAYS } from "../../../supabase/functions/automation-dispatch-audience/audience-rules";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   ReactFlow,
@@ -2044,6 +2045,17 @@ function MassAudienceConfig({ triggerConfig, onChange }: { triggerConfig: any; o
   const rfmSelectAll: boolean = triggerConfig.audience_rfm_all ?? false;
 
   const selectedPresetKeys: string[] = triggerConfig.audience_rfm_preset_keys || [];
+  const selectedDdds: string[] = triggerConfig.audience_ddds || [];
+  const [dddDraft, setDddDraft] = useState("");
+  const addDdds = () => {
+    const merged = normalizeDdds([...selectedDdds, ...dddDraft.split(/[^0-9]+/)]);
+    setDddDraft("");
+    if (merged.join() !== selectedDdds.join()) onChange({ ...triggerConfig, audience_ddds: merged });
+  };
+  const audienceRules = parseAudienceRules(triggerConfig);
+  const noSegment = !rfmSelectAll && selectedRfmSegments.length === 0;
+  const setDays = (key: string, raw: string) =>
+    onChange({ ...triggerConfig, [key]: Math.min(MAX_PURCHASE_DAYS, Math.max(0, parseInt(raw) || 0)) });
 
   useEffect(() => { loadAll(); }, []);
 
@@ -2262,6 +2274,17 @@ function MassAudienceConfig({ triggerConfig, onChange }: { triggerConfig: any; o
               {selectedRfmSegments.length > 0 && (
                 <p className="text-[10px] text-indigo-600 dark:text-indigo-400">{selectedRfmSegments.length} segmento(s)</p>
               )}
+              {noSegment && selectedPresetKeys.length === 0 && (
+                hasNarrowingFilter(audienceRules) ? (
+                  <p className="text-[10px] text-muted-foreground">
+                    Nenhum segmento marcado: vale para todos os segmentos, dentro dos filtros abaixo.
+                  </p>
+                ) : (
+                  <p className="text-[10px] text-amber-500">
+                    Marque um segmento ou algum filtro abaixo — sem nada marcado o público fica vazio.
+                  </p>
+                )
+              )}
             </div>
           )}
 
@@ -2280,6 +2303,41 @@ function MassAudienceConfig({ triggerConfig, onChange }: { triggerConfig: any; o
                 </Badge>
               ))}
             </div>
+          </div>
+
+          {/* DDD filter */}
+          <div className="space-y-1">
+            <Label htmlFor="audience-ddd" className="text-[10px] text-muted-foreground">DDD do telefone</Label>
+            <div className="flex items-center gap-1">
+              <Input
+                id="audience-ddd"
+                value={dddDraft}
+                onChange={e => setDddDraft(e.target.value)}
+                onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addDdds(); } }}
+                onBlur={addDdds}
+                placeholder="Ex.: 33 ou 33, 31"
+                inputMode="numeric"
+                className="h-7 text-[11px] w-32"
+              />
+              <Button type="button" variant="outline" size="sm" className="h-7 text-[10px] px-2" onClick={addDdds}>Adicionar</Button>
+            </div>
+            {selectedDdds.length > 0 ? (
+              <div className="flex flex-wrap gap-1">
+                {selectedDdds.map(d => (
+                  <Badge
+                    key={d}
+                    variant="default"
+                    className="cursor-pointer text-[10px] px-2 py-0.5"
+                    title="Clique para tirar"
+                    onClick={() => onChange({ ...triggerConfig, audience_ddds: selectedDdds.filter(x => x !== d) })}
+                  >
+                    DDD {d} ✕
+                  </Badge>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[10px] text-muted-foreground">Vazio = qualquer DDD.</p>
+            )}
           </div>
 
           {/* State filter */}
@@ -2392,8 +2450,43 @@ function MassAudienceConfig({ triggerConfig, onChange }: { triggerConfig: any; o
           </div>
           {selectedPresetKeys.length > 0 && (
             <p className="text-[10px] text-amber-500">
-              {selectedPresetKeys.length} filtro(s) selecionado(s) — os filtros acima de segmento/estado/cidade serão ignorados
+              {selectedPresetKeys.length} filtro(s) selecionado(s) — os filtros acima de segmento/tipo/DDD/estado/cidade serão ignorados
             </p>
+          )}
+        </div>
+      )}
+
+      {/* ── ÚLTIMA COMPRA ── */}
+      {audienceSource !== "leads" && (
+        <div className="space-y-1.5 p-2 rounded-lg bg-card border border-border">
+          <Label className="text-[11px] font-medium">🛍️ Última compra</Label>
+          <p className="text-[10px] text-muted-foreground">
+            Vale para clientes (não para leads) e considera as vendas recentes da loja e da live. Use 0 para desligar. Máximo {MAX_PURCHASE_DAYS} dias.
+          </p>
+          <div className="flex items-center gap-2">
+            <Label htmlFor="audience-bought-within" className="text-[11px] flex-1">Incluir só quem comprou nos últimos</Label>
+            <Input
+              id="audience-bought-within"
+              type="number" min={0} max={MAX_PURCHASE_DAYS}
+              className="h-8 text-xs w-20"
+              value={triggerConfig.audience_bought_within_days ?? 0}
+              onChange={e => setDays("audience_bought_within_days", e.target.value)}
+            />
+            <span className="text-[11px] text-muted-foreground">dias</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Label htmlFor="audience-not-bought" className="text-[11px] flex-1">Excluir quem comprou nos últimos</Label>
+            <Input
+              id="audience-not-bought"
+              type="number" min={0} max={MAX_PURCHASE_DAYS}
+              className="h-8 text-xs w-20"
+              value={triggerConfig.audience_not_bought_days ?? 0}
+              onChange={e => setDays("audience_not_bought_days", e.target.value)}
+            />
+            <span className="text-[11px] text-muted-foreground">dias</span>
+          </div>
+          {audienceRules.boughtWithinDays > 0 && audienceRules.notBoughtDays >= audienceRules.boughtWithinDays && (
+            <p className="text-[10px] text-amber-500">Do jeito que está ninguém passa: a exclusão cobre todo o período da inclusão.</p>
           )}
         </div>
       )}

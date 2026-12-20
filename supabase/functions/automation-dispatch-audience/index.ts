@@ -5,6 +5,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { loadBlockedSuffixes, isBlocked } from "../_shared/blocked-guard.ts";
 import { tagTrackedComponents } from "../_shared/tracked-links.ts";
+import { parseAudienceRules, rfmLoadMode, effectiveLastPurchaseMs, passesPurchaseWindow, PURCHASE_STATUSES, type RecentSales } from "./audience-rules.ts";
 
 
 
@@ -42,6 +43,8 @@ async function fetchAllRows(supabase: ReturnType<typeof createClient>, table: st
     }
     // Leads marcados como excluídos de disparo (já cliente / 7+ disparos sem compra) não entram.
     if (table === 'lp_leads') query = query.is('dispatch_excluded_reason', null);
+    // Ordem fixa: sem ela a paginação pode pular ou repetir clientes.
+    if (table === 'crm_customers_v') query = query.order('id', { ascending: true });
     const { data, error } = await query;
     if (error || !data || data.length === 0) { hasMore = false; break; }
     allData.push(...data);
@@ -54,7 +57,7 @@ async function fetchAllRows(supabase: ReturnType<typeof createClient>, table: st
 function buildAudience(
   rfmData: any[],
   leadsData: any[],
-  filters: { selectedStates: string[]; selectedCities: string[]; selectedRegions: string[]; selectedGenders: string[] },
+  filters: { selectedStates: string[]; selectedCities: string[]; selectedRegions: string[]; selectedGenders: string[]; selectedDdds: string[] },
   seenPhones: Set<string>
 ): Array<{ phone: string; name: string; email?: string; city?: string; state?: string }> {
   const audience: Array<{ phone: string; name: string; email?: string; city?: string; state?: string }> = [];
@@ -66,6 +69,7 @@ function buildAudience(
     if (filters.selectedCities.length > 0 && !filters.selectedCities.includes(row.city)) continue;
     if (filters.selectedRegions.length > 0 && !filters.selectedRegions.includes(row.region_type)) continue;
     if (filters.selectedGenders.length > 0 && !filters.selectedGenders.includes(row.gender)) continue;
+    if (filters.selectedDdds.length > 0 && !filters.selectedDdds.includes(row.ddd)) continue;
     const phone = normalizePhone(row.phone);
     if (phone.length < 12 || seenPhones.has(phone)) continue;
     seenPhones.add(phone);
@@ -168,6 +172,7 @@ serve(withAccessLog("automation-dispatch-audience", async (req) => {
     const whatsappInstances = (triggerConfig.whatsapp_instances as string[]) || [];
     const presetKeys = (triggerConfig.audience_rfm_preset_keys as string[]) || [];
     const cooldownDays = Math.max(0, parseInt(String(triggerConfig.audience_cooldown_days ?? 0)) || 0);
+    const rules = parseAudienceRules(triggerConfig);
 
     // Jobs encadeados: a audiência é montada UMA vez e guardada em
     // automation_dispatch_job_audience; os lotes seguintes só leem a fila.
@@ -268,13 +273,16 @@ serve(withAccessLog("automation-dispatch-audience", async (req) => {
       }
       console.log(`[dispatch] Using ${presetFilters.length} saved RFM preset filter(s)`);
       // Fetch all customers when using presets (filtering happens in-memory)
-      rfmData = await fetchAllRows(supabase, 'crm_customers_v', 'phone, first_name, last_name, email, city, state, rfm_segment, region_type, gender, ddd, avg_ticket, total_orders, last_purchase_at, rfm_recency_score, opt_out_mass_dispatch');
+      rfmData = await fetchAllRows(supabase, 'crm_customers_v', 'phone, first_name, last_name, email, city, state, rfm_segment, region_type, gender, ddd, avg_ticket, total_orders, last_purchase_at, rfm_recency_score, opt_out_mass_dispatch, id, phone_suffix8');
     } else if (audienceSource === 'rfm' || audienceSource === 'both' || audienceSource === 'crm') {
-      if (audienceSource === 'crm' || rfmSelectAll) {
-        rfmData = await fetchAllRows(supabase, 'crm_customers_v', 'phone, first_name, last_name, email, city, state, rfm_segment, region_type, gender, opt_out_mass_dispatch');
-      } else if (selectedRfmSegments.length > 0) {
-        rfmData = await fetchAllRows(supabase, 'crm_customers_v', 'phone, first_name, last_name, email, city, state, rfm_segment, region_type, gender, opt_out_mass_dispatch', {
-          rfm_segment: selectedRfmSegments,
+      // Sem segmento marcado mas com outro filtro (tipo de cliente, DDD, última compra…)
+      // vale "todos os segmentos"; os filtros de lista já vão na consulta.
+      const mode = audienceSource === 'crm' ? 'all' : rfmLoadMode(rules);
+      if (mode !== 'none') {
+        rfmData = await fetchAllRows(supabase, 'crm_customers_v', 'id, phone, phone_suffix8, first_name, last_name, email, city, state, rfm_segment, region_type, gender, ddd, last_purchase_at, opt_out_mass_dispatch', {
+          rfm_segment: mode === 'segments' ? selectedRfmSegments : [],
+          region_type: selectedRegions,
+          ddd: rules.ddds,
         });
       }
     }
@@ -310,7 +318,42 @@ serve(withAccessLog("automation-dispatch-audience", async (req) => {
       console.log(`[dispatch] After preset filtering: ${rfmData.length} customers`);
     }
 
-    const filters = { selectedStates: presetFilters.length > 0 ? [] : selectedStates, selectedCities: presetFilters.length > 0 ? [] : selectedCities, selectedRegions: presetFilters.length > 0 ? [] : selectedRegions, selectedGenders: presetFilters.length > 0 ? [] : selectedGenders };
+    // Última compra (vale também com filtro salvo): cruza o cadastro com as vendas
+    // recentes do PDV/Live, porque a data do cadastro pode estar atrasada.
+    const purchaseDays = Math.max(rules.boughtWithinDays, rules.notBoughtDays);
+    if (purchaseDays > 0 && rfmData.length > 0) {
+      const nowMs = Date.now();
+      const sinceMs = nowMs - purchaseDays * 86_400_000;
+      const recent: RecentSales = { byCustomer: new Map(), bySuffix: new Map() };
+      // 7 dias de folga: venda criada antes e paga dentro da janela.
+      const scanFrom = new Date(sinceMs - 7 * 86_400_000).toISOString();
+      let from = 0;
+      while (true) {
+        const { data: sales, error } = await supabase
+          .from('pos_sales')
+          .select('id, customer_unified_id, phone_suffix8, paid_at, created_at')
+          .eq('status_cancelamento', 'ativo')
+          .gte('created_at', scanFrom)
+          .in('status', PURCHASE_STATUSES)
+          .order('created_at', { ascending: true }).order('id', { ascending: true })
+          .range(from, from + 999);
+        if (error) throw new Error(`última compra: ${error.message}`);
+        if (!sales || sales.length === 0) break;
+        for (const s of sales as any[]) {
+          const t = Date.parse(s.paid_at || s.created_at);
+          if (!Number.isFinite(t) || t < sinceMs) continue;
+          if (s.customer_unified_id && t > (recent.byCustomer.get(s.customer_unified_id) ?? 0)) recent.byCustomer.set(s.customer_unified_id, t);
+          if (s.phone_suffix8 && t > (recent.bySuffix.get(s.phone_suffix8) ?? 0)) recent.bySuffix.set(s.phone_suffix8, t);
+        }
+        if (sales.length < 1000) break;
+        from += 1000;
+      }
+      const before = rfmData.length;
+      rfmData = rfmData.filter((c) => passesPurchaseWindow(effectiveLastPurchaseMs(c, recent), rules, nowMs));
+      console.log(`[dispatch] Última compra (${rules.boughtWithinDays}d dentro / ${rules.notBoughtDays}d fora): ${before} → ${rfmData.length}`);
+    }
+
+    const filters = { selectedDdds: presetFilters.length > 0 ? [] : rules.ddds, selectedStates: presetFilters.length > 0 ? [] : selectedStates, selectedCities: presetFilters.length > 0 ? [] : selectedCities, selectedRegions: presetFilters.length > 0 ? [] : selectedRegions, selectedGenders: presetFilters.length > 0 ? [] : selectedGenders };
     const builtAudience = buildAudience(rfmData, leadsData, filters, seenPhones);
     // Bloqueio cross-instância: nunca dispara automação para contato bloqueado
     // em qualquer instância.
