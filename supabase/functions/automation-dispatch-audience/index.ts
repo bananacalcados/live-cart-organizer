@@ -567,6 +567,29 @@ serve(withAccessLog("automation-dispatch-audience", async (req) => {
     let motorAllowed = 0;
     let motorShadowAllowed = 0;
 
+    // Checagem de cota em lote: a conta do mês é pesada e era refeita por
+    // destinatário (40 ao mesmo tempo), o que segurava o disparo e o banco.
+    const GUARD_BLOCK = 200;
+    const guardByPhone = new Map<string, unknown>();
+    async function loadGuards(recipients: typeof batch): Promise<void> {
+      try {
+        const { data, error } = await supabase.rpc('guard_automation_dispatch_batch', {
+          p_flow_id: flowId,
+          p_phones: recipients.map((r: any) => r.phone),
+          p_tipo_comunicacao: flowTipoComunicacao,
+          p_provider: 'uazapi',
+          p_template_category: 'default',
+        } as any);
+        if (error) throw new Error(error.message);
+        for (const [phone, g] of Object.entries((data || {}) as Record<string, unknown>)) guardByPhone.set(phone, g);
+      } catch (e) {
+        console.warn('[dispatch] guard em lote falhou, prosseguindo em fallback', (e as Error).message);
+      }
+    }
+    // Gravações de apoio (marca de enviado, mensagem no chat): aguardadas ao
+    // fim de cada bloco para não se perderem quando a função encerra.
+    const sideWrites: Promise<unknown>[] = [];
+
     async function processRecipient(recipient: typeof batch[0]): Promise<void> {
       const firstName = recipient.name.split(' ')[0];
 
@@ -579,16 +602,11 @@ serve(withAccessLog("automation-dispatch-audience", async (req) => {
       let snapshotProvider: string | null = null;
       let snapshotShadow: boolean | null = null;
 
-      // Guard antes do primeiro envio deste destinatário.
-      try {
-        const { data: guard } = await supabase.rpc('guard_automation_dispatch', {
-          p_flow_id: flowId,
-          p_phone: recipient.phone,
-          p_tipo_comunicacao: flowTipoComunicacao,
-          p_provider: 'uazapi',
-          p_template_category: 'default',
-        } as any);
-        const g = guard as any;
+      // Guard antes do primeiro envio: resultado já veio da checagem em lote
+      // (uma consulta por bloco de 200). Sem resultado = falha da checagem,
+      // segue em fallback como antes.
+      {
+        const g = guardByPhone.get(recipient.phone) as any;
         if (g) {
           snapshotCategory = g.template_category ?? null;
           snapshotUnitCost = g.unit_cost_brl != null ? Number(g.unit_cost_brl) : null;
@@ -602,20 +620,19 @@ serve(withAccessLog("automation-dispatch-audience", async (req) => {
             return;
           } else {
             motorShadowAllowed++;
-            console.log(`[dispatch] SHADOW: passaria bloqueio ${recipient.phone} motivo=${g.reason}`);
           }
         } else if (g && g.eligible) {
           motorAllowed++;
         }
-      } catch (e) {
-        console.warn('[dispatch] guard error, prosseguindo em fallback', (e as Error).message);
       }
 
       const sentSnapshot = {
         template_category_at_send: snapshotCategory,
         unit_cost_at_send: snapshotUnitCost,
         provider_at_send: snapshotProvider,
-        shadow_mode: snapshotShadow,
+        // Coluna é NOT NULL: sem resultado da checagem, deixa o padrão do banco
+        // (mandar null fazia o registro de "já enviado" falhar em silêncio).
+        ...(snapshotShadow === null ? {} : { shadow_mode: snapshotShadow }),
       };
 
       function replaceVars(text: string): string {
@@ -791,7 +808,7 @@ serve(withAccessLog("automation-dispatch-audience", async (req) => {
               sent++;
               const messageId = (sendData as any)?.messages?.[0]?.id || null;
               // Fire-and-forget: persist sent marker + chat message + auto-close
-              supabase.from('automation_dispatch_sent').upsert({ flow_id: flowId, phone: recipient.phone, ...sentSnapshot }, { onConflict: 'flow_id,phone' }).then(() => {});
+              sideWrites.push(Promise.resolve(supabase.from('automation_dispatch_sent').upsert({ flow_id: flowId, phone: recipient.phone, ...sentSnapshot }, { onConflict: 'flow_id,phone' })).then((r: any) => { if (r?.error) console.error('[dispatch] marca de enviado falhou', recipient.phone, r.error.message); }));
               supabase.from('whatsapp_messages').insert({
                 phone: formattedPhone,
                 message: carouselChatPayload?.body || renderedMessage || `[Template: ${templateName}]`,
@@ -901,8 +918,10 @@ serve(withAccessLog("automation-dispatch-audience", async (req) => {
         console.log(`[dispatch] Time limit hit at chunk starting ${offset + i}`);
         break;
       }
+      if (i % GUARD_BLOCK === 0) await loadGuards(batch.slice(i, i + GUARD_BLOCK));
       const chunk = batch.slice(i, i + CONCURRENCY);
       await Promise.all(chunk.map(r => processRecipient(r)));
+      if (sideWrites.length) await Promise.allSettled(sideWrites.splice(0));
       attempted += chunk.length;
       console.log(`[dispatch] Chunk done: ${i + chunk.length}/${batch.length}, sent=${sent}, failed=${failed}`);
       // Throttle: wait 2s between chunks to respect Meta API rate limits

@@ -38118,6 +38118,16 @@ export type Database = {
         }
         Returns: Json
       }
+      guard_automation_dispatch_batch: {
+        Args: {
+          p_flow_id: string
+          p_phones: string[]
+          p_provider?: string
+          p_template_category?: string
+          p_tipo_comunicacao: string
+        }
+        Returns: Json
+      }
       has_module_access: {
         Args: { _module: string; _user_id: string }
         Returns: boolean
