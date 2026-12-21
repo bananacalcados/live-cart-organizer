@@ -217,8 +217,9 @@ Deno.serve(withAccessLog("gateway-audit-lookup", async (req) => {
       const g = String(a.gateway || "").toLowerCase(), tx = String(a.transaction_id || "");
       if (!tx) continue;
       if (g.includes("mercado")) jobs.push(mpById(tx, "tentativa"));
-      else if (g.includes("appmax")) jobs.push(appmaxById(tx, "tentativa"));
-      else if (g.includes("pagar")) jobs.push(pagarmeById(tx, "tentativa"));
+      // Tentativas guardam às vezes um id interno (uuid), que não existe no gateway: pula.
+      else if (g.includes("appmax")) { if (/^\d{1,20}$/.test(tx)) jobs.push(appmaxById(tx, "tentativa")); }
+      else if (g.includes("pagar")) { if (/^(or|ch)_/.test(tx)) jobs.push(pagarmeById(tx, "tentativa")); }
       else if (g.includes("austpay") || g.includes("rinne")) jobs.push(austpayById(tx, "tentativa"));
     }
     const done = await Promise.all(jobs);
