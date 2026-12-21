@@ -80,7 +80,7 @@ export function ScaledGoalTiers({ goal, total, tiers, variant = "dark" }: Props)
               {t.reached ? "atingida" : BRL(t.missing)}
             </td>
             <td className={`text-right py-1 px-2 font-semibold ${c.text}`}>
-              {t.fixedBonus ? "Bônus fixo" : `${t.commissionPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1 })}%`}
+              {t.fixedBonus ? null : `${t.commissionPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1 })}%`}
             </td>
             <td className={`text-right py-1 pl-2 font-semibold ${c.com}`}>{BRL(t.commissionValue)}</td>
           </tr>
@@ -92,9 +92,7 @@ export function ScaledGoalTiers({ goal, total, tiers, variant = "dark" }: Props)
             Faturamento atual: <span className={`font-semibold ${c.reached}`}>{BRL(total)}</span>
           </td>
           <td colSpan={3} className={`text-right py-1 ${c.muted}`}>
-            {fixed
-              ? "Bônus fixo = valor do maior degrau atingido (substitui a comissão em %)"
-              : "Comissão = % do degrau atingido × faturamento"}
+            {fixed ? null : "Comissão = % do degrau atingido × faturamento"}
           </td>
         </tr>
       </tfoot>

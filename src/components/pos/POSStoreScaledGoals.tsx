@@ -263,7 +263,7 @@ export function POSStoreScaledGoals({ storeId, periodStart, periodEnd, periodLab
                       {p.fixedBonus && mode === "day" ? "—" : BRL(p.commissionValue)}
                     </span>
                     <span className="block text-[9px] text-black/40">
-                      {p.fixedBonus ? (mode === "day" ? "Bônus fixo · apurado no mês" : "Bônus fixo") : <>{p.commissionPct.toLocaleString("pt-BR", { minimumFractionDigits: 1 })}% · 100%={(t100?.commissionPercent ?? 0).toLocaleString("pt-BR", { minimumFractionDigits: 1 })}%</>}
+                      {p.fixedBonus ? null : <>{p.commissionPct.toLocaleString("pt-BR", { minimumFractionDigits: 1 })}% · 100%={(t100?.commissionPercent ?? 0).toLocaleString("pt-BR", { minimumFractionDigits: 1 })}%</>}
                     </span>
                   </span>
                 </span>
