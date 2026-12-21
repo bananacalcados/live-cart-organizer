@@ -10,6 +10,7 @@ import { SUPPORT_NAME_QUESTION_MARK, distinctSupportCustomerNames, supportPhoneD
 import type { SupportReverseCodeContext } from "./support-reverse-code.ts";
 import { pickActiveExchange, type SupportActiveExchange } from "./support-active-exchange.ts";
 import { supportDeliveryEvidence } from "./support-delivery-evidence.ts";
+import { withRequestDate, type DatedText } from "./support-request-date.ts";
 import { fetchCorreiosEvents } from "./correios-tracking.ts";
 import { fetchFrenetEvents, guessServiceCode, isDeliveredEvent, mergeRealEvents } from "./frenet-tracking.ts";
 
@@ -160,6 +161,20 @@ export async function buildSupportContext(sb: Sb, s: { id?: string; mode_at_crea
     });
   }
 
+  // Mensagens recebidas da cliente desde a entrega, em todas as instâncias do telefone (uma leitura por data, só quando o prazo deu vencido).
+  const requestWindow = new Map<string, Promise<DatedText[]>>();
+  const customerMessagesSince = (deliveredAt: string, untilMs: number): Promise<DatedText[]> => {
+    const fromConv = () => conv.filter((m) => m.from === "cliente").map((m) => ({ text: m.text, at: m.at }));
+    if (s.channel === "instagram" || s8.length !== 8) return Promise.resolve(fromConv());
+    if (!requestWindow.has(deliveredAt)) {
+      const to = new Date(Math.min(untilMs, Date.parse(deliveredAt) + 15 * 864e5)).toISOString();
+      requestWindow.set(deliveredAt, (async () => {
+        const { data, error } = await sb.rpc("support_customer_messages_window", { p_phone: s.phone, p_from: deliveredAt, p_to: to });
+        return error || !Array.isArray(data) ? fromConv() : [...(data as DatedText[]), ...fromConv()];
+      })());
+    }
+    return requestWindow.get(deliveredAt)!;
+  };
   const deps: SupportContext["deps"] = {
     orders,
     deliveryEvidenceHandled: true,
@@ -244,6 +259,7 @@ export async function buildSupportContext(sb: Sb, s: { id?: string; mode_at_crea
       const id = saleIds.get(ref);
       if (!id) return { elegivel: "needs_human", motivo: "pedido_inexistente", prazo_ate: null };
       let { data, error } = await sb.rpc("check_exchange_eligibility", { p_order_ref: id, p_request_type: tipo, p_customer_reported_date: reportedDate ?? null, p_reason: reason ?? null });
+      let deliveryUsed: Record<string, unknown> | null = null;
       const needsDeliveryEvidence = (r: string | undefined) => r === 'sem_data_de_entrega' || String(r || '').startsWith('retirada_nao_confirmada:');
       if (!error && (needsDeliveryEvidence(data?.reason) || data?.delivered_source === 'customer_informed')) {
         const sim = sims.get(id);
@@ -295,13 +311,29 @@ export async function buildSupportContext(sb: Sb, s: { id?: string; mode_at_crea
             p_suggestion: s.id ?? null,
           });
           data = checked.data; error = checked.error;
+          if (!checked.error) deliveryUsed = { sale_id: id, at: evidence.at, source: evidence.source, message_at: evidence.messageAt };
         }
+      }
+      // Prazo pela data do PRIMEIRO pedido da cliente (todas as instâncias do telefone), não pela hora da resposta.
+      if (!error && data) {
+        const untilMs = Date.parse(opts.until ?? new Date().toISOString());
+        data = await withRequestDate(data, {
+          until: untilMs,
+          loadMessages: (deliveredAt) => customerMessagesSince(deliveredAt, untilMs),
+          recheck: async (requestAt) => {
+            const again = await sb.rpc("support_request_eligibility", {
+              p_sale: id, p_type: tipo, p_reason: reason ?? null, p_request_at: requestAt, p_reported: reportedDate ?? null, p_delivery: deliveryUsed,
+              p_persist: opts.allowReceiptSend === true && s.mode_at_creation === "auto" && !!s.id, p_suggestion: s.id ?? null,
+            });
+            return again.error ? null : again.data;
+          },
+        });
       }
       if (error) return { elegivel: "needs_human", motivo: "erro_consulta", prazo_ate: null };
       return { elegivel: data?.eligible ?? "needs_human", motivo: data?.reason ?? "", prazo_ate: data?.deadline_at ? String(data.deadline_at).slice(0, 10) : null,
         taxa: data?.fee != null ? Number(data.fee) : null,
         regra_entrega: data?.delivered_source === 'customer_informed' ? 'entrega_informada_pela_cliente' : data?.delivered_source ? 'entrega_confirmada_no_rastreio' : 'sem_evidencia_de_entrega',
-        entrega_em: data?.delivered_at ?? null, entrega_fonte: data?.delivered_source ?? null };
+        entrega_em: data?.delivered_at ?? null, entrega_fonte: data?.delivered_source ?? null, pedido_da_cliente_em: data?.requested_at ?? null };
     },
     defectPhoto: async () => {
       if (s.channel === "instagram") return null;

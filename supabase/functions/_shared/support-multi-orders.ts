@@ -101,3 +101,26 @@ export function groupedLinkText(nome: string | null, tipo: "troca" | "devolucao"
   const lines = groups.map((g, i) => `• ${g.map((o) => productSummary(o)).join(" e ")}${g.length > 1 ? " (vieram juntos)" : ""}: {{link${i + 1}}}`);
   return `${hi} Como eles vieram em envios diferentes, é um link por envio:\n${lines.join("\n")}`.slice(0, 950);
 }
+
+// ---- Pedido com vários itens: pergunta curta de qual item antes do link (uma vez só). ----
+export const WHICH_ITEM_MARK = "qual item do pedido você quer";
+const ITEM_GENERIC = new Set(["feminino", "feminina", "masculino", "masculina", "calcado", "para", "item", "itens", "produto", "modelo"]);
+const itemKey = (i: OrderCtx["itens"][number]) => `${fold(i.produto)}|${fold(i.tamanho ?? "")}`;
+/** Itens diferentes do pedido (mesmo produto e tamanho repetidos contam uma vez). */
+export function distinctItems(order: OrderCtx): OrderCtx["itens"] {
+  const seen = new Map<string, OrderCtx["itens"][number]>();
+  for (const i of order.itens ?? []) if (!seen.has(itemKey(i))) seen.set(itemKey(i), i);
+  return [...seen.values()];
+}
+export function whichItemQuestion(nome: string | null, tipo: "troca" | "devolucao", order: OrderCtx): string {
+  const lines = distinctItems(order).slice(0, 6).map((i) => `• ${i.produto}${i.tamanho ? ` (${i.tamanho})` : ""}`);
+  return `${nome ? `${nome}, ` : ""}${WHICH_ITEM_MARK} ${tipo === "devolucao" ? "devolver" : "trocar"}?\n${lines.join("\n")}`.slice(0, 700);
+}
+/** A cliente já disse qual item: citou uma palavra própria de algum item, ou disse "todos/os dois/ambos". */
+export function itemAlreadySaid(texts: string[], order: OrderCtx): boolean {
+  const items = distinctItems(order);
+  const t = ` ${fold(texts.join(" ")).replace(/[^a-z0-9]+/g, " ")} `;
+  if (/ (todos|todas|tudo|ambos|ambas|os dois|as duas|os tres|as tres) /.test(t)) return true;
+  const words = items.map((i) => new Set(fold(i.produto).split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !ITEM_GENERIC.has(w))));
+  return words.some((set, idx) => [...set].some((w) => t.includes(` ${w} `) && !words.every((other, j) => j === idx || other.has(w))));
+}

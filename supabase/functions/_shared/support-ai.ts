@@ -11,7 +11,7 @@ import { completedRefundText, isRefundPolicyQuestion, refundPolicyAnswer, type S
 import { currentCustomerText, insistsOnReturn, recentCustomerTexts, isSizeComplaint, resolveReturnFlow, returnFlowContinuation, type ReturnFlowContext, type ReturnFlowState } from "./support-return-flow.ts";
 import { instagramDmHandoff } from "./instagram-support.ts";
 import { correiosRefusedCode, hasDefectPhoto, isSensitiveText, mentionsDefect } from "./support-sensitivity.ts";
-import { MULTI_ORDER_MAX, WHICH_PRODUCT_MARK, groupByShipment, groupedLinkText, multiTrackingText, parseProductSelection, recentTrackableOrders, reportsNonReceipt, reportsOneOfManyMissing, whichProductQuestion } from "./support-multi-orders.ts";
+import { MULTI_ORDER_MAX, WHICH_ITEM_MARK, WHICH_PRODUCT_MARK, distinctItems, itemAlreadySaid, whichItemQuestion, groupByShipment, groupedLinkText, multiTrackingText, parseProductSelection, recentTrackableOrders, reportsNonReceipt, reportsOneOfManyMissing, whichProductQuestion } from "./support-multi-orders.ts";
 import { REVERSE_CODE_WARNING, asksForReverseCode, expiredReverseCodeText, reverseCodeDecision, strongReverseCodeInsistence, validReverseCodeText, type SupportReverseCodeContext } from "./support-reverse-code.ts";
 import { activeExchangeReply, asksActiveExchangeStatus, reportsAlreadyPosted, type SupportActiveExchange } from "./support-active-exchange.ts";
 import { SUPPORT_IDENTIFICATION_QUESTION, SUPPORT_NAME_QUESTION_MARK } from "./support-phone.ts";
@@ -252,7 +252,7 @@ export type AgentDeps = {
   tracking?: (ref: string) => Promise<TrackingInfo | null>;
   /** Chave do pacote físico (pedidos despachados juntos compartilham). */
   shipmentKey?: (ref: string) => string | null;
-  checkEligibility: (ref: string, tipo: "troca" | "devolucao", reportedDate?: string | null, reason?: string | null, extraOpts?: { selected?: boolean }) => Promise<{ elegivel: string; motivo: string; prazo_ate: string | null; taxa?: number | null }>;
+  checkEligibility: (ref: string, tipo: "troca" | "devolucao", reportedDate?: string | null, reason?: string | null, extraOpts?: { selected?: boolean }) => Promise<{ elegivel: string; motivo: string; prazo_ate: string | null; taxa?: number | null; pedido_da_cliente_em?: string | null }>;
   /** Foto real (imagem recebida) mais recente da cliente nos últimos 7 dias; texto "mandei a foto" não conta. */
   defectPhoto?: () => Promise<string | null>;
   /** Cria/reaproveita o link de pagamento do frete da troca fora do prazo (8º ao 14º dia). */
@@ -404,10 +404,18 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
       return out;
     }
   }
-  const checkEligibility = (ref: string, tipo: "troca" | "devolucao", date?: string | null, extraOpts?: { selected?: boolean }) =>
-    defect
+  const requestDateLogged = new Set<string>();
+  const checkEligibility = async (ref: string, tipo: "troca" | "devolucao", date?: string | null, extraOpts?: { selected?: boolean }) => {
+    const e = await (defect
       ? (extraOpts ? deps.checkEligibility(ref, tipo, date ?? null, "defeito", extraOpts) : deps.checkEligibility(ref, tipo, date ?? null, "defeito"))
-      : (extraOpts ? deps.checkEligibility(ref, tipo, date, undefined, extraOpts) : deps.checkEligibility(ref, tipo, date));
+      : (extraOpts ? deps.checkEligibility(ref, tipo, date, undefined, extraOpts) : deps.checkEligibility(ref, tipo, date)));
+    // O prazo valeu pela data em que a cliente pediu pela primeira vez, não pela hora desta resposta.
+    if (e?.pedido_da_cliente_em && !requestDateLogged.has(`${ref}:${tipo}`)) {
+      requestDateLogged.add(`${ref}:${tipo}`);
+      rec("prazo_pela_data_do_pedido_da_cliente", { pedido: ref, tipo }, { data: e.pedido_da_cliente_em, elegivel: e.elegivel, motivo: e.motivo });
+    }
+    return e;
+  };
   // Só perguntou SE pode trocar/devolver e nenhum pedido foi entregue: responde a política, sem escalar.
   if (["troca", "devolucao", "troca_ou_devolucao_ambiguo", "outro_suporte", "nada"].includes(triage.categoria) && !returnFlowContinuation(deps.returnFlow)
       && isPolicyQuestion(currentCustomerText(conv))) {
@@ -589,6 +597,21 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
     out.returnFlowState = returnStep.state;
     out.returnFlowReason = returnStep.reason;
   }
+  // Regra do dono (21/12/2026): dentro do prazo o link da reversa sai PRIMEIRO; motivo, numeração e oferta de troca vêm depois.
+  const sinceMs = now - 14 * 864e5;
+  const centralLinkSent = conv.some((m) => m.from !== "cliente" && /\/central\/(troca|devolucao)\//.test(m.text) && Date.parse(m.at) >= sinceMs);
+  // Pedido com vários itens sem a cliente ter dito qual: pergunta curta, uma vez só; qualquer resposta libera o link.
+  const askWhichItem = (order: OrderCtx, tipo: "troca" | "devolucao"): boolean => {
+    const items = distinctItems(order);
+    if (items.length < 2 || items.length > 6) return false;
+    if (conv.some((m) => m.from !== "cliente" && m.text.includes(WHICH_ITEM_MARK))) return false;
+    if (itemAlreadySaid(conv.filter((m) => m.from === "cliente" && Date.parse(m.at) >= sinceMs).map((m) => m.text), order)) return false;
+    rec("perguntar_qual_item", { pedido: order.ref, tipo }, { itens: items.length });
+    out.returnFlowState = deps.returnFlow?.state ?? returnStep?.state ?? (tipo === "troca" ? "troca_aceita" : "devolucao_confirmada");
+    out.returnFlowPendingLink = tipo;
+    out.text = whichItemQuestion(nome, tipo, order);
+    return true;
+  };
   if (returnStep?.kind === "text") {
     if (selected?.canal === "online") {
       const checked = await eligibilityWithEvidence(selected.ref, "devolucao");
@@ -597,6 +620,16 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
         return out;
       }
       if (checked.eligibility.elegivel !== "eligible") return handoff(checked.eligibility.motivo, triage.justificativa);
+      if (!centralLinkSent) {
+        if (askWhichItem(selected, "devolucao")) return out;
+        out.link = { ref: selected.ref, tipo: "devolucao" };
+        out.exchangeOffered = returnStep.state === "troca_oferecida";
+        rec("preparar_link", { pedido: selected.ref, tipo: "devolucao" }, { ok: true, link_antes_da_conversa: true });
+        rec(returnStep.state === "troca_oferecida" ? "oferecer_troca_depois_do_link" : "perguntar_motivo_depois_do_link", {}, { ok: true });
+        const follow = returnStep.text.replace(/^Entendi[^.]*\.\s*/, "").replace(/^./, (c) => c.toLowerCase());
+        out.text = `${linkText("devolucao", nome, false, false)}\n\n${returnStep.state === "troca_oferecida" ? "E se preferir trocar: " : "Enquanto isso, "}${follow}`;
+        return out;
+      }
     }
     out.exchangeOffered = returnStep.state === "troca_oferecida";
     out.text = returnStep.text;
@@ -650,6 +683,7 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
       }
       return handoff(e.motivo, triage.justificativa);
     }
+    if (!centralLinkSent && askWhichItem(selected, wanted)) return out;
     out.link = { ref: selected.ref, tipo: wanted };
     out.exchangeOffered = false;
     rec("preparar_link", { pedido: selected.ref, tipo: wanted }, { ok: true });

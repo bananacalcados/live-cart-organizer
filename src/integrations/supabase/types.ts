@@ -29948,6 +29948,7 @@ export type Database = {
           phone: string
           prazo_por_envio: boolean
           reason: string
+          request_evidence: NonNullable<Json>
           return_flow_continuation: boolean
           return_flow_pending_link: string | null
           return_flow_reason: string | null
@@ -30006,6 +30007,7 @@ export type Database = {
           phone: string
           prazo_por_envio?: boolean
           reason: string
+          request_evidence?: NonNullable<Json>
           return_flow_continuation?: boolean
           return_flow_pending_link?: string | null
           return_flow_reason?: string | null
@@ -30063,6 +30065,7 @@ export type Database = {
           phone?: string
           prazo_por_envio?: boolean
           reason?: string
+          request_evidence?: NonNullable<Json>
           return_flow_continuation?: boolean
           return_flow_pending_link?: string | null
           return_flow_reason?: string | null
@@ -35392,6 +35395,10 @@ export type Database = {
       _support_move_to_support_line: {
         Args: { p_by: string; p_number: string; p_phone: string }
         Returns: boolean
+      }
+      _support_request_anchor: {
+        Args: { p_delivered: string; p_sales: string[] }
+        Returns: string
       }
       _support_response_equivalent: {
         Args: { a: Json; b: Json }
@@ -40936,6 +40943,7 @@ export type Database = {
           phone: string
           prazo_por_envio: boolean
           reason: string
+          request_evidence: NonNullable<Json>
           return_flow_continuation: boolean
           return_flow_pending_link: string | null
           return_flow_reason: string | null
@@ -40977,6 +40985,10 @@ export type Database = {
         Returns: Json
       }
       support_cpf_valid: { Args: { p_value: string }; Returns: boolean }
+      support_customer_messages_window: {
+        Args: { p_from: string; p_phone: string; p_to: string }
+        Returns: Json
+      }
       support_delivery_eligibility: {
         Args: {
           p_at: string
@@ -41067,6 +41079,19 @@ export type Database = {
         Args: { p_failed_id: string; p_reason: string; p_text: string }
         Returns: Json
       }
+      support_request_eligibility: {
+        Args: {
+          p_delivery?: Json
+          p_persist?: boolean
+          p_reason: string
+          p_reported?: string
+          p_request_at: string
+          p_sale: string
+          p_suggestion?: string
+          p_type: string
+        }
+        Returns: Json
+      }
       support_route_settings_update: {
         Args: { p_auto_route: boolean }
         Returns: undefined
@@ -41128,6 +41153,7 @@ export type Database = {
           phone: string
           prazo_por_envio: boolean
           reason: string
+          request_evidence: NonNullable<Json>
           return_flow_continuation: boolean
           return_flow_pending_link: string | null
           return_flow_reason: string | null
