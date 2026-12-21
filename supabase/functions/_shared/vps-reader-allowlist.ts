@@ -5756,6 +5756,18 @@ export const VPS_READER_ALLOWLIST: Record<string, ReaderTable> = {
 ],
 "incremental": null
 },
+"pos_commission_person_fixed_tiers": {
+"pk": "id",
+"columns": [
+"id",
+"person_id",
+"achievement_percent",
+"bonus_value",
+"created_at",
+"updated_at"
+],
+"incremental": null
+},
 "pos_commission_scale": {
 "pk": "id",
 "columns": [

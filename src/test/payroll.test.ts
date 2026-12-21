@@ -371,3 +371,95 @@ describe("computePayroll — todas as lives das híbridas e resumo", () => {
     expect(result.liveTotalNet).toBe(900);
   });
 });
+
+describe("computePayroll — bônus fixo por degrau (por pessoa)", () => {
+  const stores = [{ id: "st-perola", name: "Loja Perola" }];
+  const sellers = [
+    { id: "sl-gerente", name: "Gerente físico", store_id: "st-perola" },
+    { id: "sl-vend", name: "Vendedora físico", store_id: "st-perola" },
+  ];
+  // Meta manual de 10.000 para as duas: o faturamento em R$ vira o % de atingimento direto.
+  const people = [
+    { id: "p-gerente", name: "Gerente", is_active: true, receives_all_lives: false, manual_goal_value: 10000 },
+    { id: "p-vend", name: "Vendedora", is_active: true, receives_all_lives: false, manual_goal_value: 10000 },
+  ];
+  const peopleSellers = [
+    { person_id: "p-gerente", seller_id: "sl-gerente" },
+    { person_id: "p-vend", seller_id: "sl-vend" },
+  ];
+  const fixedTiers = [
+    { person_id: "p-gerente", achievement_percent: 80, bonus_value: 300 },
+    { person_id: "p-gerente", achievement_percent: 90, bonus_value: 500 },
+    { person_id: "p-gerente", achievement_percent: 100, bonus_value: 800 },
+    { person_id: "p-gerente", achievement_percent: 110, bonus_value: 1100 },
+    { person_id: "p-gerente", achievement_percent: 120, bonus_value: 1500 },
+  ];
+  const run = (gerenteTotal: number, vendTotal: number, tiers = fixedTiers) => {
+    const res = computePayroll({
+      sales: [
+        { id: "G", store_id: "st-perola", seller_id: "sl-gerente", sale_type: "physical", total: gerenteTotal, shipping_cost: 0, payment_details: null },
+        { id: "V", store_id: "st-perola", seller_id: "sl-vend", sale_type: "physical", total: vendTotal, shipping_cost: 0, payment_details: null },
+      ],
+      sellers, stores, people, peopleSellers, liveParticipants: [], scale, goals: [], fixedTiers: tiers,
+    });
+    return {
+      gerente: res.people.find((p) => p.personId === "p-gerente")!,
+      vend: res.people.find((p) => p.personId === "p-vend")!,
+    };
+  };
+
+  it("abaixo de 80% não recebe bônus nenhum", () => {
+    const { gerente } = run(7900, 7900);
+    expect(gerente.fixedBonus).toBe(true);
+    expect(gerente.commissionValue).toBe(0);
+    expect(gerente.commissionPct).toBe(0);
+  });
+
+  it("entre 100% e 110% recebe o bônus do degrau de 100%", () => {
+    const { gerente } = run(10500, 10500);
+    expect(gerente.commissionValue).toBe(800);
+    expect(gerente.commissionPct).toBeCloseTo((800 / 10500) * 100, 6);
+    expect(gerente.salaryPlusCommission).toBe(800);
+  });
+
+  it("exatamente no degrau já recebe o bônus dele", () => {
+    expect(run(8000, 1).gerente.commissionValue).toBe(300);
+    expect(run(11000, 1).gerente.commissionValue).toBe(1100);
+  });
+
+  it("acima de 120% recebe o bônus de 120%, sem crescer além do último degrau", () => {
+    expect(run(12500, 1).gerente.commissionValue).toBe(1500);
+    expect(run(30000, 1).gerente.commissionValue).toBe(1500);
+  });
+
+  it("os degraus da pessoa vêm do cadastro fixo, com o valor em R$", () => {
+    const { gerente } = run(10500, 1);
+    expect(gerente.tiers.map((t) => t.achievementPercent)).toEqual([80, 90, 100, 110, 120]);
+    expect(gerente.tiers.map((t) => t.commissionValue)).toEqual([300, 500, 800, 1100, 1500]);
+    expect(gerente.tiers.map((t) => t.reached)).toEqual([true, true, true, false, false]);
+    expect(gerente.tiers.every((t) => t.commissionPercent === 0 && t.fixedBonus)).toBe(true);
+    expect(gerente.tiers[3].missing).toBe(500);
+  });
+
+  it("quem não tem degraus fixos segue a escala global em %", () => {
+    const { vend } = run(10500, 10500);
+    expect(vend.fixedBonus).toBe(false);
+    expect(vend.commissionPct).toBe(1.0);
+    expect(vend.commissionValue).toBeCloseTo(105, 6);
+    expect(vend.tiers.find((t) => t.achievementPercent === 100)?.commissionPercent).toBe(1.0);
+    expect(run(12500, 12500).vend.commissionValue).toBeCloseTo(12500 * 0.015, 6);
+    expect(run(7900, 7900).vend.commissionValue).toBe(0);
+  });
+
+  it("sem nenhum degrau cadastrado a pessoa volta para a escala global", () => {
+    const { gerente } = run(10500, 1, []);
+    expect(gerente.fixedBonus).toBe(false);
+    expect(gerente.commissionValue).toBeCloseTo(105, 6);
+  });
+
+  it("só alguns degraus cadastrados: vale o maior atingido entre eles", () => {
+    const only = [{ person_id: "p-gerente", achievement_percent: 100, bonus_value: 800 }];
+    expect(run(9900, 1, only).gerente.commissionValue).toBe(0);
+    expect(run(13000, 1, only).gerente.commissionValue).toBe(800);
+  });
+});

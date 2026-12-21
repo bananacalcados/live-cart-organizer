@@ -72,6 +72,13 @@ export interface PayrollScaleRow {
   commission_percent: number;
 }
 
+/** Bônus fixo em R$ por degrau, por pessoa (substitui a comissão em % só para quem tem). */
+export interface PayrollFixedTier {
+  person_id: string;
+  achievement_percent: number;
+  bonus_value: number;
+}
+
 export interface PayrollGoal {
   seller_id: string | null;
   goal_value: number | null;
@@ -187,7 +194,8 @@ export interface GoalTier {
   commissionPercent: number;  // % de comissão nesse degrau
   reached: boolean;           // já atingiu esse degrau?
   missing: number;            // quanto falta para atingir (0 se já atingiu)
-  commissionValue: number;    // comissão projetada AO atingir exatamente esse degrau
+  commissionValue: number;    // comissão projetada AO atingir exatamente esse degrau (ou o bônus fixo do degrau)
+  fixedBonus?: boolean;       // degrau de bônus fixo em R$ (commissionValue = bônus)
 }
 
 /** Detalhe de um evento/live que incidiu (ou não) no faturamento de live de uma pessoa. */
@@ -211,6 +219,7 @@ export interface PersonRow {
   achievementPct: number; // 0-100+
   commissionPct: number; // % aplicado
   commissionValue: number;
+  fixedBonus: boolean;       // recebe bônus fixo por degrau no lugar da comissão em %
   baseSalary: number;        // salário fixo cadastrado
   roleBonusPercent: number;  // % de gratificação de cargo
   roleBonusValue: number;    // salário fixo * %
@@ -284,6 +293,61 @@ export function buildGoalTiers(meta100: number, total: number, scale: PayrollSca
     });
 }
 
+/** Degraus fixos válidos de uma lista, do menor para o maior atingimento. */
+function sortedFixedTiers(tiers: Pick<PayrollFixedTier, "achievement_percent" | "bonus_value">[]) {
+  return tiers
+    .map((t) => ({ achievement_percent: Number(t.achievement_percent), bonus_value: Number(t.bonus_value) }))
+    .filter((t) => Number.isFinite(t.achievement_percent) && t.achievement_percent > 0
+      && Number.isFinite(t.bonus_value) && t.bonus_value >= 0)
+    .sort((a, b) => a.achievement_percent - b.achievement_percent);
+}
+
+/** Bônus fixo: valor do MAIOR degrau atingido; 0 se não atingiu nenhum. */
+export function fixedBonusForAchievement(
+  achievementPct: number,
+  tiers: Pick<PayrollFixedTier, "achievement_percent" | "bonus_value">[],
+): number {
+  let bonus = 0;
+  for (const row of sortedFixedTiers(tiers)) {
+    if (achievementPct >= row.achievement_percent) bonus = row.bonus_value;
+  }
+  return bonus;
+}
+
+/** Metas escalonadas de quem recebe bônus fixo: cada degrau paga o próprio valor em R$. */
+export function buildFixedGoalTiers(
+  meta100: number,
+  total: number,
+  tiers: Pick<PayrollFixedTier, "achievement_percent" | "bonus_value">[],
+): GoalTier[] {
+  if (meta100 <= 0) return [];
+  return sortedFixedTiers(tiers).map((row) => {
+    const targetRevenue = meta100 * (row.achievement_percent / 100);
+    return {
+      achievementPercent: row.achievement_percent,
+      targetRevenue,
+      commissionPercent: 0,
+      reached: total >= targetRevenue,
+      missing: Math.max(0, targetRevenue - total),
+      commissionValue: row.bonus_value,
+      fixedBonus: true,
+    };
+  });
+}
+
+/** Agrupa os degraus fixos válidos por pessoa. */
+export function fixedTiersByPerson(tiers: PayrollFixedTier[] | undefined) {
+  const map = new Map<string, { achievement_percent: number; bonus_value: number }[]>();
+  for (const t of tiers || []) {
+    const [valid] = sortedFixedTiers([t]);
+    if (!valid || !t.person_id) continue;
+    const list = map.get(t.person_id) || [];
+    list.push(valid);
+    map.set(t.person_id, list);
+  }
+  return map;
+}
+
 interface ComputeInput {
   sales: PayrollSale[];
   sellers: PayrollSeller[];
@@ -297,10 +361,13 @@ interface ComputeInput {
   eventOptOuts?: { person_id: string; event_id: string }[];
   /** Lançamentos manuais do período (horas extras, bônus de benefícios). */
   periodEntries?: PayrollPeriodEntry[];
+  /** Bônus fixo por degrau. Só afeta quem tem degraus; os demais seguem a escala global. */
+  fixedTiers?: PayrollFixedTier[];
 }
 
 export function computePayroll(input: ComputeInput): PayrollResult {
-  const { sales, sellers, stores, people, peopleSellers, liveParticipants, scale, goals, eventOptOuts, periodEntries } = input;
+  const { sales, sellers, stores, people, peopleSellers, liveParticipants, scale, goals, eventOptOuts, periodEntries, fixedTiers } = input;
+  const fixedByPerson = fixedTiersByPerson(fixedTiers);
 
   const storeKeyById = new Map<string, StoreKey>();
   for (const s of stores) storeKeyById.set(s.id, storeKeyFromName(s.name));
@@ -334,6 +401,7 @@ export function computePayroll(input: ComputeInput): PayrollResult {
       achievementPct: 0,
       commissionPct: 0,
       commissionValue: 0,
+      fixedBonus: false,
       baseSalary: 0,
       roleBonusPercent: 0,
       roleBonusValue: 0,
@@ -562,8 +630,16 @@ export function computePayroll(input: ComputeInput): PayrollResult {
     const manual = Number(p.manual_goal_value || 0);
     row.goal = manual > 0 ? manual : (goalByPerson.get(p.id) || 0);
     row.achievementPct = row.goal > 0 ? (row.total / row.goal) * 100 : 0;
-    row.commissionPct = row.goal > 0 ? commissionPctForAchievement(row.achievementPct, scale) : 0;
-    row.commissionValue = row.total * (row.commissionPct / 100);
+    const personFixed = fixedByPerson.get(p.id);
+    row.fixedBonus = !!personFixed && personFixed.length > 0;
+    if (row.fixedBonus && row.goal > 0) {
+      // Bônus fixo: valor do maior degrau atingido, no lugar da comissão em %.
+      row.commissionValue = fixedBonusForAchievement(row.achievementPct, personFixed!);
+      row.commissionPct = row.total > 0 ? (row.commissionValue / row.total) * 100 : 0;
+    } else {
+      row.commissionPct = row.goal > 0 ? commissionPctForAchievement(row.achievementPct, scale) : 0;
+      row.commissionValue = row.total * (row.commissionPct / 100);
+    }
     row.baseSalary = Math.max(0, Number(p.base_salary || 0));
     row.roleBonusPercent = Math.max(0, Number(p.role_bonus_percent || 0));
     row.roleBonusValue = row.baseSalary * (row.roleBonusPercent / 100);
@@ -593,7 +669,9 @@ export function computePayroll(input: ComputeInput): PayrollResult {
     row.withProvision = row.salaryPlusCommission + row.provisionTotal;
     row.totalCost = row.withProvision + row.benefitsBonus;
 
-    row.tiers = buildGoalTiers(row.goal, row.total, scale);
+    row.tiers = row.fixedBonus
+      ? buildFixedGoalTiers(row.goal, row.total, personFixed!)
+      : buildGoalTiers(row.goal, row.total, scale);
 
   }
 

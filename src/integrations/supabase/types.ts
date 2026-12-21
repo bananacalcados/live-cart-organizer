@@ -20594,6 +20594,42 @@ export type Database = {
           },
         ]
       }
+      pos_commission_person_fixed_tiers: {
+        Row: {
+          achievement_percent: number
+          bonus_value: number
+          created_at: string
+          id: string
+          person_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          achievement_percent: number
+          bonus_value: number
+          created_at?: string
+          id?: string
+          person_id: string
+          updated_at?: string
+        }
+        Update: {
+          achievement_percent?: number
+          bonus_value?: number
+          created_at?: string
+          id?: string
+          person_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pos_commission_person_fixed_tiers_person_id_fkey"
+            columns: ["person_id"]
+            isOneToOne: false
+            referencedRelation: "pos_commission_people"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       pos_commission_scale: {
         Row: {
           achievement_percent: number

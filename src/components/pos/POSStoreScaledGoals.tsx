@@ -7,10 +7,10 @@ import { ScaledGoalTiers } from "./ScaledGoalTiers";
 import { PayrollLiveEventsDialog, type LiveEventInfo } from "./PayrollLiveEventsDialog";
 import { countBusinessDays, getBrazilianHolidays } from "@/lib/businessDays";
 import {
-  computePayroll, buildGoalTiers, commissionPctForAchievement,
+  computePayroll, buildGoalTiers, commissionPctForAchievement, buildFixedGoalTiers, fixedTiersByPerson,
   CHANNEL_KEYS, CHANNEL_LABELS,
   type PayrollScaleRow, type PayrollSale, type PayrollSeller,
-  type PayrollStore, type PayrollPerson, type ChannelKey,
+  type PayrollStore, type PayrollPerson, type ChannelKey, type PayrollFixedTier,
 } from "@/lib/pos/payroll";
 
 const BRL = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -43,6 +43,8 @@ export function POSStoreScaledGoals({ storeId, periodStart, periodEnd, periodLab
   const [peopleSellers, setPeopleSellers] = useState<{ person_id: string; seller_id: string }[]>([]);
   const [liveParticipants, setLiveParticipants] = useState<{ person_id: string; store_id: string }[]>([]);
   const [scale, setScale] = useState<PayrollScaleRow[]>([]);
+  const [fixedTiers, setFixedTiers] = useState<PayrollFixedTier[]>([]);
+  const fixedByPerson = useMemo(() => fixedTiersByPerson(fixedTiers), [fixedTiers]);
   const [goals, setGoals] = useState<{ seller_id: string | null; goal_value: number | null }[]>([]);
   const [sales, setSales] = useState<PayrollSale[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -82,7 +84,7 @@ export function POSStoreScaledGoals({ storeId, periodStart, periodEnd, periodLab
     try {
       const startIso = effStart.toISOString();
       const endIso = effEnd.toISOString();
-      const [storesRes, sellersRes, peopleRes, psRes, lpRes, scaleRes, goalsRes, salesRes, optOutRes] = await Promise.all([
+      const [storesRes, sellersRes, peopleRes, psRes, lpRes, scaleRes, goalsRes, salesRes, optOutRes, fixedRes] = await Promise.all([
         supabase.from("pos_stores").select("id, name").eq("is_active", true).eq("is_simulation", false).order("name"),
         supabase.from("pos_sellers").select("id, name, store_id").eq("is_active", true),
         supabase.from("pos_commission_people").select("id, name, is_active, receives_all_lives, manual_goal_value"),
@@ -95,7 +97,13 @@ export function POSStoreScaledGoals({ storeId, periodStart, periodEnd, periodLab
         fetchCommissionSales({ startIso, endIso, select: PAYROLL_SALE_SELECT })
           .then((data) => ({ data, error: null }), (error) => ({ data: [] as any[], error })),
         supabase.from("pos_commission_live_event_optouts").select("person_id, event_id"),
+        supabase.from("pos_commission_person_fixed_tiers").select("person_id, achievement_percent, bonus_value"),
       ]);
+      setFixedTiers((fixedRes.data || []).map((r) => ({
+        person_id: r.person_id,
+        achievement_percent: Number(r.achievement_percent),
+        bonus_value: Number(r.bonus_value),
+      })));
       setStores((storesRes.data || []) as PayrollStore[]);
       setSellers((sellersRes.data || []) as PayrollSeller[]);
       setPeople((peopleRes.data || []) as PayrollPerson[]);
@@ -131,8 +139,8 @@ export function POSStoreScaledGoals({ storeId, periodStart, periodEnd, periodLab
   useEffect(() => { load(); }, [load]);
 
   const result = useMemo(() => computePayroll({
-    sales, sellers, stores, people, peopleSellers, liveParticipants, scale, goals, eventOptOuts,
-  }), [sales, sellers, stores, people, peopleSellers, liveParticipants, scale, goals, eventOptOuts]);
+    sales, sellers, stores, people, peopleSellers, liveParticipants, scale, goals, eventOptOuts, fixedTiers,
+  }), [sales, sellers, stores, people, peopleSellers, liveParticipants, scale, goals, eventOptOuts, fixedTiers]);
 
   // Pessoas que possuem algum registro de vendedora nesta loja, já ajustadas ao
   // filtro interno: no modo DIA a meta (e degraus) usam a meta diária.
@@ -146,6 +154,19 @@ export function POSStoreScaledGoals({ storeId, periodStart, periodEnd, periodLab
       .map((p) => {
         const goal = mode === "day" ? p.goal / businessDaysInMonth : p.goal;
         const achievementPct = goal > 0 ? (p.total / goal) * 100 : 0;
+        if (p.fixedBonus) {
+          // Bônus fixo é apurado sobre a meta do mês: no modo DIA só mostra os alvos, sem valor a receber.
+          const daily = mode === "day";
+          return {
+            ...p,
+            goal,
+            achievementPct,
+            commissionPct: daily ? 0 : p.commissionPct,
+            commissionValue: daily ? 0 : p.commissionValue,
+            missing: Math.max(0, goal - p.total),
+            tiers: buildFixedGoalTiers(goal, p.total, fixedByPerson.get(p.personId) || []),
+          };
+        }
         const commissionPct = goal > 0 ? commissionPctForAchievement(achievementPct, scale) : 0;
         return {
           ...p,
@@ -157,7 +178,7 @@ export function POSStoreScaledGoals({ storeId, periodStart, periodEnd, periodLab
           tiers: buildGoalTiers(goal, p.total, scale),
         };
       });
-  }, [result.people, peopleSellers, sellers, storeId, mode, businessDaysInMonth, scale]);
+  }, [result.people, peopleSellers, sellers, storeId, mode, businessDaysInMonth, scale, fixedByPerson]);
 
   const toggleExpanded = (id: string) => setExpanded((prev) => {
     const next = new Set(prev);
@@ -237,10 +258,12 @@ export function POSStoreScaledGoals({ storeId, periodStart, periodEnd, periodLab
                     <span className="text-sm font-bold text-black/80">{p.achievementPct.toFixed(0)}%</span>
                   </span>
                   <span>
-                    <span className="block text-[9px] uppercase text-black/40">Comissão</span>
-                    <span className="text-sm font-bold text-orange-600">{BRL(p.commissionValue)}</span>
+                    <span className="block text-[9px] uppercase text-black/40">{p.fixedBonus ? "Bônus" : "Comissão"}</span>
+                    <span className="text-sm font-bold text-orange-600">
+                      {p.fixedBonus && mode === "day" ? "—" : BRL(p.commissionValue)}
+                    </span>
                     <span className="block text-[9px] text-black/40">
-                      {p.commissionPct.toLocaleString("pt-BR", { minimumFractionDigits: 1 })}% · 100%={(t100?.commissionPercent ?? 0).toLocaleString("pt-BR", { minimumFractionDigits: 1 })}%
+                      {p.fixedBonus ? (mode === "day" ? "Bônus fixo · apurado no mês" : "Bônus fixo") : <>{p.commissionPct.toLocaleString("pt-BR", { minimumFractionDigits: 1 })}% · 100%={(t100?.commissionPercent ?? 0).toLocaleString("pt-BR", { minimumFractionDigits: 1 })}%</>}
                     </span>
                   </span>
                 </span>

@@ -19,11 +19,13 @@ import { ScaledGoalTiers } from "./ScaledGoalTiers";
 import { PayrollLiveEventsDialog, type LiveEventInfo } from "./PayrollLiveEventsDialog";
 import {
   computePayroll, CHANNEL_KEYS, CHANNEL_LABELS, storeKeyFromName,
-  type PayrollScaleRow, type StoreKey,
+  type PayrollScaleRow, type PayrollFixedTier, type StoreKey,
 } from "@/lib/pos/payroll";
 
 const BRL = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const REVENUE_STATUSES = ["completed", "pending_sync", "paid"];
+/** Degraus oferecidos no cadastro do bônus fixo por pessoa. */
+const FIXED_TIER_STEPS = [80, 90, 100, 110, 120];
 
 interface Props {
   periodRange: { start: Date; end: Date; label: string };
@@ -70,6 +72,7 @@ export function POSPayrollTab({ periodRange }: Props) {
   const [eventInfo, setEventInfo] = useState<Record<string, LiveEventInfo>>({});
   const [liveDialogPerson, setLiveDialogPerson] = useState<string | null>(null);
   const [periodEntries, setPeriodEntries] = useState<PeriodEntry[]>([]);
+  const [fixedTiers, setFixedTiers] = useState<PayrollFixedTier[]>([]);
   const [newEmployeeName, setNewEmployeeName] = useState("");
   const [newEmployeeRole, setNewEmployeeRole] = useState("");
 
@@ -82,7 +85,7 @@ export function POSPayrollTab({ periodRange }: Props) {
     try {
       const startIso = periodRange.start.toISOString();
       const endIso = periodRange.end.toISOString();
-      const [storesRes, sellersRes, peopleRes, psRes, lpRes, scaleRes, goalsRes, salesRes, optOutRes, entriesRes] = await Promise.all([
+      const [storesRes, sellersRes, peopleRes, psRes, lpRes, scaleRes, goalsRes, salesRes, optOutRes, entriesRes, fixedRes] = await Promise.all([
         supabase.from("pos_stores").select("id, name").eq("is_active", true).eq("is_simulation", false).order("name"),
         supabase.from("pos_sellers").select("id, name, store_id").eq("is_active", true),
         supabase.from("pos_commission_people").select("id, name, is_active, receives_all_lives, manual_goal_value, base_salary, role_bonus_percent, role_title, is_employee_only, provision_13, provision_vacation, provision_notice, provision_charges_percent"),
@@ -99,7 +102,15 @@ export function POSPayrollTab({ periodRange }: Props) {
           .select("person_id, overtime_hours, overtime_value, benefits_bonus")
           .eq("period_start", format(periodRange.start, "yyyy-MM-dd"))
           .eq("period_end", format(periodRange.end, "yyyy-MM-dd")),
+        supabase.from("pos_commission_person_fixed_tiers").select("person_id, achievement_percent, bonus_value"),
       ]);
+      // Sem os degraus fixos a comissão sairia pela escala em %: não mostrar valor errado em silêncio.
+      if (fixedRes.error) throw fixedRes.error;
+      setFixedTiers((fixedRes.data || []).map((r) => ({
+        person_id: r.person_id,
+        achievement_percent: Number(r.achievement_percent),
+        bonus_value: Number(r.bonus_value),
+      })));
       setPeriodEntries((entriesRes.data || []) as PeriodEntry[]);
 
 
@@ -143,8 +154,8 @@ export function POSPayrollTab({ periodRange }: Props) {
   useEffect(() => { if (unlocked) load(); }, [unlocked, load]);
 
   const result = useMemo(() => computePayroll({
-    sales, sellers, stores, people, peopleSellers, liveParticipants, scale, goals, eventOptOuts, periodEntries,
-  }), [sales, sellers, stores, people, peopleSellers, liveParticipants, scale, goals, eventOptOuts, periodEntries]);
+    sales, sellers, stores, people, peopleSellers, liveParticipants, scale, goals, eventOptOuts, periodEntries, fixedTiers,
+  }), [sales, sellers, stores, people, peopleSellers, liveParticipants, scale, goals, eventOptOuts, periodEntries, fixedTiers]);
 
   const totals = useMemo(() => result.people.reduce(
     (acc, p) => ({
@@ -335,6 +346,38 @@ export function POSPayrollTab({ periodRange }: Props) {
     } catch (e: any) { toast.error(e.message); } finally { setSaving(false); }
   };
 
+  /** Bônus fixo por degrau da pessoa. Vazio apaga o degrau; sem nenhum, ela volta para a escala em %. */
+  const setFixedTier = async (personId: string, achievement: number, raw: string) => {
+    const current = fixedTiers.find((t) => t.person_id === personId && t.achievement_percent === achievement);
+    const text = raw.trim().replace(",", ".");
+    const value = text === "" ? null : Number(text);
+    if (value !== null && (!Number.isFinite(value) || value < 0)) {
+      toast.error("Informe um valor em R$ válido para o bônus");
+      return;
+    }
+    if ((current?.bonus_value ?? null) === value) return;
+    setSaving(true);
+    try {
+      if (value === null) {
+        const { error } = await supabase.from("pos_commission_person_fixed_tiers").delete()
+          .eq("person_id", personId).eq("achievement_percent", achievement);
+        if (error) throw error;
+        setFixedTiers((prev) => prev.filter((t) => !(t.person_id === personId && t.achievement_percent === achievement)));
+        toast.success("Bônus fixo removido");
+      } else {
+        const { error } = await supabase.from("pos_commission_person_fixed_tiers")
+          .upsert({ person_id: personId, achievement_percent: achievement, bonus_value: value },
+            { onConflict: "person_id,achievement_percent" });
+        if (error) throw error;
+        setFixedTiers((prev) => [
+          ...prev.filter((t) => !(t.person_id === personId && t.achievement_percent === achievement)),
+          { person_id: personId, achievement_percent: achievement, bonus_value: value },
+        ]);
+        toast.success("Bônus fixo salvo");
+      }
+    } catch (e: any) { toast.error(e.message); } finally { setSaving(false); }
+  };
+
   const updateScaleRow = async (achievement: number, commission: number) => {
     setSaving(true);
     try {
@@ -357,7 +400,8 @@ export function POSPayrollTab({ periodRange }: Props) {
     const lines = result.people.map((p) => [
       p.name, p.roleTitle,
       ...CHANNEL_KEYS.map((k) => p.channels[k].toFixed(2)),
-      p.total.toFixed(2), p.goal.toFixed(2), p.achievementPct.toFixed(1), p.commissionPct.toFixed(2), p.commissionValue.toFixed(2),
+      p.total.toFixed(2), p.goal.toFixed(2), p.achievementPct.toFixed(1),
+      p.fixedBonus ? "Bônus fixo" : p.commissionPct.toFixed(2), p.commissionValue.toFixed(2),
       p.baseSalary.toFixed(2), p.roleBonusPercent.toFixed(2), p.roleBonusValue.toFixed(2),
       p.overtimeHours.toFixed(2), p.overtimeValue.toFixed(2), p.grossSalary.toFixed(2),
       p.salaryPlusCommission.toFixed(2),
@@ -703,6 +747,42 @@ export function POSPayrollTab({ periodRange }: Props) {
                             </div>
                           </div>
 
+                          {/* Bônus fixo por degrau: substitui a comissão em % só desta pessoa */}
+                          {(() => {
+                            const mine = fixedTiers.filter((t) => t.person_id === p.id);
+                            const steps = Array.from(new Set([...FIXED_TIER_STEPS, ...mine.map((t) => t.achievement_percent)]))
+                              .sort((a, b) => a - b);
+                            return (
+                              <div className="flex items-center gap-3 flex-wrap pl-1">
+                                <span className="text-[10px] uppercase text-zinc-500">
+                                  Bônus fixo por degrau (substitui a comissão %):
+                                </span>
+                                {steps.map((step) => {
+                                  const cur = mine.find((t) => t.achievement_percent === step)?.bonus_value;
+                                  return (
+                                    <div key={step} className="flex items-center gap-1">
+                                      <Label htmlFor={`ft-${p.id}-${step}`} className="text-[11px] text-zinc-400">{step}% R$</Label>
+                                      <Input
+                                        id={`ft-${p.id}-${step}`}
+                                        key={`ft-${p.id}-${step}-${cur ?? ""}`}
+                                        type="number" step="0.01" min="0"
+                                        defaultValue={cur ?? ""} placeholder="—"
+                                        disabled={saving}
+                                        onBlur={(e) => setFixedTier(p.id, step, e.target.value)}
+                                        className="w-24 h-7 bg-zinc-800 border-zinc-700 text-zinc-100 text-xs"
+                                      />
+                                    </div>
+                                  );
+                                })}
+                                <span className="text-[10px] text-zinc-500">
+                                  {mine.length > 0
+                                    ? "recebe o valor do maior degrau atingido · apague todos para voltar à escala em %"
+                                    : "vazio = segue a escala em %"}
+                                </span>
+                              </div>
+                            );
+                          })()}
+
                           <div className="flex items-center gap-4 flex-wrap pl-1">
                             <span className="text-[10px] uppercase text-zinc-500">Divide live:</span>
                             {(["perola", "centro"] as StoreKey[]).map((k) => {
@@ -825,7 +905,11 @@ export function POSPayrollTab({ periodRange }: Props) {
                       <td className="p-2 text-right text-zinc-300">{p.goal > 0 ? BRL(p.goal) : "—"}</td>
                       <td className="p-2 text-right text-zinc-300">{p.goal > 0 ? `${p.achievementPct.toFixed(0)}%` : "s/ meta"}</td>
                       <td className="p-2 text-right text-zinc-300">
-                        {p.goal > 0 ? (
+                        {p.fixedBonus ? (
+                          <span className="whitespace-nowrap text-orange-300" title="Recebe o valor do maior degrau atingido, no lugar da comissão em %">
+                            Bônus fixo
+                          </span>
+                        ) : p.goal > 0 ? (
                           <>
                             {p.commissionPct.toLocaleString("pt-BR", { minimumFractionDigits: 1 })}%
                             <span className="block text-[9px] text-zinc-500">100% = {(p.tiers.find((t) => t.achievementPercent === 100)?.commissionPercent ?? 0).toLocaleString("pt-BR", { minimumFractionDigits: 1 })}%</span>
