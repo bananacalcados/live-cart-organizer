@@ -151,7 +151,8 @@ export function classifyOfferText(text: unknown): "quero" | null {
   if (!raw || raw.length > 40) return null;
   if (SO_JOINHA.test(raw)) return "quero";
   const n = norm(raw);
-  if (!n || /\bnao\b/.test(n)) return null;
+  // "EU QUERO" é a resposta pedida na legenda de cada foto: é pedido de produto para a equipe, nunca novo aceite da campanha.
+  if (!n || /\bnao\b/.test(n) || /\beu quero\b/.test(n)) return null;
   return TEXTO_QUERO.has(n) ? "quero" : null;
 }
 
@@ -168,12 +169,49 @@ export function offerProductUrl(slug: string, size: string | null, productId: st
   return url;
 }
 
-/** Legenda da foto: nome, cor e número, "de/por" e como comprar. Sem desconto real, mostra só o preço. */
-export function offerPhotoCaption(r: Pick<OfferRow, "produto" | "cor" | "tamanho" | "preco_cheio" | "preco_oferta">, buyUrl: string): string {
+const CAP_MINUSCULAS = new Set(["de", "da", "do", "das", "dos", "e", "em", "com", "para", "pra", "no", "na", "por", "sem"]);
+/** Código de referência no fim do nome: "7373.122", "GO-277", número comprido ou letras+números ("MI603"). Número curto de modelo ("NB 1000", "Vitoria 2") fica. */
+const COD_FIM = /^(?=.*\d)(?:[A-Za-z0-9]+[.\-][A-Za-z0-9.\-]+|\d{5,}|[A-Za-z]{1,3}\d{3,})$/;
+
+/**
+ * Nome só para a legenda da foto (NÃO usar no pedido nem na vitrine — lá vale offerTitle):
+ * sem código de referência no começo/fim, sem o "- 34 - Preto" do fim e sem CAIXA ALTA.
+ */
+export function offerCaptionTitle(r: Pick<OfferRow, "produto" | "cor" | "tamanho">): string {
+  const cor = norm(r.cor), tam = norm(r.tamanho);
+  const parts = String(r.produto || "").trim().split(/\s+-\s+/);
+  // Tira do fim os pedaços que são só cor e/ou número ("- 34 - Preto", "- Caramelo 34", "- 35 / Marfim").
+  while (parts.length > 1) {
+    const seg = norm(parts[parts.length - 1]);
+    const tokens = seg.split(" ").filter(Boolean);
+    let rest = ` ${seg} `;
+    if (cor) rest = rest.replace(` ${cor} `, " ");
+    if (tam) rest = rest.replace(` ${tam} `, " ");
+    const soVariante = !rest.trim() || /^\d{2}$/.test(seg) || (!!tam && tokens.includes(tam) && tokens.length <= 4);
+    if (!soVariante) break;
+    parts.pop();
+  }
+  let words = parts.join(" - ").replace(/^[\s\-]+|[\s\-]+$/g, "").split(/\s+/).filter(Boolean);
+  // Código no começo: a primeira palavra com número ("7373.122", "43759258", "MI603", "GO-277"), se sobrar nome depois.
+  if (words.length > 1 && /\d/.test(words[0])) words = words.slice(1);
+  if (words.length > 1 && COD_FIM.test(words[words.length - 1])) words = words.slice(0, -1);
+  words = words.map((w) => w.replace(/^-+|-+$/g, "")).filter(Boolean);
+  const out = words.map((w, i) => {
+    const low = w.toLocaleLowerCase("pt-BR"), up = w.toLocaleUpperCase("pt-BR");
+    if (i > 0 && CAP_MINUSCULAS.has(low)) return low;
+    if (w !== up) return w.charAt(0).toLocaleUpperCase("pt-BR") + w.slice(1); // já está em formato normal
+    if (w.replace(/[^\p{L}]/gu, "").length <= 2) return up; // sigla curta: NB, B, M
+    return up.charAt(0) + low.slice(1);
+  });
+  return out.join(" ") || "Produto";
+}
+
+/** Legenda da foto, curta e sem link: nome limpo, cor e número, "de/por" e a chamada para responder na foto. Sem desconto real, só o preço. */
+export function offerPhotoCaption(r: Pick<OfferRow, "produto" | "cor" | "tamanho" | "preco_cheio" | "preco_oferta">): string {
   const cheio = Number(r.preco_cheio), oferta = Number(r.preco_oferta);
   const detalhe = [String(r.cor || "").trim(), r.tamanho ? `nº ${String(r.tamanho).trim()}` : ""].filter(Boolean).join(" · ");
-  const preco = cheio > oferta ? `De ~${offerBrl(cheio)}~ por *${offerBrl(oferta)}*` : `Por *${offerBrl(oferta)}*`;
-  return [`*${offerTitle(r)}*`, detalhe, preco, "", `Comprar: ${buyUrl}`, "Ou responda nesta foto que a gente te atende 💛"].filter((l, i) => l || i === 3).join("\n");
+  const preco = cheio > oferta ? `De ~${offerBrl(cheio)}~ por *${offerBrl(oferta)}* 🔥` : `Por *${offerBrl(oferta)}*`;
+  return [`*${offerCaptionTitle(r)}*`, detalhe, preco].filter(Boolean).join("\n") + "\n\nGostou? Responde *EU QUERO* nessa foto 💛";
 }
 
 /** Só segue com o envio enquanto a conversa aberta pela resposta dela está dentro das 24h (margem de 1h). */

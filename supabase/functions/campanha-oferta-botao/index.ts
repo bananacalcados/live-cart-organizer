@@ -10,7 +10,7 @@ import { requireStaffOrInternal } from "../_shared/staff-or-internal.ts";
 import { internalCallHeaders } from "../_shared/requireAuth.ts";
 import { phoneKey } from "../_shared/blocked-guard.ts";
 import { registerOptOut } from "../_shared/opt-out.ts";
-import { classifyOfferButton, classifyOfferText, offerLinkMessage, offerPhotoCaption, offerPhotosClosing, offerProductUrl, offerVitrineUrl, offerWindowOpen } from "../_shared/size-offer.ts";
+import { classifyOfferButton, classifyOfferText, offerLinkMessage, offerPhotoCaption, offerPhotosClosing, offerVitrineUrl, offerWindowOpen } from "../_shared/size-offer.ts";
 
 const Body = z.object({
   phone: z.string().min(8).max(30),
@@ -114,7 +114,7 @@ Deno.serve(withAccessLog("campanha-oferta-botao", async (req) => {
         const { data: chk } = await sb.rpc("campanha_oferta_foto_conferir", { p_foto_id: fotoId });
         const row = chk as any;
         if (!row?.ok) continue;
-        const caption = offerPhotoCaption(row, offerProductUrl(slug, size, String(row.product_id), code, c.is_test ? String(c.member_id) : null));
+        const caption = offerPhotoCaption(row);
         // Marca como incerto ANTES de chamar: sem confirmação do WhatsApp a foto nunca é reenviada.
         const { data: mine } = await sb.from("campanha_oferta_fotos").update({ status: "incerto" }).eq("id", fotoId).eq("status", "reservado").select("id");
         if (!mine?.length) continue;

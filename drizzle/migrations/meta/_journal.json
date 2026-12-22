@@ -3522,6 +3522,13 @@
       "when": 1797959266339,
       "tag": "0502_exchange_difference_paid_value_and_live_codes_default",
       "breakpoints": true
+    },
+    {
+      "idx": 503,
+      "version": "7",
+      "when": 1797973847654,
+      "tag": "0503_campanha_tamanho_fotos_mistura_tipos",
+      "breakpoints": true
     }
   ]
 }

@@ -6,6 +6,8 @@
 \ir ../../drizzle/migrations/0475_campanha_tamanho_previa.sql
 CREATE SCHEMA IF NOT EXISTS storage; CREATE TABLE IF NOT EXISTS storage.objects(bucket_id text, name text);
 \ir sizeCampaignPhotoIa.migration.sql
+ALTER TABLE pos_products ADD COLUMN IF NOT EXISTS category text;
+\ir sizeCampaignPhotoMix.migration.sql
 
 DO $$ DECLARE adm text:='aaaaaaaa-1111-4000-8000-000000000001'; inst uuid:='99999999-0000-4000-8000-000000000001';
  rid uuid; ev uuid; j jsonb; m1 uuid; m2 uuid; mt uuid; f uuid; n integer; hoje date := current_date; d uuid := gen_random_uuid();
@@ -167,4 +169,65 @@ BEGIN
     OR has_table_privilege('anon','public.campanha_oferta_fotos','SELECT') OR has_table_privilege('authenticated','public.campanha_oferta_fotos','INSERT')
  THEN RAISE EXCEPTION 'permissão aberta demais'; END IF;
  RAISE NOTICE 'OK FOTOS: padrão link; só admin muda; escolha por desconto e modelo; reserva antes do envio e sem dobro; preço e lote conferidos na hora; não repete produto; teste isolado; texto só com envio recente; permissões fechadas';
+END $$;
+
+-- Mistura de tipos nas fotos (22/12/2026): no máximo 2 pares do mesmo tipo; completa com o que sobrar; posição manual primeiro.
+DO $$ DECLARE loja uuid:='1c08a9d8-fc12-4657-8ecf-d442f0c0e9f2'; adm text:='aaaaaaaa-1111-4000-8000-000000000001'; inst uuid:='99999999-0000-4000-8000-000000000001';
+ rid uuid; ev uuid; j jsonb; mm uuid; ids text; x record; i integer := 0;
+BEGIN
+ IF campanha_oferta_tipo('Tênis Casual','X')<>'tenis' OR campanha_oferta_tipo('Tênis Esportivo','SANDALIA Y')<>'tenis' OR campanha_oferta_tipo('Rasteirinhas','X')<>'rasteira'
+    OR campanha_oferta_tipo('Sandália Baixa','X')<>'sandalia' OR campanha_oferta_tipo('Sapatilha','X')<>'sapato' OR campanha_oferta_tipo('Sapato Social','X')<>'sapato'
+    OR campanha_oferta_tipo(NULL,'7211.104 TAMANCO FEMININO MODARE MARINA - Caramelo 34')<>'tamanco' OR campanha_oferta_tipo('','43759258 -TENIS OLYMPIKUS CITRUS - 34 - Arenito')<>'tenis'
+    OR campanha_oferta_tipo(NULL,'GO-277 TÊNIS CASUAL MASCULINO')<>'tenis' OR campanha_oferta_tipo(NULL,'MI603 BOTA MISSISSIPI ALANA - 34')<>'bota' OR campanha_oferta_tipo(NULL,NULL)<>'outros'
+   THEN RAISE EXCEPTION 'tipo do produto errado'; END IF;
+
+ SELECT id, event_id INTO rid, ev FROM campanha_tamanho_rotinas WHERE nome='Prova';
+ DELETE FROM campanha_oferta_fotos; DELETE FROM campanha_oferta_snapshot; DELETE FROM campanha_oferta_publico; DELETE FROM campanha_oferta_vitrine_ajustes;
+ UPDATE campanha_tamanho_rotinas SET ao_aceitar='fotos', fotos_qtd=6 WHERE id=rid;
+ -- 4 tênis (60/55/50/45%), 2 sandálias (40/35%), 1 bota (30%) e 1 tamanco sem categoria (25%), cada um de um modelo.
+ FOR x IN SELECT * FROM (VALUES ('T60','Tênis Casual','TENIS A',40),('T55','Tênis Esportivo','TENIS B',45),('T50','Tênis Casual','TENIS C',50),('T45','Tênis Casual','TENIS D',55),
+     ('S40','Sandália Baixa','SANDALIA A',60),('S35','Sandália','SANDALIA B',65),('B30','Bota','BOTA A',70),('M25',NULL,'7211.104 TAMANCO FEMININO MODARE MARINA - Caramelo 36',75)) v(cod,cat,nome,preco) LOOP
+   i := i + 1;
+   INSERT INTO products_master(id,sku_root) VALUES(('bbbbbbbb-0000-4000-8000-00000000000'||i)::uuid,'MIX'||x.cod);
+   INSERT INTO product_color_photos VALUES(('bbbbbbbb-0000-4000-8000-00000000000'||i)::uuid,'geral','https://fotos.servidorbanana.com/'||x.cod||'.webp','https://fotos.servidorbanana.com/'||x.cod||'.jpg',NULL,1,now());
+   INSERT INTO pos_products(id,store_id,name,sku,barcode,parent_sku,color,size,price,cost_price,stock,is_active,category)
+     VALUES(('cccccccc-0000-4000-8000-00000000000'||i)::uuid,loja,x.nome,x.cod,x.cod,'MIX'||x.cod,'Caramelo','36',100,20,3,true,x.cat);
+   INSERT INTO campanha_oferta_snapshot(snapshot_date,lido_em,product_id,store_id,preco_cheio,preco_com_desconto,regra_aplicada,pares_em_oferta,tem_foto,tamanho)
+     VALUES(current_date,now(),('cccccccc-0000-4000-8000-00000000000'||i)::uuid,loja,100,x.preco,'lote_parado',2,true,'36');
+ END LOOP;
+ INSERT INTO campanha_oferta_publico(campanha,event_id,tamanho,phone,phone_key,nome,classificacao,grupo,dispatch_id)
+ VALUES('mix-1',ev,'36','5533988883333','3388883333','Bia','quente','envio',gen_random_uuid()) RETURNING id INTO mm;
+
+ -- a) 6 fotos: só 2 tênis (os de maior desconto), o resto de outros tipos, na ordem de maior desconto.
+ j := campanha_oferta_fotos_reservar(mm);
+ SELECT string_agg((SELECT sku FROM pos_products WHERE id=(e->>'product_id')::uuid), ',' ORDER BY o) INTO ids FROM jsonb_array_elements(j->'fotos') WITH ORDINALITY t(e,o);
+ IF ids IS DISTINCT FROM 'T60,T55,S40,S35,B30,M25' THEN RAISE EXCEPTION 'mistura errada: %', ids; END IF;
+ -- prévia mostra a mesma escolha
+ PERFORM set_config('prova.uid', adm, false);
+ j := campanha_tamanho_previa(rid,'36');
+ PERFORM set_config('prova.uid', '', false);
+ SELECT string_agg((SELECT sku FROM pos_products WHERE id=(e->>'product_id')::uuid), ',' ORDER BY o) INTO ids FROM jsonb_array_elements(j->'fotos') WITH ORDINALITY t(e,o);
+ IF ids IS DISTINCT FROM 'T60,T55,S40,S35,B30,M25' THEN RAISE EXCEPTION 'prévia diferente da reserva: %', ids; END IF;
+
+ -- b) Sem tipos suficientes para 8 fotos: completa com os tênis que sobraram, no fim.
+ DELETE FROM campanha_oferta_fotos; UPDATE campanha_oferta_publico SET fotos_at=NULL WHERE id=mm; UPDATE campanha_tamanho_rotinas SET fotos_qtd=8 WHERE id=rid;
+ j := campanha_oferta_fotos_reservar(mm);
+ SELECT string_agg((SELECT sku FROM pos_products WHERE id=(e->>'product_id')::uuid), ',' ORDER BY o) INTO ids FROM jsonb_array_elements(j->'fotos') WITH ORDINALITY t(e,o);
+ IF ids IS DISTINCT FROM 'T60,T55,S40,S35,B30,M25,T50,T45' THEN RAISE EXCEPTION 'não completou com o que sobrou: %', ids; END IF;
+
+ -- c) Posição manual vem primeiro (o tênis de menor desconto, posto na frente pela equipe, toma a vaga de um tênis).
+ DELETE FROM campanha_oferta_fotos; UPDATE campanha_oferta_publico SET fotos_at=NULL WHERE id=mm; UPDATE campanha_tamanho_rotinas SET fotos_qtd=4 WHERE id=rid;
+ INSERT INTO campanha_oferta_vitrine_ajustes(event_id,product_id,position) VALUES(ev,(SELECT id FROM pos_products WHERE sku='T45'),1);
+ j := campanha_oferta_fotos_reservar(mm);
+ SELECT string_agg((SELECT sku FROM pos_products WHERE id=(e->>'product_id')::uuid), ',' ORDER BY o) INTO ids FROM jsonb_array_elements(j->'fotos') WITH ORDINALITY t(e,o);
+ IF ids IS DISTINCT FROM 'T45,T60,S40,S35' THEN RAISE EXCEPTION 'posição manual ignorada: %', ids; END IF;
+
+ -- d) A vitrine "ver todos" continua mostrando tudo (os 4 tênis inclusive).
+ IF (SELECT count(*) FROM campanha_vitrine_itens(ev,'36',200,0))<>8 THEN RAISE EXCEPTION 'vitrine mudou'; END IF;
+
+ -- e) Quem já aceitou e responde de novo ("EU QUERO" na foto) não tem campanha pendente: fica para a equipe.
+ UPDATE campanha_oferta_publico SET quero_at=now() WHERE id=mm;
+ IF (campanha_oferta_texto_pendente('5533988883333', inst)->>'ok')::boolean THEN RAISE EXCEPTION 'resposta depois do aceite reconhecida como novo aceite'; END IF;
+ IF has_function_privilege('authenticated','public.campanha_oferta_tipo(text, text)','EXECUTE') OR has_function_privilege('anon','public.campanha_oferta_tipo(text, text)','EXECUTE') THEN RAISE EXCEPTION 'função de tipo aberta'; END IF;
+ RAISE NOTICE 'OK MISTURA: tipo pela categoria ou pelo nome; máximo 2 por tipo; completa com o que sobrar; posição manual primeiro; vitrine intacta; resposta após aceite fica com a equipe';
 END $$;

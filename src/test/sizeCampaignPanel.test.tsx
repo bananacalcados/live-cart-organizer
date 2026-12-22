@@ -83,7 +83,10 @@ describe("tela Campanha por tamanho", () => {
     expect(await screen.findByText("Oii Maria seu cadastro foi confirmado com o número 34.")).toBeTruthy();
     expect(await screen.findByText("R$ 199,90")).toBeTruthy();
     expect(screen.getByText("R$ 99,95")).toBeTruthy();
-    expect(screen.getByText(/pedido\/ofertas-abc123\/vitrine\?n=34&p=11111111/)).toBeTruthy();
+    // legenda nova: sem link do par, com a chamada para responder na foto
+    expect(document.body.textContent).toContain("Sandália Lia");
+    expect(document.body.textContent).toMatch(/Gostou\? Responde \*?EU QUERO\*? nessa foto/);
+    expect(document.body.textContent).not.toContain("&p=11111111");
     expect(screen.getByText(/Ver todos: https:\/\/checkout\.bananacalcados\.com\.br\/pedido\/ofertas-abc123\/vitrine\?n=34/)).toBeTruthy();
     for (const name of ["campanha_tamanho_salvar", "campanha_tamanho_ligar", "campanha_tamanho_teste"]) expect(h.rpc).not.toHaveBeenCalledWith(name, expect.anything());
   });

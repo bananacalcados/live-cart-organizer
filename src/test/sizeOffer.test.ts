@@ -81,7 +81,7 @@ describe("ofertas por tamanho", () => {
   });
 });
 
-import { classifyOfferText, offerPhotoCaption, offerProductUrl, offerWindowOpen } from "../../supabase/functions/_shared/size-offer";
+import { classifyOfferText, offerCaptionTitle, offerPhotoCaption, offerProductUrl, offerWindowOpen } from "../../supabase/functions/_shared/size-offer";
 
 describe("ofertas por tamanho — fotos no WhatsApp", () => {
   it("resposta escrita: só sim/quero/pode mandar/👍 sozinhos contam", () => {
@@ -89,16 +89,37 @@ describe("ofertas por tamanho — fotos no WhatsApp", () => {
     for (const t of ["", "não", "nao quero", "sim, mas não agora", "quero saber do meu pedido", "ok", "oi", "quanto custa?", "pode", "😍", "sim ".repeat(20)]) expect(classifyOfferText(t)).toBeNull();
   });
 
-  it("legenda mostra nome, número, de/por e o link daquele par", () => {
-    const url = offerProductUrl("ofertas-abc123", "34", PID, "ab12cd");
-    expect(url).toBe(`https://checkout.bananacalcados.com.br/pedido/ofertas-abc123/vitrine?n=34&d=ab12cd&utm_source=disparo&p=${PID}`);
-    const c = offerPhotoCaption({ produto: "BOTA BEIRA RIO FANNY - Preto 34", cor: "Preto", tamanho: "34", preco_cheio: 1239.99, preco_oferta: 120 }, url);
-    expect(c).toBe(`*BOTA BEIRA RIO FANNY*\nPreto · nº 34\nDe ~R$ 1.239,99~ por *R$ 120,00*\n\nComprar: ${url}\nOu responda nesta foto que a gente te atende 💛`);
+  it("EU QUERO na foto é pedido para a equipe, nunca novo aceite da campanha", () => {
+    for (const t of ["EU QUERO", "eu quero", "Eu quero!", "eu quero 😍", "Eu quero sim", "sim eu quero"]) expect(classifyOfferText(t)).toBeNull();
+  });
+
+  it("nome da legenda: sem código, sem cor/número no fim e sem caixa alta", () => {
+    const t = (produto: string, cor: string | null, tamanho: string | null) => offerCaptionTitle({ produto, cor, tamanho });
+    expect(t("7373.122 SAPATO FEMININO MODARE ESTER - 34 - Preto", "Preto", "34")).toBe("Sapato Feminino Modare Ester");
+    expect(t("43759258 -TENIS OLYMPIKUS CITRUS - 34 - Arenito", "Arenito", "34")).toBe("Tenis Olympikus Citrus");
+    expect(t("MI603 BOTA MISSISSIPI ALANA - 34", null, "34")).toBe("Bota Mississipi Alana");
+    expect(t("7211.104 TAMANCO FEMININO MODARE MARINA - Caramelo 34", "Caramelo", "34")).toBe("Tamanco Feminino Modare Marina");
+    expect(t("7211.104 TAMANCO FEMININO MODARE MARINA - Caramelo 34", null, "34")).toBe("Tamanco Feminino Modare Marina");
+    expect(t("626053 SANDALIA DE SALTO FEMININO ULTRACONFORTO THALIA - Off White - 36", "Off White", "36")).toBe("Sandalia de Salto Feminino Ultraconforto Thalia");
+    expect(t("BOTA FEMININA ULTRACONFORTO COURO NAPA GALBANI - 35 / Marfim", "Marfim", "35")).toBe("Bota Feminina Ultraconforto Couro Napa Galbani");
+    expect(t("TÊNIS IMPORTADO NB 1000 BIANCA", "Preto", "34")).toBe("Tênis Importado NB 1000 Bianca");
+    expect(t("7401.104 TENIS ULTRACONFORTO MODARE VITORIA 2 - Avelã 38", "Avela", "38")).toBe("Tenis Ultraconforto Modare Vitoria 2");
+    expect(t("Tênis Importado Slip On Super Star Adidas - Marrom 34", "Marrom", "34")).toBe("Tênis Importado Slip On Super Star Adidas");
+    expect(t("SANDÁLIA FEMININA GIZELE GEOMÉTRICO 5469.138", null, null)).toBe("Sandália Feminina Gizele Geométrico");
+    expect(t("", null, null)).toBe("Produto");
+    // o nome do pedido/vitrine não muda
+    expect(offerTitle({ produto: "7373.122 SAPATO FEMININO MODARE ESTER - Preto 34", cor: "Preto", tamanho: "34" })).toBe("7373.122 SAPATO FEMININO MODARE ESTER");
+  });
+
+  it("legenda curta, sem link: nome limpo, cor · número, de/por e EU QUERO", () => {
+    const c = offerPhotoCaption({ produto: "7373.122 SAPATO MODARE ESTER - 34 - Preto", cor: "Preto", tamanho: "34", preco_cheio: 199.99, preco_oferta: 100 });
+    expect(c).toBe("*Sapato Modare Ester*\nPreto · nº 34\nDe ~R$ 199,99~ por *R$ 100,00* 🔥\n\nGostou? Responde *EU QUERO* nessa foto 💛");
+    expect(c).not.toMatch(/https?:|Comprar/);
   });
 
   it("sem desconto real não inventa preço riscado; teste leva o código do teste", () => {
-    const c = offerPhotoCaption({ produto: "TENIS X", cor: null, tamanho: "34", preco_cheio: 100, preco_oferta: 100 }, "L");
-    expect(c).toContain("Por *R$ 100,00*");
+    const c = offerPhotoCaption({ produto: "TENIS X", cor: null, tamanho: "34", preco_cheio: 100, preco_oferta: 100 });
+    expect(c).toBe("*Tenis X*\nnº 34\nPor *R$ 100,00*\n\nGostou? Responde *EU QUERO* nessa foto 💛");
     expect(c).not.toContain("~");
     expect(offerProductUrl("s", "34", PID, null, "tok")).toBe(`https://checkout.bananacalcados.com.br/pedido/s/vitrine?n=34&p=${PID}&t=tok`);
   });

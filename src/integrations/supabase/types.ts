@@ -36011,6 +36011,10 @@ export type Database = {
         Args: { p_phone: string; p_whatsapp_number_id: string }
         Returns: Json
       }
+      campanha_oferta_tipo: {
+        Args: { p_category: string; p_name: string }
+        Returns: string
+      }
       campanha_tamanho_aceite: {
         Args: { p_dias?: number; p_id: string; p_modo: string; p_qtd?: number }
         Returns: Json

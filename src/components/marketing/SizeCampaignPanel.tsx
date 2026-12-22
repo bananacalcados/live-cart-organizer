@@ -13,7 +13,7 @@ import { toast } from "sonner";
 import { jpegCopyOfWebp } from "@/lib/whatsapp/webpToJpeg";
 import { SizeOfferPanel } from "@/components/events/SizeOfferPanel";
 import {
-  RUN_REASON, RUN_STATUS, WEEK_DAYS, offerLinkMessage, offerPhotoCaption, offerPhotosClosing, offerProductUrl, offerVitrineUrl, previewTemplate, buildTestComponents, buildVariablesConfig, choicesFromConfig, missingVariable, templateProblem, templateSlots,
+  RUN_REASON, RUN_STATUS, WEEK_DAYS, offerLinkMessage, offerPhotoCaption, offerPhotosClosing, offerVitrineUrl, previewTemplate, buildTestComponents, buildVariablesConfig, choicesFromConfig, missingVariable, templateProblem, templateSlots,
   type VarChoice,
 } from "@/lib/marketing/sizeCampaign";
 
@@ -483,7 +483,7 @@ export function SizeCampaignPanel() {
                           {preview.fotos.map((f) => (
                             <div key={f.product_id} className="space-y-2 rounded-md border bg-muted/40 p-2">
                               <img src={f.imagem} alt={f.produto} loading="lazy" className="aspect-square w-full rounded object-cover" />
-                              <WaText text={offerPhotoCaption(f, offerProductUrl(preview.slug, preview.tamanho, f.product_id))} />
+                              <WaText text={offerPhotoCaption(f)} />
                             </div>
                           ))}
                         </div>
