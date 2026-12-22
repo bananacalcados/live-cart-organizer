@@ -58,3 +58,10 @@ describe("Trocar produto", () => {
   it("não libera com diferença paga", () => expect(swapOk({ ...base, diferenca_venda_id: "d" }, "completed")).toBe(false));
   it("libera com diferença ainda não paga", () => expect(swapOk({ ...base, diferenca_venda_id: "d" }, "online_pending")).toBe(true));
 });
+
+describe("crédito pelo valor pago", () => {
+  it("produto de R$ 359,99 pago por R$ 150,00: troca por um de R$ 199,99 cobra R$ 49,99, não gera crédito", () => {
+    // o cartão recebe o item devolvido já com o valor pago conferido no servidor
+    expect(exchangeDifference([{ direcao: "devolvido", valor_unitario: 150, quantidade: 1 }, { direcao: "reposicao", valor_unitario: 199.99, quantidade: 1 }]).diff).toBe(49.99);
+  });
+});

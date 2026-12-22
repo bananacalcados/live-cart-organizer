@@ -44,6 +44,17 @@ const STORE_NAMES: Record<string, string> = {
   "2bd2c08d-321c-47ee-98a9-e27e936818ab": "Site (Online)",
 };
 
+/** Valor pago por unidade do item devolvido (servidor); sem resposta do servidor, o do registro. */
+function returnedUnitPaid(item: { id: string; valor_unitario: number | null }, paid: Record<string, number>) {
+  const v = paid[item.id];
+  return Number.isFinite(v) ? v : Number(item.valor_unitario || 0);
+}
+function returnedPaidLabel(item: { id: string; valor_unitario: number | null }, paid: Record<string, number>) {
+  const full = Number(item.valor_unitario || 0);
+  const p = returnedUnitPaid(item, paid);
+  return Math.abs(full - p) < 0.01 ? `R$ ${full.toFixed(2)}` : `Pago R$ ${p.toFixed(2)} (cheio R$ ${full.toFixed(2)})`;
+}
+
 interface EventRow extends TdEvent {
   customer_name?: string | null;
   order_label?: string | null;
@@ -97,6 +108,7 @@ export function FinalizeExchangePicker({ open, sellerId, sellerName, initialSale
   const [loadingMore, setLoadingMore] = useState(false);
   const [selected, setSelected] = useState<EventRow | null>(null);
   const [devolvidos, setDevolvidos] = useState<ConferRow[]>([]);
+  const [paidUnit, setPaidUnit] = useState<Record<string, number>>({});
   const [reposicoes, setReposicoes] = useState<TdItem[]>([]);
   const [loadingItems, setLoadingItems] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -292,6 +304,13 @@ export function FinalizeExchangePicker({ open, sellerId, sellerName, initialSale
         .eq("troca_devolucao_id", ev.id);
       if (error) throw error;
       const items = (data || []) as TdItem[];
+      // Crédito = valor realmente pago pelo produto (promoção/desconto da venda abatido), conferido no servidor.
+      // Sem essa resposta a tela não abre: nunca cair no preço cheio.
+      const { data: paidRows, error: paidErr } = await (supabase as any).rpc("exchange_returned_paid_items", { p_troca_ids: [ev.id] });
+      if (paidErr) throw paidErr;
+      const paid: Record<string, number> = {};
+      for (const r of (paidRows || []) as any[]) paid[r.item_id] = Number(r.valor_pago);
+      setPaidUnit(paid);
       setDevolvidos(
         items.filter((i) => i.direcao === "devolvido").map((i) => ({
           item: i,
@@ -335,7 +354,7 @@ export function FinalizeExchangePicker({ open, sellerId, sellerName, initialSale
   // Fase 6 — duas camadas de valor
   const valorDevolvido = devolvidos
     .filter((d) => d.confirmado)
-    .reduce((s, d) => s + Number(d.item.valor_unitario || 0) * d.quantidade, 0);
+    .reduce((s, d) => s + returnedUnitPaid(d.item, paidUnit) * d.quantidade, 0);
   const valorReposicao = reposicoes
     .reduce((s, r) => s + Number(r.valor_unitario || 0) * Number(r.quantidade || 1), 0);
   const diferenca = Number((valorReposicao - valorDevolvido).toFixed(2));
@@ -601,7 +620,7 @@ export function FinalizeExchangePicker({ open, sellerId, sellerName, initialSale
                         <div className="min-w-0 flex-1">
                           <p className="text-sm text-pos-white truncate">{d.item.produto_nome || d.item.sku || "Produto"}</p>
                           <p className="text-[10px] text-pos-white/40">
-                            {d.item.sku && `SKU ${d.item.sku} · `}{d.item.tamanho && `Tam ${d.item.tamanho} · `}R$ {Number(d.item.valor_unitario).toFixed(2)}
+                            {d.item.sku && `SKU ${d.item.sku} · `}{d.item.tamanho && `Tam ${d.item.tamanho} · `}{returnedPaidLabel(d.item, paidUnit)}
                           </p>
                         </div>
                         <Input
@@ -662,7 +681,7 @@ export function FinalizeExchangePicker({ open, sellerId, sellerName, initialSale
               <div className="rounded-xl border border-emerald-400/20 bg-pos-white/5 p-3 space-y-2">
                 <p className="text-xs font-semibold text-pos-white/70">Faturamento / crédito</p>
                 <div className="flex items-center justify-between text-[12px] text-pos-white/70">
-                  <span>Valor devolvido</span>
+                  <span>Valor devolvido (o que a cliente pagou pelo produto)</span>
                   <span className="font-mono">R$ {valorDevolvido.toFixed(2)}</span>
                 </div>
                 <div className="flex items-center justify-between text-[12px] text-pos-white/70">

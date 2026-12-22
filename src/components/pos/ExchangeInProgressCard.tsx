@@ -41,6 +41,7 @@ export function ExchangeInProgressCard({ saleId, onChanged }: { saleId: string; 
   const [saving, setSaving] = useState(false);
   const [diffSales, setDiffSales] = useState<Record<string, { status: string; total: number; store_id: string; payment_gateway: string | null }>>({});
   const [linkFor, setLinkFor] = useState<Ex | null>(null);
+  const [paidFailed, setPaidFailed] = useState(false);
   const [manualPaidFor, setManualPaidFor] = useState<Ex | null>(null);
   const [manualMethod, setManualMethod] = useState("PIX");
   const [manualPixKey, setManualPixKey] = useState("");
@@ -53,10 +54,17 @@ export function ExchangeInProgressCard({ saleId, onChanged }: { saleId: string; 
 
   const load = useCallback(async () => {
     const { data } = await supabase.from("trocas_devolucoes")
-      .select("id, codigo_devolucao, tipo, status, pedido_novo_id, voucher_id, gateway_refund_id, created_at, diferenca_venda_id, trocas_devolucoes_itens(direcao, sku, barcode, produto_nome, tamanho, quantidade, valor_unitario)")
+      .select("id, codigo_devolucao, tipo, status, pedido_novo_id, voucher_id, gateway_refund_id, created_at, diferenca_venda_id, trocas_devolucoes_itens(id, direcao, sku, barcode, produto_nome, tamanho, quantidade, valor_unitario)")
       .eq("pedido_original_id", saleId).in("tipo", ["troca", "devolucao"] as any).in("status", OPEN_EXCHANGE_STATUSES as any)
       .order("created_at", { ascending: false }).limit(5);
     const list = (data as any[]) || [];
+    if (list.length) {
+      // Devolvido entra pelo valor pago (desconto da venda abatido), a mesma conta do servidor.
+      const { data: paid, error: paidErr } = await (supabase as any).rpc("exchange_returned_paid_items", { p_troca_ids: list.map((x) => x.id) });
+      setPaidFailed(!!paidErr);
+      const byItem = new Map<string, number>((Array.isArray(paid) ? paid : []).map((r) => [r.item_id, Number(r.valor_pago)]));
+      for (const e of list) for (const i of e.trocas_devolucoes_itens || []) if (byItem.has(i.id)) i.valor_unitario = byItem.get(i.id);
+    }
     setRows(list);
     if (!list.length) return;
     const [{ data: r }, { data: s }] = await Promise.all([
@@ -211,7 +219,10 @@ export function ExchangeInProgressCard({ saleId, onChanged }: { saleId: string; 
             ) : (
               <p className="text-xs mt-1 text-muted-foreground">Nenhum produto da troca adicionado ainda.</p>
             )}
-            {e.pedido_novo_id && (() => {
+            {e.pedido_novo_id && paidFailed && (
+              <p className="text-xs mt-2 font-bold text-destructive">Não consegui conferir o valor pago pela cliente. Feche e abra de novo antes de combinar a diferença.</p>
+            )}
+            {e.pedido_novo_id && !paidFailed && (() => {
               const { dev, rep, diff } = exchangeDifference(e.trocas_devolucoes_itens);
               const ds = e.diferenca_venda_id ? diffSales[e.diferenca_venda_id] : null;
               const paid = isExchangeDifferencePaid(ds?.status);

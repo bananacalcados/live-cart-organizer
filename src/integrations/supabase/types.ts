@@ -37185,6 +37185,15 @@ export type Database = {
         Returns: Json
       }
       exchange_recipient_data: { Args: { p_troca_id: string }; Returns: Json }
+      exchange_returned_paid_items: {
+        Args: { p_troca_ids: string[] }
+        Returns: {
+          item_id: string
+          troca_id: string
+          valor_cheio: number
+          valor_pago: number
+        }[]
+      }
       exchange_reverse_states: {
         Args: { p_replacement_sale_ids?: string[]; p_td_ids?: string[] }
         Returns: {

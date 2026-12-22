@@ -55,7 +55,8 @@ function from(table: string) {
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     from: (table: string) => from(table),
-    rpc: (...args: any[]) => rpc(...args),
+    // A leitura do valor pago é outra chamada; aqui o item devolvido já está pelo valor pago.
+    rpc: (...args: any[]) => args[0] === "exchange_returned_paid_items" ? Promise.resolve({ data: [], error: null }) : rpc(...args),
   },
 }));
 vi.mock("sonner", () => ({ toast: { success: (m: string) => toastOk(m), error: (m: string) => toastErr(m) } }));
