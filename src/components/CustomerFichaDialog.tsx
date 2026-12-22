@@ -25,7 +25,7 @@ import { CustomerActivePrizesBox } from "@/components/prizes/CustomerActivePrize
 import { useEventStore } from "@/stores/eventStore";
 import { useDbOrderStore } from "@/stores/dbOrderStore";
 import type { VoucherWriteResult } from "@/lib/vouchers";
-import { liveStaffCartLink, mergeSelfServiceDraft, selfServiceDraftPhoneKey } from "@/lib/selfServiceStaff";
+import { liveStaffCartLink, loadSelfServiceDraftRow, mergeSelfServiceDraft, selfServiceDraftMatch, selfServiceDraftPhoneKey } from "@/lib/selfServiceStaff";
 import { PurchaseBanControls } from '@/components/chat/PurchaseBanControls';
 import { reuseLiveRegistration } from '@/lib/liveRegistrationGate';
 
@@ -148,6 +148,7 @@ export function CustomerFichaPanel({ order, onClose, className, getPixChannel }:
   }, [order.event_id]);
   const liveCartLink = liveStaffCartLink(event as (typeof event & { operation_mode?: string; self_service_slug?: string }), order.id);
   const lastDraftRef = useRef<Record<string, string> | null>(null);
+  const draftSourceRef = useRef<"order" | "phone" | null>(null);
   const sellerTouchedRef = useRef<Set<string>>(new Set());
   const loadVersionRef = useRef(0);
   useEffect(() => { setLinkMode(liveCartLink ? "live" : "member"); }, [order.id, liveCartLink]);
@@ -269,15 +270,7 @@ export function CustomerFichaPanel({ order, onClose, className, getPixChannel }:
         //    neste momento) tem prioridade sobre o que estava salvo.
         const draftKey = selfServiceDraftPhoneKey(order.customer?.whatsapp || base.whatsapp);
         if (order.event_id && (isRealOrder || draftKey)) {
-          let query = supabase
-            .from("live_selfservice_accesses" as any)
-            .select("form_draft,entered_phone")
-            .eq("event_id", order.event_id);
-          query = isRealOrder ? query.contains("order_ids", [order.id]) : query.eq("phone_key", draftKey);
-          const { data: dr } = await query
-            .order("updated_at", { ascending: false })
-            .limit(1)
-            .maybeSingle();
+          const dr = await loadSelfServiceDraftRow(supabase as any, order.event_id, isRealOrder ? String(order.id) : null, draftKey);
           const draft = (dr as any)?.form_draft as Record<string, string> | null;
           if (!base.whatsapp && (dr as any)?.entered_phone) base.whatsapp = formatBRPhone((dr as any).entered_phone);
           if (draft) {
@@ -320,9 +313,13 @@ export function CustomerFichaPanel({ order, onClose, className, getPixChannel }:
     const eventId = order.event_id;
     const key = selfServiceDraftPhoneKey(order.customer?.whatsapp);
     if (!eventId || (!isRealOrder && !key)) return;
+    draftSourceRef.current = null;
     const applyDraft = (row: any) => {
-      const matches = isRealOrder ? Array.isArray(row?.order_ids) && row.order_ids.includes(order.id) : row?.phone_key === key;
-      if (!matches || !row?.form_draft) return;
+      const match = selfServiceDraftMatch(row, isRealOrder ? String(order.id) : null, key);
+      if (!match || !row?.form_draft) return;
+      // Cadastro ligado ao pedido não é sobrescrito por outro só do telefone.
+      if (match === "phone" && draftSourceRef.current === "order") return;
+      draftSourceRef.current = match;
       const draft = row.form_draft as Record<string, string>;
       setForm((cur) => mergeSelfServiceDraft(cur, draft, DRAFT_KEYS, sellerTouchedRef.current));
       lastDraftRef.current = draft;

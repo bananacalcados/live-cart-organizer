@@ -14,7 +14,7 @@ import { RefundDialog } from "@/components/refunds/RefundDialog";
 import { useCanRefund } from "@/hooks/useCanRefund";
 import type { DbOrder } from "@/types/database";
 import { loadMpSalePayments } from "@/lib/mpSalePayment";
-import { selfServiceDraftPhoneKey } from "@/lib/selfServiceStaff";
+import { loadSelfServiceDraftRow, selfServiceDraftPhoneKey } from "@/lib/selfServiceStaff";
 
 interface Props {
   order: DbOrder;
@@ -75,14 +75,7 @@ export function LiveCustomerHistoryPanel({ order, fallbackPhone, fallbackInstagr
         const draftKey = selfServiceDraftPhoneKey(phone);
         let selfServiceQuery = null as any;
         if (order.event_id && (isRealOrder || draftKey)) {
-          selfServiceQuery = supabase
-            .from("live_selfservice_accesses" as any)
-            .select("form_draft,entered_phone")
-            .eq("event_id", order.event_id);
-          selfServiceQuery = isRealOrder
-            ? selfServiceQuery.contains("order_ids", [order.id])
-            : selfServiceQuery.eq("phone_key", draftKey);
-          selfServiceQuery = selfServiceQuery.order("updated_at", { ascending: false }).limit(1).maybeSingle();
+          selfServiceQuery = loadSelfServiceDraftRow(supabase as any, order.event_id, isRealOrder ? String(order.id) : null, draftKey).then((data) => ({ data }));
         }
 
         // Cadastro unificado (CRM) — mesma fonte que a Ficha usa no passo 3.
