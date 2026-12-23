@@ -12,6 +12,58 @@ interface ShownData { show_codes: boolean; current: ShownItem | null; previous: 
 const brl = (v?: number) => (v == null ? "" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
 interface Alert { key: number; text: string; duration: number; tone?: "expired" }
 
+/** Ajusta apenas os dois destaques à largura útil, sem alterar a fonte salva do bloco. */
+function CurrentShownProduct({ item, sizingKey }: { item: ShownItem; sizingKey: string }) {
+  const contentRef = useRef<HTMLDivElement>(null);
+  const codeMeasureRef = useRef<HTMLDivElement>(null);
+  const priceMeasureRef = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState(1);
+  const price = item.offer_price ?? item.sale_price;
+  const priceNumber = price == null ? "" : Number(price).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+    let disposed = false;
+    const measure = () => {
+      if (disposed) return;
+      const naturalWidth = Math.max(codeMeasureRef.current?.scrollWidth || 0, priceMeasureRef.current?.scrollWidth || 0);
+      const next = naturalWidth > 0 ? Math.min(1, Math.max(0, content.clientWidth - 2) / naturalWidth) : 1;
+      setFit((previous) => Math.abs(previous - next) < 0.001 ? previous : next);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(content);
+    document.fonts.ready.then(measure);
+    document.fonts.addEventListener("loadingdone", measure);
+    return () => { disposed = true; observer.disconnect(); document.fonts.removeEventListener("loadingdone", measure); };
+  }, [item.code, priceNumber, item.offer_price, sizingKey]);
+
+  const priceLine = (ratio: number) => (
+    <span style={{ display: "inline-flex", alignItems: "baseline", gap: `${0.12 * ratio}em`, whiteSpace: "nowrap", width: "max-content" }}>
+      <span className="font-bold" style={{ fontSize: `${0.9 * ratio}em` }}>{item.offer_price != null ? "Por R$" : "R$"}</span>
+      <span className="font-black" data-shown-price-number style={{ fontSize: `${2.2 * ratio}em` }}>{priceNumber}</span>
+    </span>
+  );
+
+  return (
+    <div ref={contentRef} className="relative min-w-0" style={{ overflow: "hidden" }}>
+      <div aria-hidden="true" style={{ position: "absolute", visibility: "hidden", pointerEvents: "none", left: 0, top: 0 }}>
+        <div ref={codeMeasureRef} className="font-black tracking-wide" style={{ fontSize: "2.2em", whiteSpace: "nowrap", width: "max-content" }}>{item.code}</div>
+        {price != null && <div ref={priceMeasureRef} style={{ width: "max-content" }}>{priceLine(1)}</div>}
+      </div>
+      <div className="font-black tracking-wide" data-shown-product-code style={{ fontSize: `${2.2 * fit}em`, whiteSpace: "nowrap" }}>{item.code}</div>
+      <div className="font-bold" style={{ fontSize: "0.75em", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", textOverflow: "ellipsis" }}>{item.product_name}</div>
+      {item.color && <div style={{ fontSize: "0.65em" }}>{item.color}</div>}
+      {price != null && <div className="mt-[0.15em]">
+        {item.offer_price != null && <div className="font-bold line-through opacity-80" style={{ fontSize: "0.6em" }}>De {brl(item.sale_price)}</div>}
+        <div data-shown-price-line>{priceLine(fit)}</div>
+      </div>}
+      {!!item.interest_free_installments && <div className="font-bold" style={{ fontSize: "0.6em" }}>em até {item.interest_free_installments}x sem juros</div>}
+      {item.free_shipping && <div className="font-extrabold" style={{ fontSize: "0.7em" }}>FRETE GRÁTIS</div>}
+    </div>
+  );
+}
+
 /**
  * Overlay da Live para o OBS (1080x1920, fundo transparente).
  * Lê SOMENTE a função overlay_pull (a cada 2 s). Nenhuma outra consulta.
@@ -401,17 +453,7 @@ export default function LiveOverlay() {
           <div className="flex flex-col gap-[0.25em]">
             {shouldShowCurrentShownProduct(shown.show_codes, shown.current) && shown.current && (
               <OverlayPanel key={shown.current.code + (shown.current.shown_at || "")} blockKey="shown_product" styles={config.styles} align={config.layout.shown_product.align} className="animate-in fade-in zoom-in-95 duration-500" style={{ lineHeight: 1.1 }}>
-                <div className="font-black tracking-wide" style={{ fontSize: "2.2em", whiteSpace: "nowrap" }}>{shown.current.code}</div>
-                <div className="font-bold" style={{ fontSize: "0.6em" }}>{shown.current.product_name}</div>
-                {shown.current.color && <div style={{ fontSize: "0.5em" }}>{shown.current.color}</div>}
-                {shown.current.offer_price != null ? (
-                  <div className="mt-[0.15em]">
-                    <div className="font-bold line-through opacity-80" style={{ fontSize: "0.42em" }}>De {brl(shown.current.sale_price)}</div>
-                    <div className="font-extrabold" style={{ fontSize: "0.75em" }}>Por {brl(shown.current.offer_price)}</div>
-                  </div>
-                ) : shown.current.sale_price != null && <div className="font-extrabold mt-[0.15em]" style={{ fontSize: "0.75em" }}>{brl(shown.current.sale_price)}</div>}
-                {!!shown.current.interest_free_installments && <div className="font-bold" style={{ fontSize: "0.42em" }}>em até {shown.current.interest_free_installments}x sem juros</div>}
-                {shown.current.free_shipping && <div className="font-extrabold" style={{ fontSize: "0.48em" }}>FRETE GRÁTIS</div>}
+                <CurrentShownProduct item={shown.current} sizingKey={`${config.layout.shown_product.font_size}:${JSON.stringify(config.styles.shown_product)}`} />
               </OverlayPanel>
             )}
             {shown.show_codes && shown.previous.filter((p) => p.code !== shown.current?.code).slice(0, 8).map((p) => (
