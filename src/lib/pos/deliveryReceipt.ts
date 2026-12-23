@@ -168,7 +168,21 @@ export function buildDeliveryReceiptHtml(d: DeliveryReceiptData): string {
 }
 
 /** Imprime sem abrir aba nova, para não depender de permissão de pop-up depois de finalizar. */
-export function printDeliveryReceipt(data: DeliveryReceiptData): void {
+/**
+ * Imprime o comprovante. No computador usa um quadro escondido; no celular (ownWindow) abre o comprovante
+ * numa aba própria, porque o navegador do celular imprimiria a tela inteira do PDV em vez do comprovante.
+ * Com ownWindow, chame a partir de um toque da pessoa (senão o navegador bloqueia a aba).
+ */
+export function printDeliveryReceipt(data: DeliveryReceiptData, options: { ownWindow?: boolean } = {}): void {
+  if (options.ownWindow) {
+    const tab = window.open("", "_blank");
+    if (!tab) throw new Error("O navegador bloqueou a aba do comprovante. Libere as janelas deste site e toque de novo.");
+    tab.document.open();
+    tab.document.write(buildDeliveryReceiptHtml(data));
+    tab.document.close();
+    setTimeout(() => { tab.focus(); tab.print(); }, 300);
+    return;
+  }
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
   frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";

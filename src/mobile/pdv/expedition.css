@@ -13,6 +13,7 @@ body:has(.mobile-expedition-workspace) [role="dialog"] {
   transform: none;
   border-radius: 0;
   overflow-y: auto;
+  align-content: start;
   padding: 20px 16px calc(24px + env(safe-area-inset-bottom));
 }
 body:has(.mobile-expedition-workspace) [role="dialog"] button { white-space: normal; }

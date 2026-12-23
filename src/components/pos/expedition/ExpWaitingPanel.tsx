@@ -207,7 +207,7 @@ export function ExpWaitingPanel({ storeId, onRefresh, reloadKey, packagesBySale,
           <div key={l.key} className="rounded-xl bg-pos-card border-2 border-amber-500/50 p-4">
             <div className="flex items-start gap-3 flex-wrap">
               {photos.enabled && <ItemPhotoThumb photo={photos.get(itemPhotoKey(l))} size={48} alt={l.product_name || ""} />}
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[12rem] flex-1">
                 <p className="text-xl font-black text-pos-text">{l.product_name}</p>
                 <p className="text-base font-semibold text-pos-muted-text">
                   {[l.variant_name, l.size && `Tam ${l.size}`, l.sku, l.barcode].filter(Boolean).join(" • ")}

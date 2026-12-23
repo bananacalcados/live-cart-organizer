@@ -8,7 +8,7 @@ import {
 } from "@/lib/pos/deliveryReceipt";
 
 /** Concluídos: reimprimir o comprovante de retirada/entrega e anexar a foto do documento assinado. */
-export function ExpDeliveryReceiptActions({ order, storeName, onChanged }: { order: ExpOrder; storeName?: string; onChanged?: () => void }) {
+export function ExpDeliveryReceiptActions({ order, storeName, onChanged, ownWindow }: { order: ExpOrder; storeName?: string; onChanged?: () => void; /** Celular: comprovante abre numa aba própria para imprimir. */ ownWindow?: boolean }) {
   const kind = deliveryReceiptKind(order);
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -18,7 +18,7 @@ export function ExpDeliveryReceiptActions({ order, storeName, onChanged }: { ord
   const saleIds = order.group_order_ids?.length ? order.group_order_ids : [order.id];
 
   const print = () => {
-    try { printDeliveryReceipt(deliveryReceiptFromOrder(order, kind, { storeName })); }
+    try { printDeliveryReceipt(deliveryReceiptFromOrder(order, kind, { storeName }), { ownWindow }); }
     catch (e: any) { toast.error(e.message || "Erro ao imprimir o comprovante"); }
   };
   const upload = async (file?: File | null) => {

@@ -36,6 +36,9 @@ import { ShippingNotesBlock, useShippingAlertGate } from "@/components/pos/exped
 import { type ShippingNote, alertNotes, alertsOfOrders, buildShippingNotes } from "@/lib/pos/shippingAlert";
 import { MobilePdvCamera } from "./MobilePdvCamera";
 import { fullVersionUrl } from "./sections";
+import { MobilePickingScan, MobileReceiptDone, MobileUndoUnify, MobileWaiting, UnifiedBadge } from "./MobileExpeditionStages";
+import { ExpDeliveryReceiptActions } from "@/components/pos/expedition/ExpDeliveryReceiptActions";
+import { deliveryReceiptFromOrder, deliveryReceiptKind, type DeliveryReceiptData } from "@/lib/pos/deliveryReceipt";
 import { setPdvDesktopPreference } from "./redirect";
 
 function FullExpedition({ label = "Versão completa" }: { label?: string }) {
@@ -66,7 +69,7 @@ function ExchangeBadge({ order }: { order: MobileExpOrder }) {
   return <Badge variant={arrived ? "secondary" : "destructive"} className={arrived ? "h-auto whitespace-normal rounded-lg bg-emerald-400 text-black hover:bg-emerald-400" : "h-auto whitespace-normal rounded-lg"}>{arrived ? "📦 " : ""}TROCA {order.exchangeLock.code}{order.exchangeLock.reason ? ` — ${order.exchangeLock.reason}` : ""}</Badge>;
 }
 
-function MobileConference({ order, userId, onClose, onRefresh }: { order: MobileExpOrder; userId: string; onClose: () => void; onRefresh: () => void }) {
+function MobileConference({ order, userId, onClose, onRefresh, onReceipt }: { order: MobileExpOrder; userId: string; onClose: () => void; onRefresh: () => void; onReceipt: (receipt: DeliveryReceiptData, partial: boolean) => void }) {
   const outbox = useExpeditionOutbox(order, userId);
   const [code, setCode] = useState("");
   const [camera, setCamera] = useState(false);
@@ -116,6 +119,9 @@ function MobileConference({ order, userId, onClose, onRefresh }: { order: Mobile
       const result = await finishExpeditionGuarded(order, Object.fromEntries(order.items.map(item => [item.id, { scanned: true, feet_ok: !!checks[item.id]?.feet_ok, has_defect: !!checks[item.id]?.has_defect }])), shipping, confirm);
       if (!result) return;
       outbox.reset(); toast.success(result.allCompleted ? "Expedição concluída" : "Envio parcial registrado; o restante continua aguardando, sem rastreio"); onRefresh(); onClose();
+      // Retirada na loja e mototaxista: sai o comprovante para a cliente assinar (igual ao computador).
+      const receiptKind = deliveryReceiptKind(order, shipping.carrier);
+      if (receiptKind) onReceipt(deliveryReceiptFromOrder({ ...order, shipping_address: { ...order.shipping_address, ...mobileOrderAddress(order) } }, receiptKind, { courierName: shipping.courier, deliveryDate: new Date().toISOString() }), !result.allCompleted);
     } catch (failure) { toast.error(failure instanceof Error ? failure.message : (failure as { message?: string })?.message || "Erro ao concluir"); onRefresh(); onClose(); }
     finally { finishLock.current = false; setBusy(false); }
   };
@@ -183,6 +189,7 @@ function MobileOrderDetail({ order, onClose, onSaved, onConference }: { order: M
     <div className="flex flex-wrap items-center gap-2"><ShippingBadge order={order} /><Badge variant="outline">{originLabel(order)}</Badge></div>
     <ExchangeBadge order={order} />
     <PartialBadge order={order} />
+    <UnifiedBadge order={order} />
     <DataStatus order={order} />
     {!!order.packages?.length && <PackageHistory packages={order.packages} remaining={order.expedition_stage === "concluido" ? [] : remainingItems(order.items)} remainingReady={order.expedition_stage === "conferencia"} />}
     <div className="divide-y rounded-lg border px-3">
@@ -195,6 +202,8 @@ function MobileOrderDetail({ order, onClose, onSaved, onConference }: { order: M
     <ul className="space-y-2">{order.items.map(item => <li key={item.id} className="flex items-center gap-3"><ItemPhotoThumb photo={photos.get(itemPhotoKey(item))} size={56} alt={item.product_name || "Item"} /><div className="min-w-0 flex-1"><p className="break-words text-sm font-semibold">{item.product_name}</p><p className="text-xs text-muted-foreground">{item.variant_name} · {item.size} · {item.quantity} par(es)</p></div></li>)}</ul>
     <Button className="h-12 w-full" onClick={() => setEditing(true)}><Pencil className="mr-2 h-5 w-5" />Editar dados do pedido</Button>
     {onConference && <Button variant="outline" className="h-12 w-full" onClick={onConference}><ScanBarcode className="mr-2 h-5 w-5" />Conferir pedido</Button>}
+    <MobileUndoUnify order={order} onDone={() => { onSaved(); onClose(); }} />
+    {order.expedition_stage === "concluido" && <div className="flex flex-col gap-2" aria-label="Comprovante de retirada ou entrega"><ExpDeliveryReceiptActions order={{ ...order, shipping_address: { ...order.shipping_address, ...a } }} storeName={order.pickup_store_name || order.store_name || undefined} onChanged={onSaved} ownWindow /></div>}
     <MobileExpeditionDocuments order={order} packagesSent={order.packages?.length ? order.packages[order.packages.length - 1].seq : 0} guard={(action) => alertGate.ask(order.shipNotes || [], action)} />
     {editing && <ExpOrderEditDialog order={{ ...order, shipping_address: { ...order.shipping_address, ...a } }} storeId={order.store_id} open={editing} onOpenChange={value => !value && setEditing(false)} onSaved={() => { setEditing(false); onSaved(); }} />}
   </section>;
@@ -218,6 +227,7 @@ export function MobileExpedition({ storeId: _userStore }: { storeId: string }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkResult, setBulkResult] = useState<{ ok: number; failed: { name: string; reason: string }[] } | null>(null);
+  const [receiptDone, setReceiptDone] = useState<{ receipt: DeliveryReceiptData; partial: boolean } | null>(null);
   useEffect(() => { const timer = setTimeout(() => { setServerSearch(search.trim()); setOffset(0); }, 400); return () => clearTimeout(timer); }, [search]);
   useEffect(() => { setPicked(new Set()); }, [stage, store, shipping, origin, serverSearch, offset]);
   const stores = useQuery({ queryKey: ["mobile-pdv-stores"], staleTime: 600_000, queryFn: async () => {
@@ -285,7 +295,8 @@ export function MobileExpedition({ storeId: _userStore }: { storeId: string }) {
   const detail = list.find(order => order.id === detailId);
   const storeEvents = (store === "all" ? (stores.data || []).map(item => item.id) : [store]).map(id => <StoreEvents key={id} storeId={id} refresh={refresh} />);
   const currentConference = conference ? list.find(o => o.id === conference.id) || conference : null;
-  if (currentConference && userId) return <div className="mobile-expedition-workspace">{storeEvents}<MobileConference key={`${currentConference.id}:${currentConference.updated_at || currentConference.expedition_stage}`} order={currentConference} userId={userId} onClose={() => setConference(null)} onRefresh={refresh} /></div>;
+  if (receiptDone) return <div className="mobile-expedition-workspace">{storeEvents}<MobileReceiptDone receipt={receiptDone.receipt} partial={receiptDone.partial} onClose={() => setReceiptDone(null)} /></div>;
+  if (currentConference && userId) return <div className="mobile-expedition-workspace">{storeEvents}<MobileConference key={`${currentConference.id}:${currentConference.updated_at || currentConference.expedition_stage}`} order={currentConference} userId={userId} onClose={() => setConference(null)} onRefresh={refresh} onReceipt={(receipt, partial) => setReceiptDone({ receipt, partial })} /></div>;
   if (detail) return <div className="mobile-expedition-workspace">{storeEvents}<MobileOrderDetail order={detail} onClose={() => setDetailId("")} onSaved={refresh} onConference={stage === "conferencia" && userId ? () => void openConference(detail) : undefined} />{alertGate.dialog}</div>;
   return <div className={`mobile-expedition-workspace space-y-3 ${selecting ? "pb-24" : ""}`}>
     {storeEvents}{alertGate.dialog}
@@ -300,6 +311,9 @@ export function MobileExpedition({ storeId: _userStore }: { storeId: string }) {
       {selecting && <Button variant="outline" className="h-11 flex-1" disabled={!eligible.length} onClick={() => setPicked(picked.size === eligible.length ? new Set() : new Set(eligible.map(order => order.id)))}>{picked.size === eligible.length && eligible.length ? "Desmarcar todos" : `Selecionar todos (${eligible.length})`}</Button>}
     </div>}
     {bulkResult && <div role="status" className="space-y-1 rounded-lg border p-3 text-sm"><div className="flex items-start justify-between gap-2"><p className="font-semibold">{bulkResult.ok} pedido(s) avançaram{bulkResult.failed.length ? ` · ${bulkResult.failed.length} não avançaram` : ""}</p><Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" aria-label="Fechar resultado" onClick={() => setBulkResult(null)}><X className="h-4 w-4" /></Button></div>{bulkResult.failed.map((item, index) => <p key={index} className="break-words text-destructive">{item.name}: {item.reason}</p>)}</div>}
+    {stage === "separacao" && !selecting && <MobilePickingScan store={store} shipping={shipping} origin={origin} page={list} pageIsWholeQueue={orders.isSuccess && offset === 0 && !serverSearch && list.length < 50} ask={alertGate.ask} onRefresh={refresh} />}
+    {stage === "aguardando" && !selecting && <MobileWaiting store={store} list={list} ask={alertGate.ask} onRefresh={refresh} reloadKey={orders.dataUpdatedAt} />}
+    {stage === "aguardando" && !selecting && list.length > 0 && <h2 className="pt-2 text-base font-bold">Pedidos com pares aguardando</h2>}
     {orders.isPending && <Loader2 className="mx-auto h-8 w-8 animate-spin" />}
     {(orders.isError || counts.isError) && <p role="alert" className="text-sm text-destructive">Não consegui carregar a fila. Tente atualizar.</p>}
     {orders.data?.length === 0 && <div className="py-10 text-center text-muted-foreground"><Package className="mx-auto mb-2 h-10 w-10" /><p>Nenhum pedido nesta etapa</p></div>}
@@ -312,6 +326,7 @@ export function MobileExpedition({ storeId: _userStore }: { storeId: string }) {
           <h2 className="break-words font-bold">{order.customer_name || "Cliente"}</h2>
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground"><span className="font-semibold text-foreground">{originLabel(order)}</span>{order.seller_label && <span>Vend.: {order.seller_label}</span>}<span>#{order.id.slice(0, 8).toUpperCase()}</span><span>{new Date(order.created_at).toLocaleDateString("pt-BR")}</span></div>
           <PartialBadge order={order} />
+          <UnifiedBadge order={order} />
           <DataStatus order={order} />
           <ExchangeBadge order={order} />
           {mobileAddressLine(order) && <p className="break-words text-xs text-muted-foreground">{mobileAddressLine(order)}</p>}

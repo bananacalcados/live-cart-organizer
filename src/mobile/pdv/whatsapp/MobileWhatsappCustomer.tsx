@@ -17,6 +17,8 @@ import { useIsAdmin } from '@/hooks/useIsAdmin';
 import { getSalePaymentState } from '@/lib/salePaymentState';
 import { getShipmentTracking,publicTrackingUrl } from '@/lib/shipmentTracking';
 import type { ExchangeRecord } from '@/hooks/useExchangeRegistry';
+import { loadShipmentPackages } from '@/lib/pos/salePackages';
+import { OrderShipments } from '@/components/pos/OrderShipments';
 import type { PosSendProvider } from '@/lib/pos/posWhatsappSend';
 import type { MobileConversation } from '@/lib/chat/mobileWhatsappReads';
 import type { AttemptPayload } from '@/lib/chat/mobileSendAttempt';
@@ -25,7 +27,7 @@ import { useSaleExchanges } from '@/hooks/useSaleExchanges';
 import { MobileExchangeTag, MobileSaleExchanges } from './MobileSaleExchanges';
 import { PurchaseBanControls } from '@/components/chat/PurchaseBanControls';
 const brl=(v:number|null)=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
-const SALE_COLUMNS='id,created_at,status,paid_at,total,payment_link,payment_gateway,source_order_id,external_order_id,sale_type,customer_name,customer_phone,customer_cpf,customer_email,customer_unified_id,mercadopago_payment_id,expedition_stage,shipped_at';
+const SALE_COLUMNS='id,created_at,status,paid_at,total,payment_link,payment_gateway,source_order_id,external_order_id,sale_type,customer_name,customer_phone,customer_cpf,customer_email,customer_unified_id,mercadopago_payment_id,expedition_stage,shipped_at,tracking_code';
 export function MobileWhatsappCustomer({target,customerPhone,sellerId,sellerName,provider,send,action='cliente',saleId}:{target:MobileConversation;customerPhone?:string|null;sellerId:string|null;sellerName:string|null;provider:PosSendProvider;send:(p:AttemptPayload)=>Promise<boolean>;action?:string;saleId?:string}){
  const navigate=useNavigate();
  // Direct do Instagram: dados da cliente vêm do WhatsApp vinculado (mesma regra do computador).
@@ -63,12 +65,18 @@ export function MobileWhatsappCustomer({target,customerPhone,sellerId,sellerName
   <ul className="divide-y">{items.map(i=><li key={i.id} className="py-3"><strong>{i.product_name}</strong><p className="text-sm">{i.variant_name} · {i.size} · {i.quantity} par(es)</p></li>)}</ul>
   {sale.data.payment_link&&<div className="space-y-2"><Button asChild variant="outline" className="h-12 w-full"><a href={sale.data.payment_link} target="_blank" rel="noopener noreferrer">Ver link de pagamento</a></Button><div className="flex gap-2"><Button variant="outline" className="h-12 flex-1" onClick={()=>void navigator.clipboard.writeText(sale.data?.payment_link||'').then(()=>toast.success('Link copiado'))}><Copy className="mr-2 h-4 w-4"/>Copiar</Button><Button className="h-12 flex-1" onClick={()=>void send({text:sale.data?.payment_link||''})}><Send className="mr-2 h-4 w-4"/>Reenviar link</Button></div></div>}
   <MobileSaleExchanges rows={saleEx.bySale.get(saleId)} loading={saleEx.isLoading&&saleEx.fetchStatus!=='idle'}/>
+  <MobileSalePackages saleId={saleId} trackingCode={sale.data.tracking_code} items={items.map(i=>({id:i.id,name:i.product_name||'Produto',variant:i.variant_name||undefined,size:i.size||undefined,quantity:i.quantity}))}/>
   <MobileSaleTracking saleId={saleId} send={send}/>
   {getSalePaymentState(sale.data)==='paid'&&<CustomerOrderActions saleId={saleId} saleLabel={sale.data.external_order_id||saleId.slice(0,8)} saleTotal={sale.data.total} hasMpPayment={!!sale.data.mercadopago_payment_id} sellerId={sellerId} sellerName={sellerName} customer={{name:data?.name||target.customer_name,phone:cp||target.phone,cpf:data?.cpf,email:data?.email,unifiedId:data?.id}} exchanges={exchanges.data||[]} chargebacks={[]} onChanged={refresh} sendVia={provider} selectedNumberId={target.whatsapp_number_id}/>}
   {canRefund&&sale.data.payment_gateway&&!sale.data.mercadopago_payment_id&&<RefundDialog source="pos_sale" sourceId={saleId} label={sale.data.external_order_id||saleId.slice(0,8)} customerName={target.customer_name} onDone={refresh}/>}
  </>:<p role="alert">Pedido não encontrado nesta conversa.</p>}</div>;
  if(action==='pedidos')return <div className="space-y-3"><h2 className="text-lg font-bold">Pedidos e compras</h2>{sales.isLoading&&<Loader2 className="animate-spin"/>}{sales.isError&&<p role="alert">Não consegui carregar os pedidos.</p>}{(sales.data||[]).map(s=><Button asChild key={s.id} variant="outline" className="h-auto min-h-20 w-full justify-between p-3 text-left"><Link to={`${base}/pedidos/${s.id}`}><span><strong className="block">{s.external_order_id||s.id.slice(0,8)}</strong><span className="block text-sm">{new Date(s.created_at).toLocaleDateString('pt-BR')} · {brl(s.total)} · {getSalePaymentState(s)==='unpaid'?'Não pago':'Pago'}</span><MobileExchangeTag rows={saleEx.bySale.get(s.id)}/></span><ArrowRight className="h-5 w-5 shrink-0"/></Link></Button>)}{sales.data?.length===50&&<Button variant="outline" className="h-12 w-full" onClick={()=>setOffset(o=>o+50)}>Próxima página</Button>}{offset>0&&<Button variant="outline" className="h-12 w-full" onClick={()=>setOffset(o=>Math.max(0,o-50))}>Página anterior</Button>}<MobileLiveOrders phone={target.phone} send={send}/></div>;
   return <div className="space-y-3"><PurchaseBanControls identity={{ phone: cp||target.phone, unified_id: data?.id }}/>{[['ficha','Ficha',User],['pedidos','Pedidos, compras, troca e rastreio',Package],['cashback','Cashback',Coins],['link-troca','Gerar link de troca',ArrowLeftRight],['link-devolucao','Gerar link de devolução',Undo2],...(canRefund?[['estornos','Estornos',Truck]]:[])].map(([id,label,Icon])=>{const I=Icon as typeof User;return <Button key={String(id)} variant="outline" className="h-14 w-full justify-start gap-3" onClick={()=>navigate(`${base}/${id}`)}><I className="h-5 w-5"/>{String(label)}</Button>;})}</div>;
+}
+/** Pacotes numerados do pedido, cada um com o próprio rastreio (mesmo quadro do computador): 1 leitura ao abrir o pedido. */
+function MobileSalePackages({saleId,trackingCode,items}:{saleId:string;trackingCode?:string|null;items:{id?:string;name:string;variant?:string;size?:string;quantity?:number}[]}){
+ const packages=useQuery({queryKey:['m-wa-packages',saleId],queryFn:()=>loadShipmentPackages([saleId])});
+ return <div className="text-sm [&_section]:text-sm [&_div]:text-sm"><OrderShipments items={items} trackingCode={trackingCode} packages={packages.data?.[saleId]||[]} failed={packages.isError}/></div>;
 }
 function MobileSaleTracking({saleId,send}:{saleId:string;send:(p:AttemptPayload)=>Promise<boolean>}){
  const info=useQuery({queryKey:['m-wa-tracking',saleId],queryFn:()=>getShipmentTracking(saleId)});

@@ -10,10 +10,14 @@ import { expeditionQueueRank } from './maximumPriority';
 
 interface Result { status: string; remaining: number; moved: number; product_name?: string; variant_name?: string; size?: string }
 interface Job { code: string; action: 'scan' | 'missing'; id: string; ids: string[] }
-interface Props { orders: ExpOrder[]; onRefresh: () => void; guard?: (ids: string[], action: string) => Promise<boolean> }
+interface Props { orders: ExpOrder[]; onRefresh: () => void; guard?: (ids: string[], action: string) => Promise<boolean>;
+  /** Celular: leitor pela câmera. Cada leitura entra na mesma fila do Enter (1 par por leitura). */
+  renderCamera?: (onScan: (code: string) => void) => React.ReactNode;
+  /** Onde o bipe procura; no celular é a fila inteira, não só a página aberta. */
+  scopeHint?: string }
 
 /** Fila local serial: cada Enter é um par. A reexecução de uma falha conserva a chave, nunca soma duas vezes. */
-export function ExpGeneralPickingScan({ orders, onRefresh, guard }: Props) {
+export function ExpGeneralPickingScan({ orders, onRefresh, guard, renderCamera, scopeHint = 'A busca considera os pedidos desta lista.' }: Props) {
   const [code, setCode] = useState('');
   const [session, setSession] = useState<{ code: string; ids: string[]; result: Result } | null>(null);
   const sessionRef = useRef<typeof session>(null);
@@ -59,10 +63,10 @@ export function ExpGeneralPickingScan({ orders, onRefresh, guard }: Props) {
     if (!sessionRef.current && !failedRef.current) finish();
     else modalField.current?.focus();
   };
-  const submit = (action: Job['action'] = 'scan') => {
+  const submit = (action: Job['action'] = 'scan', read?: string) => {
     if (failedRef.current) return;
     const current = sessionRef.current;
-    const raw = action === 'missing' ? current?.code : code.trim();
+    const raw = action === 'missing' ? current?.code : (read ?? code).trim();
     if (!raw) return;
     if (current && raw.replace(/\s/g,'').toUpperCase() !== current.code.replace(/\s/g,'').toUpperCase()) {
       toast.error('Bipe o mesmo produto desta janela ou feche para separar outro.'); setCode(''); return;
@@ -77,10 +81,13 @@ export function ExpGeneralPickingScan({ orders, onRefresh, guard }: Props) {
     queue.current.unshift(failedRef.current); failedRef.current = null; setFailed(null); void drain();
   };
   const fieldProps = { value: code, onChange: (e: React.ChangeEvent<HTMLInputElement>) => setCode(e.target.value), onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }, disabled: !!failed };
+  // Uma câmera só: fora da janela enquanto não há pares faltando, dentro dela depois.
+  const camera = renderCamera?.((read) => submit('scan', read));
   return <div className="rounded-lg border-2 border-exp-pick p-4 space-y-2">
     <Label htmlFor="general-picking-code" className="text-lg font-black">Bipagem geral da Separação</Label>
     <div className="flex gap-2"><Input id="general-picking-code" ref={field} placeholder="Bipe o código da caixa e pressione Enter" {...fieldProps} /><Button disabled={!!failed} onClick={() => submit()}>Separar par</Button></div>
-    <p className="text-sm text-pos-muted-text">Cada bipe separa 1 par. Na Conferência, bipe a caixa de novo. A busca considera os pedidos desta lista.</p>
+    {!session && camera}
+    <p className="text-sm text-pos-muted-text">Cada bipe separa 1 par. Na Conferência, bipe a caixa de novo. {scopeHint}</p>
     {busy && <p role="status">Confirmando bipagem…</p>}
     {failed && <div role="alert">Bipe não confirmado — não conte outro par ainda. <Button onClick={retry}>Tentar de novo o mesmo bipe</Button></div>}
     <Dialog open={!!session} onOpenChange={open => { if (!open && !running.current && !failedRef.current) finish(); }}>
@@ -89,6 +96,7 @@ export function ExpGeneralPickingScan({ orders, onRefresh, guard }: Props) {
         <DialogDescription>O par bipado já foi para a Conferência. Bipe os próximos ou informe que só tem os separados.</DialogDescription>
         <Label htmlFor="remaining-picking-code">Bipar mais um par</Label>
         <Input id="remaining-picking-code" ref={modalField} autoFocus {...fieldProps} />
+        {session && camera}
         {failed && <Button onClick={retry}>Tentar de novo o mesmo bipe</Button>}
         <Button disabled={busy || !!failed} onClick={() => submit('missing')}>Só tenho os pares bipados</Button>
         <Button variant="outline" disabled={busy || !!failed} onClick={finish}>Continuar depois, sem marcar falta</Button>
