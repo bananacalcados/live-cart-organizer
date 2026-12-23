@@ -3550,6 +3550,13 @@
       "when": 1798046680214,
       "tag": "0506_live_customer_phones",
       "breakpoints": true
+    },
+    {
+      "idx": 507,
+      "version": "7",
+      "when": 1798048914781,
+      "tag": "0507_expedition_delivery_receipt",
+      "breakpoints": true
     }
   ]
 }

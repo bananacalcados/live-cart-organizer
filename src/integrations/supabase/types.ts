@@ -23329,6 +23329,9 @@ export type Database = {
           delivery_days: string | null
           delivery_payment_method: string | null
           delivery_payment_received_at: string | null
+          delivery_receipt_at: string | null
+          delivery_receipt_by: string | null
+          delivery_receipt_path: string | null
           discount: number
           event_id: string | null
           expected_payment_method: string | null
@@ -23451,6 +23454,9 @@ export type Database = {
           delivery_days?: string | null
           delivery_payment_method?: string | null
           delivery_payment_received_at?: string | null
+          delivery_receipt_at?: string | null
+          delivery_receipt_by?: string | null
+          delivery_receipt_path?: string | null
           discount?: number
           event_id?: string | null
           expected_payment_method?: string | null
@@ -23570,6 +23576,9 @@ export type Database = {
           delivery_days?: string | null
           delivery_payment_method?: string | null
           delivery_payment_received_at?: string | null
+          delivery_receipt_at?: string | null
+          delivery_receipt_by?: string | null
+          delivery_receipt_path?: string | null
           discount?: number
           event_id?: string | null
           expected_payment_method?: string | null
@@ -37327,6 +37336,10 @@ export type Database = {
         Returns: Json
       }
       expedition_scan_pending: { Args: { p_sale_ids: string[] }; Returns: Json }
+      expedition_set_delivery_receipt: {
+        Args: { p_path: string; p_sale_ids: string[] }
+        Returns: number
+      }
       expedition_set_shipping_note: {
         Args: { p_note: string; p_sale_id: string }
         Returns: Json

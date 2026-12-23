@@ -61,6 +61,7 @@ import { countChargebacksNeedingAction } from "@/lib/chargebacks";
 import { freightDate, freightCall } from "@/lib/saleFreight";
 import { ExpCorreiosShipmentPanel, confirmReprintOfFinishedShipment } from "./ExpCorreiosShipmentPanel";
 import { PackageHistory } from "./PackageHistory";
+import { ExpDeliveryReceiptActions } from "./ExpDeliveryReceiptActions";
 import { ShippingNotesBlock, ShippingNoteEditDialog, useShippingAlertGate } from "./ShippingNotes";
 import { alertNotes, alertsOfOrders, buildShippingNotes, loadAlertCounts, shippingNoteLabel, totalAlerts } from "@/lib/pos/shippingAlert";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
@@ -1864,6 +1865,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                               <Printer className="h-5 w-5 mr-1" /> IMPRIMIR ETIQUETA
                             </Button>
                           )}
+                          {stage === "concluido" && <ExpDeliveryReceiptActions order={o} storeName={o.pickup_store_name || o.store_name || storeName} />}
                           {stage === "concluido" && o.resolved_phone && (
                             <>
                               <Button

@@ -1,4 +1,5 @@
 import { finishExpeditionGuarded } from "@/lib/pos/expeditionActions";
+import { deliveryReceiptFromOrder, deliveryReceiptKind, printDeliveryReceipt } from "@/lib/pos/deliveryReceipt";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { clearStockMissing, createScannerGuard, friendlyScanError, loadBoxScanPending, logRejectedScan, markStockMissing, playWrongProductAlarm, registerBoxScan, releaseBoxScan, type BoxScanPending } from "@/lib/pos/boxScan";
 import { ProductLabelPrintDialog } from "@/components/inventory/ProductLabelPrintDialog";
@@ -527,6 +528,12 @@ export function ExpConferenceDialog({ order, storeId, open, onOpenChange, onFini
       toast.success(allCompleted
         ? "Expedição concluída — pedido liberado na aba PEDIDOS"
         : "Envio parcial registrado; o restante continua em Aguardando, sem rastreio");
+      // Retirada na loja e mototaxista: sai o comprovante para a cliente assinar.
+      const receiptKind = deliveryReceiptKind(order, carrier);
+      if (receiptKind) {
+        try { printDeliveryReceipt(deliveryReceiptFromOrder(order, receiptKind, { courierName: courier, deliveryDate: new Date().toISOString() })); }
+        catch { toast.error("Pedido concluído, mas o comprovante não abriu — imprima pela aba Concluídos"); }
+      }
       onFinished();
     } catch (e: any) {
       toast.error(e.message || "Erro ao concluir expedição");

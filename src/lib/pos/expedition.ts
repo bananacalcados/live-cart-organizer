@@ -155,6 +155,9 @@ export interface ExpOrder {
   /** Retirada na loja agendada (data prevista). */
   pickup_date?: string | null;
   is_store_pickup?: boolean | null;
+  /** Foto do comprovante de retirada/entrega assinado (pasta privada). */
+  delivery_receipt_path?: string | null;
+  delivery_receipt_at?: string | null;
   /** Prioridade de envio SEDEX (marcada na Live ou aqui na Expedição). */
   is_sedex?: boolean | null;
   /** Tipo de envio solicitado pelo cliente: sedex | correios | transportadora. */
@@ -330,7 +333,7 @@ export async function fetchExpeditionOrders(
     if (!productIds.length) return [];
   }
   const SALE_COLS =
-    "id, store_id, created_at, paid_at, total, discount, subtotal, status, sale_type, payment_method, payment_method_detail, payment_gateway, payment_details, notes, customer_id, customer_name, customer_phone, customer_email, customer_cpf, shipping_address, shipping_notes, shipping_cost, seller_id, event_id, source_order_id, expedition_stage, expedition_group_id, expedition_finished_at, shipped_at, shipped_source, shipping_carrier, tracking_code, tracking_carrier, courier_name, pickup_store_id, has_gift, gift_description, gift_added_at, gift_after_completion, payment_on_delivery, expected_payment_method, delivery_payment_received_at, delivery_payment_method, pickup_date, is_store_pickup, is_sedex, shipping_type, sales_channel, expedition_waiting_products, expedition_stock_missing, expedition_stock_missing_note";
+    "id, store_id, created_at, paid_at, total, discount, subtotal, status, sale_type, payment_method, payment_method_detail, payment_gateway, payment_details, notes, customer_id, customer_name, customer_phone, customer_email, customer_cpf, shipping_address, shipping_notes, shipping_cost, seller_id, event_id, source_order_id, expedition_stage, expedition_group_id, expedition_finished_at, shipped_at, shipped_source, shipping_carrier, tracking_code, tracking_carrier, courier_name, pickup_store_id, has_gift, gift_description, gift_added_at, gift_after_completion, payment_on_delivery, expected_payment_method, delivery_payment_received_at, delivery_payment_method, pickup_date, is_store_pickup, delivery_receipt_path, delivery_receipt_at, is_sedex, shipping_type, sales_channel, expedition_waiting_products, expedition_stock_missing, expedition_stock_missing_note";
 
 
   const itemStage = stage === "separacao" || stage === "aguardando" || stage === "conferencia";
