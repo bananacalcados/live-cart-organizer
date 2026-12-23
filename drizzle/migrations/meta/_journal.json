@@ -3529,6 +3529,13 @@
       "when": 1797973847654,
       "tag": "0503_campanha_tamanho_fotos_mistura_tipos",
       "breakpoints": true
+    },
+    {
+      "idx": 504,
+      "version": "7",
+      "when": 1798044992020,
+      "tag": "0504_live_registration_gate_override_new_cart",
+      "breakpoints": true
     }
   ]
 }
