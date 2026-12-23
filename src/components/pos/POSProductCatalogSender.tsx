@@ -156,18 +156,29 @@ export function POSProductCatalogSender({ storeId, phone, sendVia, selectedNumbe
 
   const allSizes = useMemo(() => {
     const set = new Set<string>();
-    products.forEach(p => { if (p.size) set.add(p.size); });
-    return Array.from(set).sort();
+    products.forEach(p => {
+      for (const size of p.erp?.sizes ?? (p.size ? [p.size] : [])) set.add(size);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
   }, [products]);
 
   const filtered = useMemo(() => {
     return products.filter(p => {
       if (!p.available) return false;
       if (collectionFilter !== "all" && !p.collections.includes(collectionFilter)) return false;
-      if (sizeFilter !== "all" && p.size !== sizeFilter) return false;
+      if (sizeFilter !== "all" && !(p.erp ? p.erp.sizes.includes(sizeFilter) : p.size === sizeFilter)) return false;
       return true;
     });
   }, [products, collectionFilter, sizeFilter]);
+
+  // A seleção acompanha os filtros: nunca enviar um produto que ficou oculto.
+  useEffect(() => {
+    const visible = new Set(filtered.map(p => p.id));
+    setSelectedIds(prev => {
+      const next = new Set([...prev].filter(id => visible.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [filtered]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds(prev => {
@@ -186,7 +197,7 @@ export function POSProductCatalogSender({ storeId, phone, sendVia, selectedNumbe
   const handleSend = async () => {
     if (selectedIds.size === 0) return;
     setSending(true);
-    const selected = products.filter(p => selectedIds.has(p.id));
+    const selected = filtered.filter(p => selectedIds.has(p.id));
     let successCount = 0;
 
     // Resolve the actual number ID - fallback to store's selectedNumberId if prop is missing
@@ -316,18 +327,18 @@ export function POSProductCatalogSender({ storeId, phone, sendVia, selectedNumbe
             )}
             {allSizes.length > 0 && (
               <Select value={sizeFilter} onValueChange={setSizeFilter}>
-                <SelectTrigger className="h-8 text-xs w-auto min-w-[100px]">
+                <SelectTrigger aria-label="Filtrar por tamanho" className="h-8 text-xs w-auto min-w-[130px]">
                   <SelectValue placeholder="Tamanho" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">Todos Tamanhos</SelectItem>
+                  <SelectItem value="all">Todos os tamanhos</SelectItem>
                   {allSizes.map(s => (
-                    <SelectItem key={s} value={s}>{s}</SelectItem>
+                    <SelectItem key={s} value={s}>Tamanho {s}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             )}
-            <Button variant="outline" size="sm" className="h-8 text-xs ml-auto" onClick={selectAll}>
+            <Button variant="outline" size="sm" className="h-8 text-xs ml-auto" disabled={loading || sending} onClick={selectAll}>
               {selectedIds.size === filtered.length && filtered.length > 0 ? "Desmarcar" : "Selecionar"} todos
             </Button>
           </div>
@@ -407,7 +418,7 @@ export function POSProductCatalogSender({ storeId, phone, sendVia, selectedNumbe
             <Button
               size="sm"
               className="bg-[#00a884] hover:bg-[#00a884]/90 text-white gap-1"
-              disabled={selectedIds.size === 0 || sending}
+              disabled={selectedIds.size === 0 || sending || loading}
               onClick={handleSend}
             >
               {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
