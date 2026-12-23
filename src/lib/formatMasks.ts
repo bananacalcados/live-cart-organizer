@@ -6,10 +6,40 @@ export function maskCardNumber(value: string): string {
   return digitsOnly(value).slice(0, 19).replace(/(\d{4})(?=\d)/g, "$1 ");
 }
 
-/** Validade do cartão: mês/ano (MM/AA), não dia/mês. */
+/**
+ * Validade do cartão: mês/ano (MM/AA), não dia/mês.
+ * Aceita o ano com 4 dígitos (12/2030, comum no preenchimento automático do celular)
+ * e converte para MM/AA — antes o campo cortava em "12/20" e o cartão ia como vencido em 2020.
+ */
 export function maskCardExpiry(value: string): string {
-  const digits = digitsOnly(value).slice(0, 4);
+  let digits = digitsOnly(value).slice(0, 6);
+  if (digits.length > 4 && digits.slice(2, 4) !== "20") digits = digits.slice(0, 4);
+  if (digits.length === 6) digits = digits.slice(0, 2) + digits.slice(4);
   return digits.length > 2 ? `${digits.slice(0, 2)}/${digits.slice(2)}` : digits;
+}
+
+/** Problema da validade digitada: formato errado, cartão vencido ou nada (null). */
+export function cardExpiryProblem(value: string, now: Date = new Date()): "invalid" | "expired" | null {
+  const d = digitsOnly(maskCardExpiry(value));
+  if (d.length !== 4) return "invalid";
+  const mm = Number(d.slice(0, 2));
+  const year = 2000 + Number(d.slice(2));
+  if (mm < 1 || mm > 12) return "invalid";
+  if (year < now.getFullYear() || (year === now.getFullYear() && mm < now.getMonth() + 1)) return "expired";
+  return null;
+}
+
+/** Dígito verificador do cartão (Luhn): pega número digitado errado antes de enviar ao banco. */
+export function isCardNumberPlausible(value: string): boolean {
+  const d = digitsOnly(value);
+  if (d.length < 13 || d.length > 19) return false;
+  let sum = 0;
+  for (let i = 0; i < d.length; i++) {
+    let n = Number(d[d.length - 1 - i]);
+    if (i % 2 === 1) { n *= 2; if (n > 9) n -= 9; }
+    sum += n;
+  }
+  return sum % 10 === 0;
 }
 
 /** 150.231.397-94 */

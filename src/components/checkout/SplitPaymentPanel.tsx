@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { CheckCircle2, Copy, CreditCard, Loader2, Plus, QrCode, Split, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { initMercadoPago, tokenizeCardMP } from "@/lib/mercadopago";
-import { maskCardNumber, maskCardExpiry } from "@/lib/formatMasks";
+import { maskCardNumber, maskCardExpiry, cardExpiryProblem, isCardNumberPlausible } from "@/lib/formatMasks";
 import {
   MAX_SPLIT_PARTS, SPLIT_METHOD_LABEL, hasVps, rebalanceLastPart, validateSplit,
   type SplitMethod, type SplitPartInput,
@@ -370,9 +370,9 @@ function SplitCardPart({ part, form, maxInstallments, onApproved }: { part: Part
     const cardCvv = (cvvRef.current?.value ?? cvv).replace(/\D/g, "");
     const [mm, yy] = expiry.split("/");
     const invalid = [
-      cardNumber.length < 13 && "número do cartão",
+      !isCardNumberPlausible(cardNumber) && "número do cartão",
       !cardHolder && "nome impresso no cartão",
-      (!mm || !yy || yy.length !== 2 || Number(mm) < 1 || Number(mm) > 12) && "validade",
+      cardExpiryProblem(expiry) !== null && "validade",
       cardCvv.length < 3 && "CVV",
     ].filter(Boolean) as string[];
     setNumber(maskCardNumber(cardNumber)); setHolder(cardHolder); setExp(expiry); setCvv(cardCvv);
@@ -413,7 +413,7 @@ function SplitCardPart({ part, form, maxInstallments, onApproved }: { part: Part
       <Input ref={numberRef} aria-label="Número do cartão" aria-invalid={invalidFields.includes("número do cartão")} placeholder="Número do cartão" autoComplete="cc-number" name="split-cc-number" inputMode="numeric" maxLength={23} value={number} onChange={(e) => setNumber(maskCardNumber(e.target.value))} />
       <Input ref={holderRef} aria-label="Nome impresso no cartão" aria-invalid={invalidFields.includes("nome impresso no cartão")} placeholder="Nome impresso no cartão" autoComplete="cc-name" name="split-cc-name" className="uppercase" value={holder} onChange={(e) => setHolder(e.target.value)} />
       <div className="flex gap-2">
-        <Input ref={expiryRef} aria-label="Validade" aria-invalid={invalidFields.includes("validade")} placeholder="MM/AA" autoComplete="cc-exp" name="split-cc-exp" inputMode="numeric" maxLength={5} value={exp} onChange={(e) => setExp(maskCardExpiry(e.target.value))} />
+        <Input ref={expiryRef} aria-label="Validade" aria-invalid={invalidFields.includes("validade")} placeholder="MM/AA" autoComplete="cc-exp" name="split-cc-exp" inputMode="numeric" maxLength={7} value={exp} onChange={(e) => setExp(maskCardExpiry(e.target.value))} />
         <Input ref={cvvRef} aria-label="CVV" aria-invalid={invalidFields.includes("CVV")} placeholder="CVV" autoComplete="cc-csc" name="split-cc-csc" type="password" inputMode="numeric" maxLength={4} value={cvv} onChange={(e) => setCvv(e.target.value.replace(/\D/g, ""))} />
       </div>
       {!isDebit && (

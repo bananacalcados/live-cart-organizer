@@ -568,7 +568,7 @@ async function chargePagarme(
   if (!tokenRes.ok) {
     const err = await tokenRes.text();
     console.error("Pagar.me token error:", err);
-    return { success: false, gateway: "pagarme", error: `Tokenization failed: ${err}` };
+    return { success: false, gateway: "pagarme", error: `Tokenization failed: ${err}`, ...categorizeDecline(err) };
   }
 
   const tokenData = await tokenRes.json();

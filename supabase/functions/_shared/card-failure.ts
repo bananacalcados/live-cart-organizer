@@ -17,7 +17,12 @@ export function categorizeDecline(codeOrMessage: string): { stopCascade: boolean
     normalized.includes("invalid card number") || normalized.includes("card number invalid") ||
     normalized.includes("invalid expiration") || normalized.includes("invalid expiry") ||
     normalized.includes("invalid cvv") || normalized.includes("invalid security code") ||
-    normalized.includes("security code invalid")
+    normalized.includes("security code invalid") ||
+    // Erros de digitação que o Mercado Pago e o Pagar.me devolvem com outro texto:
+    // em 90 dias (223 tentativas) nenhum outro gateway aprovou depois deles.
+    normalized.includes("card_number_validation") || normalized.includes("card_number_length") ||
+    normalized.includes("security_code_length") || normalized.includes("not a valid card number") ||
+    normalized.includes("card expired")
   ) {
     return { stopCascade: true, declineCategory: "card_data" };
   }

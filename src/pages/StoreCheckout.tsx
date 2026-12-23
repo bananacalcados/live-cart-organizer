@@ -1,4 +1,5 @@
 import { SplitPaymentPanel } from "@/components/checkout/SplitPaymentPanel";
+import { maskCardExpiry, cardExpiryProblem, isCardNumberPlausible } from "@/lib/formatMasks";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -110,9 +111,7 @@ function formatCardNumber(value: string) {
 }
 
 function formatExpiry(value: string) {
-  const d = value.replace(/\D/g, "").slice(0, 4);
-  if (d.length <= 2) return d;
-  return `${d.slice(0, 2)}/${d.slice(2)}`;
+  return maskCardExpiry(value);
 }
 
 import { buildInstallmentOptions, parseInstallmentRule } from "@/lib/installmentRules";
@@ -855,6 +854,15 @@ function CardPaymentForm({ saleId, storeId, amount, form, installmentConfig, onP
       toast.error("Preencha todos os dados do cartão");
       return;
     }
+    if (!isCardNumberPlausible(cardNumber)) {
+      toast.error("Número do cartão não confere. Confira os dígitos.");
+      return;
+    }
+    const expiryIssue = cardExpiryProblem(expiry);
+    if (expiryIssue) {
+      toast.error(expiryIssue === "expired" ? "Validade vencida. Confira o mês e o ano do cartão." : "Validade inválida. Use MM/AA.");
+      return;
+    }
 
     processingRef.current = true;
     setProcessing(true);
@@ -1035,7 +1043,7 @@ function CardPaymentForm({ saleId, storeId, amount, form, installmentConfig, onP
       <div><Label className="text-sm">Número do Cartão</Label><Input value={cardNumber} onChange={e => setCardNumber(formatCardNumber(e.target.value))} placeholder="0000 0000 0000 0000" maxLength={19} /></div>
       <div><Label className="text-sm">Nome no Cartão</Label><Input value={cardName} onChange={e => setCardName(e.target.value.toUpperCase())} placeholder="NOME COMO NO CARTÃO" /></div>
       <div className="grid grid-cols-2 gap-3">
-        <div><Label className="text-sm">Validade</Label><Input value={expiry} onChange={e => setExpiry(formatExpiry(e.target.value))} placeholder="MM/AA" maxLength={5} /></div>
+        <div><Label className="text-sm">Validade</Label><Input value={expiry} onChange={e => setExpiry(formatExpiry(e.target.value))} placeholder="MM/AA" maxLength={7} /></div>
         <div><Label className="text-sm">CVV</Label><Input value={cvv} onChange={e => setCvv(e.target.value.replace(/\D/g, "").slice(0, 4))} placeholder="123" maxLength={4} type="password" /></div>
       </div>
       <div><Label className="text-sm">Parcelas</Label>

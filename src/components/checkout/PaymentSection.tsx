@@ -3,6 +3,7 @@
 // checkout transparente (/checkout/:orderId). É reutilizado também pela
 // Área de Membros (/minha-area) para pagar sem redirecionar.
 import { useState, useEffect, useRef } from "react";
+import { maskCardExpiry, cardExpiryProblem, isCardNumberPlausible } from "@/lib/formatMasks";
 import { supabase } from "@/integrations/supabase/client";
 import { cpGetAttemptStatus, cpUpsertRegistration } from "@/lib/checkoutPublic";
 import { trackPixelEvent } from "@/lib/metaPixel";
@@ -75,9 +76,7 @@ export function formatCardNumber(value: string) {
 }
 
 export function formatExpiry(value: string) {
-  const d = value.replace(/\D/g, "").slice(0, 4);
-  if (d.length <= 2) return d;
-  return `${d.slice(0, 2)}/${d.slice(2)}`;
+  return maskCardExpiry(value);
 }
 
 export const calculateInstallmentAmount = calcInstallment;
@@ -511,10 +510,11 @@ function CardPaymentForm({
 
   // ── Validação visível dos campos do cartão ────────────────────────────
   const isCardNameValid = cardName.trim().length >= 2;
-  const isCardNumberValid = cardNumber.replace(/\D/g, "").length >= 13;
-  const expiryDigits = expiry.replace(/\D/g, "");
-  const isExpiryValid =
-    expiryDigits.length === 4 && Number(expiryDigits.slice(0, 2)) >= 1 && Number(expiryDigits.slice(0, 2)) <= 12;
+  // Número que não fecha o dígito verificador e validade vencida são barrados aqui:
+  // nenhum banco aprova e cada tentativa errada conta contra o cartão da cliente.
+  const isCardNumberValid = isCardNumberPlausible(cardNumber);
+  const expiryProblem = cardExpiryProblem(expiry);
+  const isExpiryValid = expiryProblem === null;
   const isCvvValid = cvv.replace(/\D/g, "").length >= 3;
   const missingFields = [
     !isCardNameValid && "nome no cartão",
@@ -1035,15 +1035,19 @@ function CardPaymentForm({
           <Label className="text-sm">Número do cartão *</Label>
           <Input ref={cardNumberRef} className={errClass(isCardNumberValid)} value={cardNumber} onChange={(e) => setCardNumber(formatCardNumber(e.target.value))} placeholder="0000 0000 0000 0000" maxLength={19} inputMode="numeric" />
           {showFieldErrors && !isCardNumberValid && (
-            <p className="text-xs text-destructive mt-1">Digite o número do cartão.</p>
+            <p className="text-xs text-destructive mt-1">
+              {cardNumber.replace(/\D/g, "").length >= 13 ? "Número do cartão não confere. Confira os dígitos." : "Digite o número do cartão."}
+            </p>
           )}
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label className="text-sm">Validade *</Label>
-            <Input ref={expiryRef} className={errClass(isExpiryValid)} value={expiry} onChange={(e) => setExpiry(formatExpiry(e.target.value))} placeholder="MM/AA" maxLength={5} inputMode="numeric" />
+            <Input ref={expiryRef} className={errClass(isExpiryValid)} value={expiry} onChange={(e) => setExpiry(formatExpiry(e.target.value))} placeholder="MM/AA" maxLength={7} inputMode="numeric" />
             {showFieldErrors && !isExpiryValid && (
-              <p className="text-xs text-destructive mt-1">Use MM/AA.</p>
+              <p className="text-xs text-destructive mt-1">
+                {expiryProblem === "expired" ? "Validade vencida. Confira o mês e o ano do cartão." : "Use MM/AA."}
+              </p>
             )}
           </div>
           <div>
