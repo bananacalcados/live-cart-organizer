@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Search, Send, Loader2, Check, ShoppingBag, Image, Filter } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,11 +40,14 @@ interface ProductItem {
   color: string | null;
   /** Só com product_source_whatsapp="erp": cartão por cor do ERP. */
   erp?: ErpColorCard;
+  availableSizes?: string[];
+  stockBySize?: Record<string, Array<{ store: string; stock: number }>>;
   storeStock?: Array<{ store: string; stock: number }>;
 }
 
 export function POSProductCatalogSender({ storeId, phone, sendVia, selectedNumberId, open, onOpenChange, embedded = false }: Props) {
   const [products, setProducts] = useState<ProductItem[]>([]);
+  const loadVersion = useRef(0);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -66,6 +69,7 @@ export function POSProductCatalogSender({ storeId, phone, sendVia, selectedNumbe
   }, [open, debouncedSearch]);
 
   const loadProducts = async () => {
+    const version = ++loadVersion.current;
     setLoading(true);
     if ((await getProductSource("product_source_whatsapp")) === "erp") {
       // ERP: busca no servidor (nome, código da live, etiqueta, código de barras, SKU), 30 por vez.
@@ -73,12 +77,17 @@ export function POSProductCatalogSender({ storeId, phone, sendVia, selectedNumbe
         const { items } = await searchErpCatalog({ term: debouncedSearch.trim() || null, limit: 30 });
         const cards = erpColorCards(items);
         const stock = await erpStoreStock(cards.flatMap((c) => c.variants.map((v) => v.sku))).catch(() => new Map());
+        if (version !== loadVersion.current) return;
+        const availableVariants = new Set(items.flatMap(it => it.variants.filter(v => Number(v.stock_perola) > 0).map(v => v.variant_id)));
         setProducts(cards.map((c) => ({
           id: c.id, productName: c.productName, variantLabel: [c.color, c.liveCode].filter(Boolean).join(" · "),
           sku: c.variants[0]?.sku || "", price: c.price, compare_at_price: null, image_url: c.image,
           available: true, collections: [], size: null, color: c.color, erp: c, storeStock: cardStoreStock(c, stock),
+          availableSizes: [...new Set(c.variants.filter(v => availableVariants.has(v.variantId) && v.size).map(v => v.size!))],
+          stockBySize: Object.fromEntries(c.sizes.map(size => [size, cardStoreStock({ ...c, variants: c.variants.filter(v => v.size === size) }, stock)])),
         })));
       } catch (e) {
+        if (version !== loadVersion.current) return;
         console.error("erp whatsapp catalog", e);
         setProducts([]);
       }
@@ -87,6 +96,7 @@ export function POSProductCatalogSender({ storeId, phone, sendVia, selectedNumbe
     }
     const query = debouncedSearch.trim() ? `title:*${debouncedSearch}*` : undefined;
     const shopifyProducts = await fetchProducts(250, query);
+    if (version !== loadVersion.current) return;
 
     const items: ProductItem[] = [];
     for (const sp of shopifyProducts) {
@@ -156,19 +166,24 @@ export function POSProductCatalogSender({ storeId, phone, sendVia, selectedNumbe
 
   const allSizes = useMemo(() => {
     const set = new Set<string>();
+    if (sizeFilter !== "all") set.add(sizeFilter);
     products.forEach(p => {
       for (const size of p.erp?.sizes ?? (p.size ? [p.size] : [])) set.add(size);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
-  }, [products]);
+  }, [products, sizeFilter]);
 
   const filtered = useMemo(() => {
     return products.filter(p => {
       if (!p.available) return false;
       if (collectionFilter !== "all" && !p.collections.includes(collectionFilter)) return false;
-      if (sizeFilter !== "all" && !(p.erp ? p.erp.sizes.includes(sizeFilter) : p.size === sizeFilter)) return false;
+      if (sizeFilter !== "all" && !(p.erp ? p.availableSizes?.includes(sizeFilter) : p.size === sizeFilter)) return false;
       return true;
-    });
+    }).map(p => p.erp && sizeFilter !== "all" ? {
+      ...p,
+      erp: { ...p.erp, sizes: [sizeFilter], variants: p.erp.variants.filter(v => v.size === sizeFilter) },
+      storeStock: p.stockBySize?.[sizeFilter],
+    } : p);
   }, [products, collectionFilter, sizeFilter]);
 
   // A seleção acompanha os filtros: nunca enviar um produto que ficou oculto.
