@@ -37329,6 +37329,15 @@ export type Database = {
         }
         Returns: Json
       }
+      expedition_pick_scan: {
+        Args: {
+          p_action?: string
+          p_code: string
+          p_request_id: string
+          p_sale_ids: string[]
+        }
+        Returns: Json
+      }
       expedition_register_scan: {
         Args: {
           p_code: string

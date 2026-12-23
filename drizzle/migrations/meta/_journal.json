@@ -3571,6 +3571,20 @@
       "when": 1798052506085,
       "tag": "0509_expedition_auto_unify_review_fixes",
       "breakpoints": true
+    },
+    {
+      "idx": 510,
+      "version": "7",
+      "when": 1798053446774,
+      "tag": "0510_expedition_general_picking_scan",
+      "breakpoints": true
+    },
+    {
+      "idx": 511,
+      "version": "7",
+      "when": 1798053640085,
+      "tag": "0511_expedition_picking_reader_permissions",
+      "breakpoints": true
     }
   ]
 }

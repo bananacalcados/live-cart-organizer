@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Loader2, Printer, Package, Store, ChevronRight, Pencil, ShoppingCart, LayoutGrid, CalendarDays, PauseCircle } from "lucide-react";
+import { ExpGeneralPickingScan } from "./ExpGeneralPickingScan";
 import { ExpGradeReport } from "./ExpGradeReport";
 import { ExpArrivalsDialog } from "./ExpArrivalsDialog";
 import { ExpItem, ExpOrder, ExpStage, orderChannelLabel } from "./expeditionTypes";
@@ -474,6 +475,7 @@ export function ExpPickingList({ orders, stage, onRefresh, storeId, guard }: Pro
 
   return (
     <div className="space-y-3">
+      <ExpGeneralPickingScan orders={orders} guard={guard} onRefresh={() => { setSeparated({}); onRefresh(); }} />
       <div className="flex items-center gap-3 flex-wrap">
         <span className="text-lg font-black text-pos-text">
           {lines.length} produto(s) • {totalPieces} peça(s)
