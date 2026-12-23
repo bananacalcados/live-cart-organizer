@@ -6522,6 +6522,7 @@ export type Database = {
           instagram_handle: string
           is_banned: boolean
           live_cancellation_count: number | null
+          other_phones: Json | null
           phone_last4: string | null
           phone_last4_updated_at: string | null
           tags: string[] | null
@@ -6537,6 +6538,7 @@ export type Database = {
           instagram_handle: string
           is_banned?: boolean
           live_cancellation_count?: number | null
+          other_phones?: Json | null
           phone_last4?: string | null
           phone_last4_updated_at?: string | null
           tags?: string[] | null
@@ -6551,6 +6553,7 @@ export type Database = {
           instagram_handle?: string
           is_banned?: boolean
           live_cancellation_count?: number | null
+          other_phones?: Json | null
           phone_last4?: string | null
           phone_last4_updated_at?: string | null
           tags?: string[] | null
@@ -35329,6 +35332,10 @@ export type Database = {
           unsaved: boolean
         }[]
       }
+      _live_other_phone_add: {
+        Args: { p_list: Json; p_phone: string; p_source: string }
+        Returns: Json
+      }
       _live_presenter_pairs: {
         Args: {
           p_codes: string[]
@@ -38628,6 +38635,14 @@ export type Database = {
           p_phone: string
         }
         Returns: string
+      }
+      live_customer_phone_remove: {
+        Args: { p_customer_id: string; p_phone: string }
+        Returns: Json
+      }
+      live_customer_phone_set: {
+        Args: { p_customer_id: string; p_order_id?: string; p_phone: string }
+        Returns: Json
       }
       live_customer_registered_at: {
         Args: { p_customer_id: string }

@@ -25,6 +25,8 @@ export interface DbCustomer {
   whatsapp?: string;
   phone_last4?: string | null;
   phone_last4_updated_at?: string | null;
+  /** Outros números guardados da cliente na live: [{ phone, source, at }]. */
+  other_phones?: any;
   /** Nome completo — identidade alternativa ao telefone (pedidos criados na live). */
   full_name?: string | null;
   is_banned: boolean;

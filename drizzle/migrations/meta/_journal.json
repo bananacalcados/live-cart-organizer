@@ -3543,6 +3543,13 @@
       "when": 1798045179811,
       "tag": "0505_live_lifetime_registration_default_on",
       "breakpoints": true
+    },
+    {
+      "idx": 506,
+      "version": "7",
+      "when": 1798046680214,
+      "tag": "0506_live_customer_phones",
+      "breakpoints": true
     }
   ]
 }

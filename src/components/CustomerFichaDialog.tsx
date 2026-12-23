@@ -28,6 +28,8 @@ import type { VoucherWriteResult } from "@/lib/vouchers";
 import { liveStaffCartLink, loadSelfServiceDraftRow, mergeSelfServiceDraft, selfServiceDraftMatch, selfServiceDraftPhoneKey } from "@/lib/selfServiceStaff";
 import { PurchaseBanControls } from '@/components/chat/PurchaseBanControls';
 import { reuseLiveRegistration } from '@/lib/liveRegistrationGate';
+import { LivePhonesBox } from '@/components/events/LivePhonesBox';
+import { setLiveCustomerPhone } from '@/lib/liveCustomerPhones';
 
 /** Envia pela instância configurada na Live (nunca pela Z-API padrão, que pode estar vencida). */
 async function sendViaLiveInstance(eventId: string | null | undefined, phone: string, message: string) {
@@ -382,8 +384,10 @@ export function CustomerFichaPanel({ order, onClose, className, getPixChannel }:
   };
 
   // WhatsApp: máscara automática (11) 96913-0022, aceitando 10 ou 11 dígitos.
-  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) =>
+  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    sellerTouchedRef.current.add("whatsapp");
     setForm((p) => ({ ...p, whatsapp: formatBRPhone(e.target.value) }));
+  };
 
   const phoneDigits = form.whatsapp.replace(/\D/g, "");
   const phoneInvalid = phoneDigits.length > 0 && phoneDigits.length < 10;
@@ -498,6 +502,26 @@ export function CustomerFichaPanel({ order, onClose, className, getPixChannel }:
         .from("customer_registrations")
         .upsert(payload, { onConflict: "order_id" });
       if (error) throw error;
+
+      // A equipe corrigiu o WhatsApp na ficha de um pedido da live: a conversa
+      // e o cartão passam para esse número (o anterior fica guardado).
+      const typedPhone = normalizeBRPhone(form.whatsapp);
+      if (sellerTouchedRef.current.has("whatsapp") && order.event_id && order.customer_id && phoneDigits.length >= 10
+        && typedPhone !== normalizeBRPhone(order.customer?.whatsapp || "")) {
+        try {
+          const moved = await setLiveCustomerPhone(order.customer_id, typedPhone, order.id);
+          useDbOrderStore.setState((state) => ({
+            orders: state.orders.map((o) => o.customer_id === order.customer_id && o.customer
+              ? { ...o, customer: { ...o.customer, whatsapp: moved.phone, other_phones: moved.other_phones.length ? moved.other_phones : null } as typeof o.customer }
+              : o),
+          }));
+          sellerTouchedRef.current.delete("whatsapp");
+          toast.success("A conversa da cliente passou para o número novo. O anterior ficou guardado na ficha.");
+          if (moved.shared_with.length) toast.warning(`Esse número também está em ${moved.shared_with.join(", ")}. Confira se é a mesma pessoa.`);
+        } catch (phoneError) {
+          toast.error(`Ficha salva, mas o número da conversa não foi trocado: ${phoneError instanceof Error ? phoneError.message : "tente pelo quadro Telefones da cliente"}`);
+        }
+      }
 
       // Frete: garante a regra do evento (valor fixo / grátis acima de X) no pedido,
       // já que ao ir direto para o pagamento a etapa de frete é pulada.
@@ -687,6 +711,17 @@ export function CustomerFichaPanel({ order, onClose, className, getPixChannel }:
 
       {/* Body */}
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">
+        {isRealOrder && order.event_id && order.customer_id && (
+          <LivePhonesBox
+            key={`${order.customer_id}:${order.customer?.whatsapp || ""}`}
+            customerId={order.customer_id}
+            orderId={order.id}
+            principal={order.customer?.whatsapp}
+            otherPhones={(order.customer as any)?.other_phones}
+            fichaPhone={loading ? null : form.whatsapp}
+            onPrincipalChange={(phone) => setForm((p) => ({ ...p, whatsapp: formatBRPhone(phone) }))}
+          />
+        )}
         {livePhones.phones.length > 0 && <div className="mb-3 border-b pb-3 text-sm">
           <p className="font-semibold">WhatsApps do cadastro da live</p>
           {livePhones.phones.map((phone) => <p key={phone} className="text-muted-foreground">{formatBRPhone(phone)}{normalizeBRPhone(phone) === normalizeBRPhone(livePhones.principal || "") ? " · principal da live" : ""}</p>)}
