@@ -8,7 +8,7 @@ CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT uid FROM publi
 CREATE TYPE pedido_status_cancelamento AS ENUM ('ativo','cancelado');
 CREATE TABLE pos_sales(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamptz DEFAULT now(), store_id uuid, customer_id uuid, customer_name text, customer_phone text, customer_cpf text,
   status text DEFAULT 'completed', status_cancelamento pedido_status_cancelamento DEFAULT 'ativo', expedition_deleted_at timestamptz, expedition_stage text, expedition_group_id uuid,
-  event_id uuid, is_store_pickup boolean DEFAULT false, shipping_address jsonb, total numeric DEFAULT 100);
+  event_id uuid, is_store_pickup boolean DEFAULT false, pickup_store_id uuid, shipping_address jsonb, total numeric DEFAULT 100);
 CREATE TABLE pos_sale_items(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), sale_id uuid, quantity int, expedition_completed_qty int DEFAULT 0);
 CREATE TABLE pos_sale_packages(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), sale_id uuid, seq int);
 CREATE TABLE pos_expedition_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), sale_id uuid, kind text, details jsonb, created_by uuid, created_at timestamptz DEFAULT now(),
@@ -20,7 +20,7 @@ CREATE TEMP TABLE results(caso text, resultado text);
 DO $$
 DECLARE ev uuid := gen_random_uuid(); ev2 uuid := gen_random_uuid(); st uuid := gen_random_uuid(); c1 uuid := gen_random_uuid();
   addr jsonb := '{"cep":"13091-107","number":"280","address":"Rua Presidente Alves"}'; addr2 jsonb := '{"cep":"35010000","number":"10","address":"Rua B"}';
-  m1 uuid; m2 uuid; m3 uuid; o1 uuid; o2 uuid; o3 uuid; o4 uuid; o5 uuid; p1 uuid; p2 uuid; x uuid; r jsonb; err text; g uuid;
+  m1 uuid; m2 uuid; m3 uuid; o1 uuid; o2 uuid; o3 uuid; o4 uuid; o5 uuid; p1 uuid; p2 uuid; q1 uuid; q2 uuid; q3 uuid; gq uuid := gen_random_uuid(); x uuid; r jsonb; err text; g uuid;
 BEGIN
   -- Maraci: 3 pedidos da mesma live, mesmo endereço (um só com telefone, sem cadastro)
   INSERT INTO pos_sales(customer_id, customer_name, customer_phone, customer_cpf, expedition_stage, event_id, shipping_address, store_id) VALUES (c1,'Maraci','(19) 99999-1234','111.222.333-44','preparacao',ev,addr,st) RETURNING id INTO m1;
@@ -65,9 +65,23 @@ BEGIN
 
   -- 5) retirada na mesma loja une; envio que já teve pacote despachado não recebe pedido novo
   INSERT INTO pos_sales(customer_name, customer_phone, expedition_stage, event_id, is_store_pickup, store_id) VALUES ('Paula','33988112233','preparacao',ev,true,st) RETURNING id INTO p1;
-  INSERT INTO pos_sales(customer_name, customer_phone, expedition_stage, event_id, is_store_pickup, store_id) VALUES ('Paula','5533988112233','conferencia',ev,true,st) RETURNING id INTO p2;
+  INSERT INTO pos_sales(customer_name, customer_phone, expedition_stage, event_id, is_store_pickup, store_id) VALUES ('Paula','5533988112233','preparacao',ev,true,st) RETURNING id INTO p2;
   INSERT INTO results VALUES ('retirada_une', (expedition_auto_unify(ARRAY[p1])->>'unified'));
   UPDATE pos_sales SET expedition_group_id = NULL WHERE id IN (p1, p2);
+  -- pedido que já saiu da Preparação não é unido sozinho (travaria a conclusão dele)
+  UPDATE pos_sales SET expedition_stage = 'conferencia' WHERE id = p2;
+  INSERT INTO results VALUES ('outra_etapa_nao_une', (expedition_auto_unify(ARRAY[p1])->>'unified'));
+  UPDATE pos_sales SET expedition_stage = 'preparacao' WHERE id = p2;
+  -- retirada em lojas diferentes não é o mesmo destino
+  UPDATE pos_sales SET pickup_store_id = gen_random_uuid() WHERE id = p2;
+  INSERT INTO results VALUES ('retirada_lojas_diferentes', (expedition_auto_unify(ARRAY[p1])->>'unified'));
+  UPDATE pos_sales SET pickup_store_id = NULL WHERE id = p2;
+  -- envio unificado em que OUTRO pedido do grupo já teve pacote despachado não recebe pedido novo
+  INSERT INTO pos_sales(customer_name, customer_phone, expedition_stage, event_id, shipping_address, expedition_group_id) VALUES ('Quesia','31977665544','aguardando',ev,addr2,gq) RETURNING id INTO q1;
+  INSERT INTO pos_sales(customer_name, customer_phone, expedition_stage, event_id, shipping_address, expedition_group_id) VALUES ('Quesia','31977665544','preparacao',ev,addr2,gq) RETURNING id INTO q2;
+  INSERT INTO pos_sales(customer_name, customer_phone, expedition_stage, event_id, shipping_address) VALUES ('Quesia','31977665544','preparacao',ev,addr2) RETURNING id INTO q3;
+  INSERT INTO pos_sale_packages(sale_id, seq) VALUES (q1, 1);
+  INSERT INTO results VALUES ('grupo_com_pacote_nao_une', (expedition_auto_unify(ARRAY[q3])->>'unified') || ':' || coalesce((SELECT expedition_group_id::text FROM pos_sales WHERE id = q3), 'sem_grupo'));
   INSERT INTO pos_sale_packages(sale_id, seq) VALUES (p2, 1);
   INSERT INTO results VALUES ('com_pacote_nao_une', (expedition_auto_unify(ARRAY[p1])->>'unified'));
   -- sem CEP válido e sem live: nunca une sozinho

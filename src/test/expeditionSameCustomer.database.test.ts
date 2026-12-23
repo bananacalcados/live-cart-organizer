@@ -29,6 +29,9 @@ describe('Expedição: pedidos da mesma cliente', () => {
   it('retirada na mesma loja une; envio com pacote despachado, sem CEP ou sem telefone válido nunca une sozinho', () => {
     expect([r.retirada_une, r.com_pacote_nao_une, r.sem_cep_nao_une, r.telefone_vazio]).toEqual(['2', '0', '0', '0']);
   });
+  it('não une com pedido que já saiu da Preparação, retirada em outra loja nem grupo que já despachou pacote', () => {
+    expect([r.outra_etapa_nao_une, r.retirada_lojas_diferentes, r.grupo_com_pacote_nao_une]).toEqual(['0', '0', '0:sem_grupo']);
+  });
   it('sem login é recusado e nada fica aberto ao público', () => {
     expect([r.sem_login, r.fechadas]).toEqual(['recusado', 'false,false,false,false']);
   });

@@ -65,8 +65,8 @@ BEGIN
     SELECT s.id, s.created_at, s.expedition_stage AS stage, s.customer_name, s.total,
            (SELECT coalesce(sum(greatest(coalesce(i.quantity, 0) - coalesce(i.expedition_completed_qty, 0), 0)), 0)
               FROM public.pos_sale_items i WHERE i.sale_id = s.id) AS pairs,
-           coalesce(public._exp_ship_key(s.is_store_pickup, s.store_id, s.shipping_address) IN (
-             SELECT public._exp_ship_key(b.is_store_pickup, b.store_id, b.shipping_address) FROM public.pos_sales b WHERE b.id = ANY(p_sale_ids)), false) AS same_address
+           coalesce(public._exp_ship_key(s.is_store_pickup, coalesce(s.pickup_store_id, s.store_id), s.shipping_address) IN (
+             SELECT public._exp_ship_key(b.is_store_pickup, coalesce(b.pickup_store_id, b.store_id), b.shipping_address) FROM public.pos_sales b WHERE b.id = ANY(p_sale_ids)), false) AS same_address
     FROM public.pos_sales s
     WHERE s.id IN (SELECT public._exp_same_customer_open(p_sale_ids))
       AND s.id <> ALL(p_sale_ids)
@@ -81,7 +81,8 @@ REVOKE ALL ON FUNCTION public.expedition_customer_open_orders(uuid[]) FROM PUBLI
 GRANT EXECUTE ON FUNCTION public.expedition_customer_open_orders(uuid[]) TO authenticated, service_role;
 
 -- Ao entrar na Preparação: une num envio os pedidos da mesma cliente, mesma live e mesmo destino.
--- Nunca une endereço diferente, pedido de outra live, envio que já teve pacote despachado nem o que a equipe desfez.
+-- Só une pedidos que ainda estão na Preparação: unir com um pedido já separado ou conferido travaria a conclusão dele.
+-- Nunca une endereço diferente, pedido de outra live, envio (o grupo inteiro) que já teve pacote despachado nem o que a equipe desfez.
 CREATE OR REPLACE FUNCTION public.expedition_auto_unify(p_sale_ids uuid[])
 RETURNS jsonb LANGUAGE plpgsql SET search_path TO '' AS $$
 DECLARE
@@ -91,7 +92,7 @@ BEGIN
   IF coalesce(array_length(p_sale_ids, 1), 0) = 0 THEN RETURN jsonb_build_object('unified', 0, 'groups', 0); END IF;
   IF array_length(p_sale_ids, 1) > 200 THEN RAISE EXCEPTION 'Muitos pedidos de uma vez'; END IF;
   FOR b IN
-    SELECT s.id, s.event_id, public._exp_ship_key(s.is_store_pickup, s.store_id, s.shipping_address) AS ship_key
+    SELECT s.id, s.event_id, public._exp_ship_key(s.is_store_pickup, coalesce(s.pickup_store_id, s.store_id), s.shipping_address) AS ship_key
     FROM public.pos_sales s
     WHERE s.id = ANY(p_sale_ids) AND s.expedition_stage = 'preparacao' AND s.event_id IS NOT NULL
       AND s.status IS DISTINCT FROM 'cancelled' AND s.status_cancelamento = 'ativo' AND s.expedition_deleted_at IS NULL
@@ -101,10 +102,13 @@ BEGIN
     SELECT array_agg(c.id ORDER BY c.id) INTO v_ids FROM (
       SELECT s.id FROM public.pos_sales s
       WHERE s.id IN (SELECT public._exp_same_customer_open(ARRAY[b.id]))
-        AND s.expedition_stage = ANY(ARRAY['preparacao','separacao','aguardando','conferencia'])
+        AND s.expedition_stage = 'preparacao'
         AND s.event_id = b.event_id
-        AND public._exp_ship_key(s.is_store_pickup, s.store_id, s.shipping_address) = b.ship_key
+        AND public._exp_ship_key(s.is_store_pickup, coalesce(s.pickup_store_id, s.store_id), s.shipping_address) = b.ship_key
         AND NOT EXISTS (SELECT 1 FROM public.pos_sale_packages p WHERE p.sale_id = s.id)
+        AND (s.expedition_group_id IS NULL OR NOT EXISTS (
+          SELECT 1 FROM public.pos_sale_packages p JOIN public.pos_sales g ON g.id = p.sale_id
+           WHERE g.expedition_group_id = s.expedition_group_id))
         AND NOT EXISTS (SELECT 1 FROM public.pos_expedition_events e WHERE e.sale_id = s.id AND e.kind = 'unify_undone')
       ORDER BY s.id
       FOR UPDATE OF s
