@@ -188,14 +188,10 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
     } catch { return ""; }
   }
   /** Confirmação de cadastro sem carrinho: sempre com o link para voltar à live. */
-  function registerConfirmText(greet: string, footer = "") {
-    const variants = [
-      `Oii ${greet}, seu cadastro está confirmado! ✅\n\nQuando você pedir um produto na live, seu link já vai sair prontinho por aqui 😉\n\nPra voltar pra live é só tocar aqui:\n${LIVE_URL}`,
-      `Oi ${greet}! Cadastro confirmado com sucesso 😁\n\nAgora é só pedir na live que o link chega aqui pra você.\n\nVolta pra live por aqui 👇\n${LIVE_URL}`,
-      `Prontinho ${greet}, seu cadastro tá confirmado ✅\n\nPediu na live, o link do carrinho sai direto aqui no WhatsApp 😉\n\nNão perde nada, volta pra live:\n${LIVE_URL}`,
-      `Oii ${greet}, deu tudo certo com seu cadastro! 🎉\n\nQualquer produto que você pedir na live, mando o link aqui.\n\nClica pra voltar pra live:\n${LIVE_URL}`,
-    ];
-    return variants[Math.floor(Math.random() * variants.length)] + footer;
+  function registerConfirmText(greet: string, phone: string, footer = "") {
+    const phoneDigits = digits(phone);
+    const last4 = phoneDigits.length >= 4 ? phoneDigits.slice(-4) : "4 últimos dígitos do seu WhatsApp";
+    return `Oii ${greet}, cadastro confirmado! ✅\n\n*Pra pedir, comente na live:*\nCÓDIGO + TAMANHO + ${last4}\n\n*Regrinhas:*\n⏰ Pague o 1º item em até 20 minutos\n👠 Temos poucos pares, só peça se for ficar\n\nVolta pra live 👇\n${LIVE_URL}` + footer;
   }
 
   /** Texto do link do carrinho (3 variações, quebras de linha reais). */
@@ -329,7 +325,7 @@ Deno.serve(withAccessLog("live-selfservice", async (req) => {
         const greet = greetName(orderInstagram(openRows, a.instagram), await regName(a.order_ids || [], a.entered_phone));
         const cb = open.length ? await cashbackHint(openRows.filter((o) => open.includes(o.id)).reduce((s, o) => s + orderTotal(o), 0)) : null;
         const footer = await officialFooter(a.event_id);
-        const confirmText = registerConfirmText(greet, footer);
+        const confirmText = registerConfirmText(greet, to, footer);
         if (open.length) {
           await queueRegistrationCart(a.id, `confirm:${a.id}`, open, numberId,
             cartText(greet, (e2 as any).self_service_slug, open, cb, footer));
