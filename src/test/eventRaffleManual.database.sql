@@ -1,0 +1,51 @@
+\set ON_ERROR_STOP on
+BEGIN;
+CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+CREATE TABLE event_raffles(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), event_id uuid DEFAULT gen_random_uuid(),name text DEFAULT 'Teste',prize_label text DEFAULT 'Bolsa',prize_type text DEFAULT 'product',prize_value numeric DEFAULT 0,expiry_days int DEFAULT 30,winners_count int DEFAULT 1,status text DEFAULT 'draft',drawn_at timestamptz,drawn_by uuid);
+CREATE TABLE event_raffle_entries(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),raffle_id uuid,phone text,phone_suffix text,display_name text,order_id uuid,entry_value numeric);
+CREATE TABLE event_raffle_winners(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),raffle_id uuid,entry_id uuid,phone text,display_name text,position int,customer_prize_id uuid,voided_at timestamptz);
+CREATE TABLE customer_prizes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),customer_phone text,customer_name text,prize_label text,prize_type text,prize_value numeric,coupon_code text,expires_at timestamptz,source text,event_id uuid,fulfillment_status text,applied_order_id uuid,reserved_at timestamptz,notes text);
+CREATE TABLE orders(id uuid,has_gift boolean,gift_description text,event_id uuid,customer_id uuid,created_at timestamptz,stage text,is_paid boolean,paid_externally boolean,products jsonb,registered_at timestamptz,paid_at timestamptz);
+CREATE TABLE customers(id uuid,whatsapp text,instagram_handle text);
+CREATE TABLE event_leads(phone text,instagram text,name text,event_id uuid,disqualified boolean,created_at timestamptz);
+CREATE FUNCTION raffle_norm_phone(p text) RETURNS text LANGUAGE sql AS $$ SELECT p $$;
+ALTER TABLE event_raffles ADD COLUMN audience text, ADD COLUMN max_registration_minutes int, ADD COLUMN max_payment_minutes int, ADD COLUMN prize_requires_paid boolean, ADD COLUMN min_purchase_value numeric;
+CREATE TABLE live_overlay_events(id bigserial,event_id uuid,kind text,payload jsonb);
+CREATE FUNCTION is_team_member(u uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT u='00000000-0000-0000-0000-000000000001'::uuid $$;
+CREATE TABLE fixture_pool(phone text,display_name text,order_id uuid,product text,entry_value numeric,registration_minutes numeric,payment_minutes numeric,eligible boolean,reason text);
+CREATE FUNCTION event_raffle_pool(p_raffle_id uuid) RETURNS TABLE(phone text,display_name text,order_id uuid,product text,entry_value numeric,registration_minutes numeric,payment_minutes numeric,eligible boolean,reason text) LANGUAGE sql AS $$ SELECT * FROM fixture_pool $$;
+\ir eventRaffleManual.migration.sql
+CREATE OR REPLACE FUNCTION _event_raffle_base_pool(p_raffle_id uuid) RETURNS TABLE(phone text,display_name text,order_id uuid,product text,entry_value numeric,registration_minutes numeric,payment_minutes numeric,eligible boolean,reason text) LANGUAGE sql AS $$ SELECT * FROM fixture_pool $$;
+CREATE TRIGGER winner_guard BEFORE INSERT ON event_raffle_winners FOR EACH ROW EXECUTE FUNCTION event_raffle_winner_unique_guard();
+DO $$ DECLARE r uuid; r2 uuid; result jsonb; staff uuid:='00000000-0000-0000-0000-000000000001'; cnt int; BEGIN
+ INSERT INTO fixture_pool VALUES('5533999990001','@cliente',NULL,'Tênis',100,1,1,true,NULL),('5533999990002','@sem_prazo',NULL,'Tênis',100,10,NULL,false,'fora do prazo');
+ INSERT INTO event_raffles DEFAULT VALUES RETURNING id INTO r;
+ PERFORM event_raffle_configure(r,ARRAY['@EXTRA','extra','@cliente'],NULL);
+ SELECT count(*) INTO cnt FROM event_raffle_pool(r); IF cnt<>3 THEN RAISE EXCEPTION 'manual dedup: %',cnt; END IF;
+ IF NOT EXISTS(SELECT 1 FROM event_raffle_pool(r) WHERE phone='ig:extra' AND eligible) THEN RAISE EXCEPTION 'extra missing'; END IF;
+ BEGIN PERFORM event_raffle_configure(r,ARRAY['@extra'],'5533999990002'); RAISE EXCEPTION 'ineligible accepted'; EXCEPTION WHEN raise_exception THEN IF SQLERRM='ineligible accepted' THEN RAISE; END IF; END;
+ PERFORM event_raffle_configure(r,ARRAY['@extra','@cliente'],'ig:extra');
+ result:=event_raffle_execute(r,staff);
+ IF result->'winners'->0->>'display_name'<>'@extra' OR result->'winners'->0->>'selection_mode'<>'selected' THEN RAISE EXCEPTION 'selected failed %',result; END IF;
+ IF (SELECT count(*) FROM customer_prizes)<>0 THEN RAISE EXCEPTION 'fake credit'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM live_overlay_events WHERE payload->>'winner_label'='@extra' AND payload->>'selection_mode'='selected' AND kind='raffle_draw') THEN RAISE EXCEPTION 'overlay missing'; END IF;
+ BEGIN PERFORM event_raffle_execute(r,staff); RAISE EXCEPTION 'double draw'; EXCEPTION WHEN raise_exception THEN IF SQLERRM='double draw' THEN RAISE; END IF; END;
+ INSERT INTO event_raffles(event_id) SELECT event_id FROM event_raffles WHERE id=r RETURNING id INTO r2;
+ PERFORM event_raffle_configure(r2,ARRAY['@extra'],NULL);
+ IF EXISTS(SELECT 1 FROM event_raffle_pool(r2) WHERE phone='ig:extra' AND eligible) THEN RAISE EXCEPTION 'previous winner included'; END IF;
+ BEGIN PERFORM event_raffle_execute(r2,gen_random_uuid()); RAISE EXCEPTION 'outsider'; EXCEPTION WHEN raise_exception THEN IF SQLERRM='outsider' THEN RAISE; END IF; END;
+ result:=event_raffle_execute(r2,staff);
+ IF result->'winners'->0->>'selection_mode'<>'random' OR (SELECT count(*) FROM customer_prizes)<>1 THEN RAISE EXCEPTION 'random/prize failed'; END IF;
+ IF has_function_privilege('authenticated','event_raffle_execute(uuid,uuid)','EXECUTE') OR has_function_privilege('anon','event_raffle_configure(uuid,text[],text)','EXECUTE') THEN RAISE EXCEPTION 'grants exposed'; END IF;
+ -- Same real display name is not the same person; manual winners still block matching handles.
+ INSERT INTO fixture_pool VALUES('5533999990003','@extra',NULL,NULL,0,NULL,NULL,true,NULL);
+ INSERT INTO event_raffles(event_id,winners_count) SELECT event_id,2 FROM event_raffles WHERE id=r RETURNING id INTO r2;
+ IF EXISTS(SELECT 1 FROM event_raffle_pool(r2) WHERE phone='5533999990003' AND eligible) THEN RAISE EXCEPTION 'base matched manual winner'; END IF;
+ DELETE FROM fixture_pool;
+ INSERT INTO fixture_pool VALUES('5533999990011','Ana',NULL,NULL,0,NULL,NULL,true,NULL),('5533999990012','Ana',NULL,NULL,0,NULL,NULL,true,NULL);
+ INSERT INTO event_raffles(winners_count) VALUES(2) RETURNING id INTO r2;
+ result:=event_raffle_execute(r2,staff);
+ IF jsonb_array_length(result->'winners')<>2 THEN RAISE EXCEPTION 'real names falsely deduped'; END IF;
+ RAISE NOTICE 'PASS: manual inclusion, dedup, ineligible, selected, no fake credit, overlay, double draw, previous winner, staff, random, grants';
+END $$;
+ROLLBACK;

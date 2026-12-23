@@ -1,3 +1,7 @@
+# Sorteios — participantes manuais e resultado definido (23/12)
+- [x] Incluir @, escolher resultado identificado, preservar sorteio aleatório.
+- [x] Auditar overlay e testar tela/servidor sem sorteios reais; função implantada, frontend não publicado.
+
 # Expedição — mesma cliente e separação por bipe (23/12)
 - [x] Fase 1: aviso ao concluir quando a cliente tem outros pedidos abertos (com registro de quem confirmou) e unificação automática ao entrar na Preparação (mesma cliente, live e endereço), com desfazer registrado. Servidor aplicado; telas aguardam publicação.
 - [x] Fase 2: barra de bipagem geral na Separação (1 bipe = 1 par para a Conferência; janela "faltam N pares" com "Só tenho os pares bipados"; o que falta vai para Aguardando). Conferência continua bipando de novo. Servidor aplicado, testes SQL/UI; tela não publicada.

@@ -3592,6 +3592,20 @@
       "when": 1798054812897,
       "tag": "0512_expedition_waiting_arrived",
       "breakpoints": true
+    },
+    {
+      "idx": 513,
+      "version": "7",
+      "when": 1798062008225,
+      "tag": "0513_event_raffle_manual_participants",
+      "breakpoints": true
+    },
+    {
+      "idx": 514,
+      "version": "7",
+      "when": 1798062183338,
+      "tag": "0514_event_raffle_identity_consistency",
+      "breakpoints": true
     }
   ]
 }

@@ -77,9 +77,9 @@ export default function LiveOverlay() {
   const [tickerIdx, setTickerIdx] = useState(0);
   const [alert, setAlert] = useState<Alert | null>(null);
   const [cta, setCta] = useState<string | null>(null);
-  const [spin, setSpin] = useState<{ key: number; handle: string; text: string; done: boolean; raffle?: boolean; prize?: string } | null>(null);
-  const spinQueue = useRef<{ key: number; handle: string; labels: string[]; winner: string; raffle?: boolean; prize?: string }[]>([]);
-  const [raffleWinner, setRaffleWinner] = useState<{ key: number; label: string } | null>(null);
+  const [spin, setSpin] = useState<{ key: number; handle: string; text: string; done: boolean; raffle?: boolean; prize?: string; selected?: boolean } | null>(null);
+  const spinQueue = useRef<{ key: number; handle: string; labels: string[]; winner: string; raffle?: boolean; prize?: string; selected?: boolean }[]>([]);
+  const [raffleWinner, setRaffleWinner] = useState<{ key: number; label: string; selected?: boolean } | null>(null);
   const spinBusy = useRef(false);
   const lastId = useRef(0);
   const liveId = useRef<string | null>(null);
@@ -181,17 +181,17 @@ export default function LiveOverlay() {
     const step = () => {
       if (generation !== liveGeneration.current) return;
       if (elapsed >= 6000) {
-        setSpin({ key: s.key, handle: s.handle, text: s.winner, done: true, raffle: s.raffle, prize: s.prize });
+        setSpin({ key: s.key, handle: s.handle, text: s.winner, done: true, raffle: s.raffle, prize: s.prize, selected: s.selected });
         if (s.raffle) {
           // Sorteio: ganhadora fica em destaque 10 s e a barra vira "Ganhadora: @x".
-          setRaffleWinner({ key: s.key, label: s.winner });
+          setRaffleWinner({ key: s.key, label: s.winner, selected: s.selected });
           window.setTimeout(() => { if (generation === liveGeneration.current) setRaffleWinner((w) => (w && w.key === s.key ? null : w)); }, 30_000);
         }
         const secs = s.raffle ? 10 : Math.max(3, cfgRef.current?.wheel.result_seconds || 8);
         window.setTimeout(() => { if (generation !== liveGeneration.current) return; setSpin(null); spinBusy.current = false; runSpin(); }, secs * 1000);
         return;
       }
-      setSpin({ key: s.key, handle: s.handle, text: labels[i % labels.length], done: false, raffle: s.raffle, prize: s.prize });
+      setSpin({ key: s.key, handle: s.handle, text: labels[i % labels.length], done: false, raffle: s.raffle, prize: s.prize, selected: s.selected });
       i += 1; elapsed += delay; delay = Math.min(450, delay * 1.08);
       window.setTimeout(step, delay);
     };
@@ -277,7 +277,7 @@ export default function LiveOverlay() {
           runSpin();
         } else if (e.kind === "raffle_draw" && cfg.wheel.enabled && e.payload?.winner_label) {
           // Sorteio do painel: mesma roleta, com confete e destaque de 10 s.
-          spinQueue.current.push({ key: e.id, handle: e.payload.handle || "cliente", labels: (e.payload.labels || []).filter(Boolean), winner: e.payload.winner_label, raffle: true, prize: e.payload.prize_label || "" });
+          spinQueue.current.push({ key: e.id, handle: e.payload.handle || "cliente", labels: (e.payload.labels || []).filter(Boolean), winner: e.payload.winner_label, raffle: true, prize: e.payload.prize_label || "", selected: e.payload.selection_mode === "selected" });
           runSpin();
         } else if (e.kind === "cta_now" && e.payload?.text) {
           showCta(e.payload.text);
@@ -387,11 +387,11 @@ export default function LiveOverlay() {
         </OverlayBlock>
       )}
 
-      {rb.enabled && (
+      {rb.enabled && !spin?.raffle && (
         <OverlayBlock position={config.layout.raffle_bar} blockKey="raffle_bar">
           <OverlayPanel blockKey="raffle_bar" styles={config.styles} align={config.layout.raffle_bar.align} className="w-full">
             {raffleWinner
-              ? <span className="overlay-wheel-winner">🏆 Ganhadora: {raffleWinner.label}</span>
+              ? <span className="overlay-wheel-winner">🏆 {raffleWinner.selected ? "Resultado definido" : "Ganhadora"}: {raffleWinner.label}</span>
               : fill(rb.text_template, { count: raffleCount })}
             {rb.goal_enabled && rb.goal_count > 0 && (
               <>
@@ -441,7 +441,7 @@ export default function LiveOverlay() {
               </div>
             )}
             <div style={{ fontSize: "0.5em" }}>
-              {spin.raffle ? `🎁 Sorteio${spin.prize ? ` · ${spin.prize}` : ""}` : fill(config.wheel.title_template, { handle: spin.handle })}
+              {spin.raffle ? `🎁 ${spin.selected ? "Resultado definido pela equipe" : "Sorteio"}${spin.prize ? ` · ${spin.prize}` : ""}` : fill(config.wheel.title_template, { handle: spin.handle })}
             </div>
             <div className={spin.done ? "overlay-wheel-winner mt-[0.25em]" : "mt-[0.25em]"}>{spin.done ? `🎉 ${spin.text}` : spin.text}</div>
           </OverlayPanel>

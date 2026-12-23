@@ -9445,6 +9445,7 @@ export type Database = {
           phone: string
           position: number
           raffle_id: string
+          selection_mode: string
           voided_at: string | null
         }
         ComputedFields: never
@@ -9457,6 +9458,7 @@ export type Database = {
           phone: string
           position?: number
           raffle_id: string
+          selection_mode?: string
           voided_at?: string | null
         }
         Update: {
@@ -9468,6 +9470,7 @@ export type Database = {
           phone?: string
           position?: number
           raffle_id?: string
+          selection_mode?: string
           voided_at?: string | null
         }
         Relationships: [
@@ -9497,6 +9500,7 @@ export type Database = {
           exclude_previous_winners: boolean
           expiry_days: number
           id: string
+          manual_handles: string[]
           max_payment_minutes: number | null
           max_registration_minutes: number | null
           min_purchase_value: number
@@ -9505,6 +9509,7 @@ export type Database = {
           prize_requires_paid: boolean
           prize_type: string
           prize_value: number
+          selected_winner: string | null
           status: string
           updated_at: string
           winners_count: number
@@ -9519,6 +9524,7 @@ export type Database = {
           exclude_previous_winners?: boolean
           expiry_days?: number
           id?: string
+          manual_handles?: string[]
           max_payment_minutes?: number | null
           max_registration_minutes?: number | null
           min_purchase_value?: number
@@ -9527,6 +9533,7 @@ export type Database = {
           prize_requires_paid?: boolean
           prize_type?: string
           prize_value?: number
+          selected_winner?: string | null
           status?: string
           updated_at?: string
           winners_count?: number
@@ -9540,6 +9547,7 @@ export type Database = {
           exclude_previous_winners?: boolean
           expiry_days?: number
           id?: string
+          manual_handles?: string[]
           max_payment_minutes?: number | null
           max_registration_minutes?: number | null
           min_purchase_value?: number
@@ -9548,6 +9556,7 @@ export type Database = {
           prize_requires_paid?: boolean
           prize_type?: string
           prize_value?: number
+          selected_winner?: string | null
           status?: string
           updated_at?: string
           winners_count?: number
@@ -35283,6 +35292,20 @@ export type Database = {
       }
       _dispatch_can_read: { Args: Record<PropertyKey, never>; Returns: boolean }
       _erp_fold: { Args: { p: string }; Returns: string }
+      _event_raffle_base_pool: {
+        Args: { p_raffle_id: string }
+        Returns: {
+          display_name: string
+          eligible: boolean
+          entry_value: number
+          order_id: string
+          payment_minutes: number
+          phone: string
+          product: string
+          reason: string
+          registration_minutes: number
+        }[]
+      }
       _exchange_desk_staff: { Args: { p_uid: string }; Returns: boolean }
       _exp_attr_norm: { Args: { p: string }; Returns: string }
       _exp_code_known: { Args: { p_code: string }; Returns: boolean }
@@ -37115,6 +37138,15 @@ export type Database = {
         Returns: Json
       }
       event_phone_key: { Args: { p_phone: string }; Returns: string }
+      event_raffle_configure: {
+        Args: { p_handles: string[]; p_raffle_id: string; p_selected: string }
+        Returns: undefined
+      }
+      event_raffle_execute: {
+        Args: { p_raffle_id: string; p_user_id: string }
+        Returns: Json
+      }
+      event_raffle_handle: { Args: { p: string }; Returns: string }
       event_raffle_pool: {
         Args: { p_raffle_id: string }
         Returns: {

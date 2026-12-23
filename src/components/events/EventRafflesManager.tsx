@@ -16,7 +16,11 @@ import {
 import { toast } from "sonner";
 import { Dices, Gift, Loader2, Plus, RotateCcw, Save, Trash2, Users } from "lucide-react";
 
+import { EventRaffleParticipants } from "./EventRaffleParticipants";
+
 interface Raffle {
+  manual_handles?: string[];
+  selected_winner?: string | null;
   id: string;
   event_id: string;
   name: string;
@@ -36,6 +40,7 @@ interface Raffle {
 }
 
 interface Winner {
+  selection_mode?: string;
   id: string;
   raffle_id: string;
   phone: string;
@@ -58,6 +63,7 @@ const PRIZE_TYPES = [
 ];
 
 const maskPhone = (p: string) => {
+  if (p?.startsWith("ig:")) return "Instagram adicionado manualmente";
   const d = String(p || "").replace(/\D/g, "");
   if (d.length < 6) return p;
   return `(${d.slice(-11, -9)}) ****-${d.slice(-4)}`;
@@ -162,6 +168,7 @@ export function EventRafflesManager({ eventId }: { eventId: string }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [configuring, setConfiguring] = useState<string | null>(null);
   const [drawing, setDrawing] = useState<string | null>(null);
   const [pools, setPools] = useState<Record<string, PoolRow[]>>({});
   const [openPool, setOpenPool] = useState<string | null>(null);
@@ -194,11 +201,12 @@ export function EventRafflesManager({ eventId }: { eventId: string }) {
   const refreshCount = useCallback(async (raffle: Raffle) => {
     try {
       const res = await callRaffle({ action: "preview", raffle_id: raffle.id });
+      if (!res?.ok) throw new Error(res?.error || "Falha na prévia");
       if (res?.ok) {
         setCounts((c) => ({ ...c, [raffle.id]: res.count }));
         setPools((p) => ({ ...p, [raffle.id]: res.all || [] }));
       }
-    } catch { /* silencioso */ }
+    } catch { toast.error("Não foi possível atualizar os participantes"); }
   }, []);
 
   useEffect(() => {
@@ -267,6 +275,7 @@ export function EventRafflesManager({ eventId }: { eventId: string }) {
         );
         return;
       }
+      if (res.overlay_queued === false) toast.warning("Resultado salvo, mas não foi possível enviar a animação ao overlay. Não sorteie novamente.");
       const names: string[] = (res.pool || [])
         .map((p: any) => p.display_name || "Cliente")
         .filter(Boolean);
@@ -473,6 +482,17 @@ export function EventRafflesManager({ eventId }: { eventId: string }) {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
+              {r.status === "draft" && <EventRaffleParticipants
+                handles={r.manual_handles || []} selected={r.selected_winner || null} participants={pools[r.id] || []}
+                onSave={async (handles, selected) => {
+                  setConfiguring(r.id);
+                  try {
+                  const res = await callRaffle({ action: "configure", raffle_id: r.id, handles, selected });
+                  if (!res?.ok) throw new Error(res?.error === "selected_winner_not_eligible" ? "Esse participante não está elegível. Atualize a lista ou escolha Aleatório." : res?.error || "Não foi possível salvar");
+                  setRaffles(rs => rs.map(x => x.id === r.id ? { ...x, manual_handles: handles, selected_winner: selected } : x));
+                  } finally { setConfiguring(null); }
+                }} />}
+              {r.selected_winner && <Badge variant="outline">Resultado definido pela equipe</Badge>}
               {roll && <DrawRoll names={roll.names} winner={roll.winner} />}
 
               {!roll && rWinners.length > 0 && (
@@ -485,7 +505,7 @@ export function EventRafflesManager({ eventId }: { eventId: string }) {
                         </p>
                         <p className="text-xs text-muted-foreground">{maskPhone(w.phone)}</p>
                       </div>
-                      <Badge variant="outline">{r.prize_label}</Badge>
+                      <div className="flex gap-2"><Badge variant="outline">{r.prize_label}</Badge>{w.selection_mode === "selected" && <Badge variant="outline">Resultado definido</Badge>}</div>
                     </div>
                   ))}
                 </div>
@@ -532,7 +552,7 @@ export function EventRafflesManager({ eventId }: { eventId: string }) {
                     <Button variant="ghost" size="sm" onClick={() => removeRaffle(r.id)}>
                       <Trash2 className="h-4 w-4" />
                     </Button>
-                    <Button size="sm" onClick={() => doDraw(r)} disabled={drawing === r.id}>
+                    <Button size="sm" onClick={() => doDraw(r)} disabled={drawing === r.id || configuring === r.id}>
                       {drawing === r.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Dices className="h-4 w-4 mr-1" /> SORTEAR</>}
                     </Button>
                   </>
