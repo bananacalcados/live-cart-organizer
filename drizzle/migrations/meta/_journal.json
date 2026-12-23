@@ -3536,6 +3536,13 @@
       "when": 1798044992020,
       "tag": "0504_live_registration_gate_override_new_cart",
       "breakpoints": true
+    },
+    {
+      "idx": 505,
+      "version": "7",
+      "when": 1798045179811,
+      "tag": "0505_live_lifetime_registration_default_on",
+      "breakpoints": true
     }
   ]
 }
