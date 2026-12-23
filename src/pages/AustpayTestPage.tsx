@@ -65,7 +65,7 @@ export default function AustpayTestPage() {
         <div className="flex gap-2">
           <div className="min-w-0 flex-1 space-y-2">
             <Label htmlFor="austpay-exp">Validade (mês/ano)</Label>
-            <Input id="austpay-exp" placeholder="MM/AA" inputMode="numeric" autoComplete="cc-exp" maxLength={5} value={f.exp} onChange={set("exp")} />
+            <Input id="austpay-exp" placeholder="MM/AA" inputMode="numeric" autoComplete="cc-exp" maxLength={7} value={f.exp} onChange={set("exp")} />
           </div>
           <div className="min-w-0 flex-1 space-y-2">
             <Label htmlFor="austpay-cvv">CVV</Label>
