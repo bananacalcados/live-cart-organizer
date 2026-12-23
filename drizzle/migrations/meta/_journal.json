@@ -3585,6 +3585,13 @@
       "when": 1798053640085,
       "tag": "0511_expedition_picking_reader_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 512,
+      "version": "7",
+      "when": 1798054812897,
+      "tag": "0512_expedition_waiting_arrived",
+      "breakpoints": true
     }
   ]
 }

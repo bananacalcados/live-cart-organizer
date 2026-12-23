@@ -1032,7 +1032,7 @@ export function POSWhatsApp({ storeId, initialFilter, initialPhone, initialWhats
         saleIds.length
           ? supabase
               .from("pos_sale_items")
-              .select("sale_id, product_name, variant_name, size, quantity")
+              .select("id, sale_id, product_name, variant_name, size, quantity")
               .in("sale_id", saleIds)
           : Promise.resolve({ data: [] as any[] }),
         loadMpSalePayments(supabase, posSales),
@@ -1040,10 +1040,11 @@ export function POSWhatsApp({ storeId, initialFilter, initialPhone, initialWhats
       const storeNameById = new Map<string, string>(
         (storesRes.data || []).map((st: any) => [st.id, st.name]),
       );
-      const itemsBySale = new Map<string, { name: string; variant?: string; size?: string; quantity?: number }[]>();
+      const itemsBySale = new Map<string, { id?: string; name: string; variant?: string; size?: string; quantity?: number }[]>();
       for (const it of (itemsRes.data || []) as any[]) {
         const arr = itemsBySale.get(it.sale_id) || [];
         arr.push({
+          id: it.id,
           name: it.product_name || "Produto",
           variant: it.variant_name || undefined,
           size: it.size || undefined,

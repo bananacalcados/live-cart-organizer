@@ -1,14 +1,14 @@
 import { useItemPhotos } from "@/hooks/useItemPhotos";
 import { itemPhotoKey } from "@/lib/pos/itemPhotoCache";
 import { ItemPhotoThumb } from "@/components/pos/ItemPhotoThumb";
-import { syncWaitingProductsFlag } from "./waitingFlag";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { throwIfAnyError } from "@/lib/pos/expeditionActions";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Loader2, LayoutGrid, PackageCheck, AlertTriangle, RefreshCw } from "lucide-react";
 import { ExpGradeReport } from "./ExpGradeReport";
 import { ExpItem, ExpOrder, fetchExpeditionOrders, orderChannelLabel } from "./expeditionTypes";
@@ -44,6 +44,7 @@ interface WaitLine {
 }
 
 const STAGE_LABEL: Record<string, string> = {
+  separacao: "Outro par na Separação",
   aguardando: "Aguardando",
   conferencia: "Conferência",
 };
@@ -58,12 +59,28 @@ const lineKey = (it: ExpItem) =>
 const missingOf = (it: ExpItem) =>
   Math.max(0, Number(it.quantity) || 0);
 
+const pairsText = (n: number) => `${n} ${n === 1 ? "par" : "pares"}`;
+
+/** "desde 23/12 16:40 (há 3 dias) · falta informada por Kewinny" — vazio para faltas antigas, sem registro. */
+export function waitingSinceText(item: Pick<ExpItem, "expedition_waiting_since" | "expedition_waiting_by">, now = Date.now()): string | null {
+  if (!item.expedition_waiting_since) return null;
+  const at = new Date(item.expedition_waiting_since);
+  if (Number.isNaN(at.getTime())) return null;
+  const days = Math.floor((now - at.getTime()) / 86_400_000);
+  const when = at.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+  return `desde ${when}${days >= 1 ? ` (há ${days} ${days === 1 ? "dia" : "dias"})` : ""}${item.expedition_waiting_by ? ` · falta informada por ${item.expedition_waiting_by}` : ""}`;
+}
+
 /** Painel de faltas da etapa AGUARDANDO: produtos aguardados + pedidos que dependem deles. */
 export function ExpWaitingPanel({ storeId, onRefresh, reloadKey, packagesBySale, guard }: Props) {
   const [orders, setOrders] = useState<ExpOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [gradeOpen, setGradeOpen] = useState(false);
+  /** Janela "quantos pares chegaram?" do produto. */
+  const [arrive, setArrive] = useState<{ line: WaitLine; qty: string } | null>(null);
+  /** Chave da tentativa: repetir a mesma chegada depois de uma falha não move os pares duas vezes. */
+  const attempt = useRef<{ key: string; id: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -126,38 +143,32 @@ export function ExpWaitingPanel({ storeId, onRefresh, reloadKey, packagesBySale,
   const saleIds = useMemo(() => [...new Set(orders.map((o) => o.id))], [orders]);
   const photos = useItemPhotos(lines.map((l) => itemPhotoKey(l)));
 
-  /** Marca o produto como chegado/separado em todos os pedidos que dependem dele. */
-  const markArrived = async (deps: WaitDep[], label: string) => {
-    if (guard && !(await guard([...new Map(deps.map((d) => [d.order.id, d.order])).values()], "avançar este produto para a Conferência", orders))) return;
+  /** Chegada do produto: o servidor entrega os pares aos pedidos na ordem da fila e os manda para a Conferência. */
+  const markArrived = async (deps: WaitDep[], qty: number, label: string) => {
+    if (guard && !(await guard([...new Map(deps.map((d) => [d.order.id, d.order])).values()], "marcar a chegada deste produto", orders))) return;
+    const itemIds = deps.map((d) => d.item.id);
+    const key = `${itemIds.join(",")}:${qty}`;
+    if (attempt.current?.key !== key) attempt.current = { key, id: crypto.randomUUID() };
     setBusy(label);
     try {
-      throwIfAnyError(await Promise.all(
-        deps.map((d) =>
-          supabase
-            .from("pos_sale_items")
-            .update({
-              expedition_waiting_qty: Math.max(0, (Number(d.item.expedition_waiting_qty) || 0) - d.missing),
-              expedition_conference_qty: (Number(d.item.expedition_conference_qty) || 0) + d.missing,
-            } as any)
-            .eq("id", d.item.id),
-        ),
-      ));
-      const touchedOrders = [...new Map(deps.map((d) => [d.order.id, d.order])).values()];
-      const { error } = await supabase
-        .from("pos_sales")
-        .update({ expedition_stage: "conferencia" } as any)
-        .in("id", touchedOrders.map((o) => o.id));
+      const { data, error } = await supabase.rpc("expedition_waiting_arrived" as any, { p_item_ids: itemIds, p_qty: qty, p_request_id: attempt.current.id });
       if (error) throw error;
-      await syncWaitingProductsFlag(touchedOrders.map((o) => o.id));
-      toast.success("Produto avançado para a Conferência");
+      attempt.current = null;
+      const result = data as unknown as { status: string; moved: number; remaining: number } | null;
+      if (result?.status !== "ok") toast.error("Esse produto já foi movido por outra pessoa. A lista foi atualizada.");
+      else toast.success(`${pairsText(Number(result.moved))} na Conferência — bipe a caixa lá.${Number(result.remaining) > 0 ? ` Ainda ${Number(result.remaining) === 1 ? "falta" : "faltam"} ${pairsText(Number(result.remaining))}.` : ""}`);
+      setArrive(null);
       await load();
       onRefresh();
     } catch (e: any) {
-      toast.error(e?.message || "Não foi possível marcar o produto");
+      toast.error(e?.message || "Não foi possível confirmar a chegada. Tente de novo.");
     } finally {
       setBusy(null);
     }
   };
+
+  const arriveQty = Math.floor(Number(arrive?.qty));
+  const arriveValid = !!arrive && Number.isFinite(arriveQty) && arriveQty >= 1 && arriveQty <= arrive.line.total;
 
   return (
     <div className="space-y-3">
@@ -179,6 +190,10 @@ export function ExpWaitingPanel({ storeId, onRefresh, reloadKey, packagesBySale,
         </Button>
       </div>
 
+      <p className="text-sm font-semibold text-pos-muted-text">
+        Aqui ficam os pares que faltaram na Separação. Quando o produto chegar, clique em CHEGOU: ele vai para a Conferência, onde a caixa é bipada.
+      </p>
+
       {loading ? (
         <div className="flex justify-center py-10">
           <Loader2 className="h-8 w-8 animate-spin text-amber-500" />
@@ -199,19 +214,19 @@ export function ExpWaitingPanel({ storeId, onRefresh, reloadKey, packagesBySale,
                 </p>
               </div>
               <Badge className="bg-amber-500 text-white text-base font-black">
-                FALTAM {l.total} PEÇA(S)
+                {l.total === 1 ? "FALTA 1 PAR" : `FALTAM ${l.total} PARES`}
               </Badge>
               <Button
                 className="bg-exp-done hover:bg-exp-done/90 text-white font-black"
                 disabled={busy === l.key}
-                onClick={() => markArrived(l.deps, l.key)}
+                onClick={() => (l.total === 1 ? void markArrived(l.deps, 1, l.key) : setArrive({ line: l, qty: String(l.total) }))}
               >
                 {busy === l.key ? (
                   <Loader2 className="h-5 w-5 animate-spin mr-1" />
                 ) : (
                   <PackageCheck className="h-5 w-5 mr-1" />
                 )}
-                AVANÇAR PRODUTO PARA CONFERÊNCIA
+                CHEGOU
               </Button>
             </div>
 
@@ -244,8 +259,11 @@ export function ExpWaitingPanel({ storeId, onRefresh, reloadKey, packagesBySale,
                     </Badge>
                   )}
                   <span className="text-sm text-pos-muted-text">
-                    {d.missing}x · {new Date(d.order.created_at).toLocaleDateString("pt-BR")}
+                    {d.missing}x · pedido de {new Date(d.order.created_at).toLocaleDateString("pt-BR")}
                   </span>
+                  {waitingSinceText(d.item) && (
+                    <span className="text-sm font-bold text-amber-700 dark:text-amber-400">Aguardando {waitingSinceText(d.item)}</span>
+                  )}
                   {d.order.expedition_stage === "conferencia" && (
                     <span className="flex items-center gap-1 text-sm font-black text-destructive">
                       <AlertTriangle className="h-4 w-4" /> NÃO CONCLUIR
@@ -256,9 +274,9 @@ export function ExpWaitingPanel({ storeId, onRefresh, reloadKey, packagesBySale,
                     variant="outline"
                     className="ml-auto font-bold border-exp-done text-exp-done"
                     disabled={busy === `${l.key}-${i}`}
-                    onClick={() => markArrived([d], `${l.key}-${i}`)}
+                    onClick={() => markArrived([d], d.missing, `${l.key}-${i}`)}
                   >
-                    Avançar só deste pedido
+                    Chegou só para este pedido
                   </Button>
                 </div>
               ))}
@@ -266,6 +284,39 @@ export function ExpWaitingPanel({ storeId, onRefresh, reloadKey, packagesBySale,
           </div>
         ))
       )}
+
+      <Dialog open={!!arrive} onOpenChange={(open) => { if (!open && !busy) setArrive(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-xl font-black">Quantos pares chegaram?</DialogTitle>
+            <DialogDescription>
+              {[arrive?.line.product_name, arrive?.line.variant_name, arrive?.line.size && `Tam ${arrive.line.size}`].filter(Boolean).join(" · ")} — faltam {pairsText(arrive?.line.total || 0)} para {arrive?.line.deps.length} pedido(s).
+            </DialogDescription>
+          </DialogHeader>
+          <Label htmlFor="waiting-arrived-qty" className="font-bold">Pares que chegaram</Label>
+          <Input
+            id="waiting-arrived-qty"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={arrive?.line.total}
+            value={arrive?.qty ?? ""}
+            onChange={(e) => setArrive((cur) => (cur ? { ...cur, qty: e.target.value } : cur))}
+          />
+          <p className="text-sm text-pos-muted-text">
+            Os pares vão primeiro para os pedidos do topo da lista (prioridade, depois o mais antigo) e seguem para a Conferência. O que não chegou continua aqui.
+          </p>
+          {!arriveValid && <p role="alert" className="text-sm font-bold text-destructive">Informe de 1 a {arrive?.line.total}.</p>}
+          <Button
+            className="bg-exp-done hover:bg-exp-done/90 text-white font-black"
+            disabled={!arriveValid || !!busy}
+            onClick={() => arrive && void markArrived(arrive.line.deps, arriveQty, arrive.line.key)}
+          >
+            {busy ? <Loader2 className="h-5 w-5 animate-spin mr-1" /> : <PackageCheck className="h-5 w-5 mr-1" />}
+            Confirmar chegada
+          </Button>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={gradeOpen} onOpenChange={setGradeOpen}>
         <DialogContent className="max-w-6xl max-h-[92vh] overflow-y-auto">

@@ -1,8 +1,9 @@
 # Expedição — mesma cliente e separação por bipe (23/12)
 - [x] Fase 1: aviso ao concluir quando a cliente tem outros pedidos abertos (com registro de quem confirmou) e unificação automática ao entrar na Preparação (mesma cliente, live e endereço), com desfazer registrado. Servidor aplicado; telas aguardam publicação.
 - [x] Fase 2: barra de bipagem geral na Separação (1 bipe = 1 par para a Conferência; janela "faltam N pares" com "Só tenho os pares bipados"; o que falta vai para Aguardando). Conferência continua bipando de novo. Servidor aplicado, testes SQL/UI; tela não publicada.
-- [ ] Discussão de rastreios: manter os dois códigos versus número logístico separado; não alterar até o Matthews decidir.
-- [ ] Fase 3: Aguardando mostrando o que veio da Separação por falta de par, com "Chegou".
+- [x] Rastreios (decisão 23/12): envios numerados no mesmo pedido, cada pacote com seu código; painel da cliente no chat do PDV e da live mostra os pacotes. Tela não publicada.
+- [ ] Área da Cliente e página de acompanhamento ainda mostram só o rastreio mais recente quando o pedido sai em mais de um pacote — tratar quando o Matthews pedir.
+- [x] Fase 3: Aguardando com "Chegou" (quantos pares chegaram, ordem da fila, vai para a Conferência; desde quando/quem informou a falta). Servidor aplicado, testes SQL/tela/navegador; tela não publicada.
 
 # Ofertas por tamanho — primeiro teste (16/12)
 - [x] Rotina semanal do número que calça agendada (domingo 03:55 de Brasília) e provada com uma execução.

@@ -85,6 +85,9 @@ export interface ExpItem {
   expedition_conference_qty?: number | null;
   expedition_waiting_qty?: number | null;
   expedition_completed_qty?: number | null;
+  /** Desde quando o par está em Aguardando e quem informou a falta (preenchido pelo servidor). */
+  expedition_waiting_since?: string | null;
+  expedition_waiting_by?: string | null;
   /** Quantidade original antes do recorte visual por etapa. */
   expedition_total_qty?: number;
 }
@@ -423,7 +426,7 @@ export async function fetchExpeditionOrders(
   const [itemsRes, sellersRes, eventsRes, ordersRes, storesRes] = await Promise.all([
     // Itens em blocos de 100, um de cada vez: a lista inteira de pedidos não cabe no endereço da consulta
     // (com ~700 pedidos o servidor recusava tudo e os cartões apareciam com 0 item).
-    readInChunks<any>(ids, ITEM_CHUNK, (chunk) => supabase.from("pos_sale_items").select("id,sale_id,sku,barcode,product_name,variant_name,size,quantity,unit_price,total_price,expedition_picked_qty,expedition_conference_qty,expedition_waiting_qty,expedition_completed_qty").in("sale_id", chunk)),
+    readInChunks<any>(ids, ITEM_CHUNK, (chunk) => supabase.from("pos_sale_items").select("id,sale_id,sku,barcode,product_name,variant_name,size,quantity,unit_price,total_price,expedition_picked_qty,expedition_conference_qty,expedition_waiting_qty,expedition_completed_qty,expedition_waiting_since,expedition_waiting_by").in("sale_id", chunk)),
     sellerIds.length
       ? supabase.from("pos_sellers").select("id, name").in("id", sellerIds as string[])
       : Promise.resolve({ data: [] as any[] }),

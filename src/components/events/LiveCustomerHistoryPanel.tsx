@@ -129,7 +129,7 @@ export function LiveCustomerHistoryPanel({ order, fallbackPhone, fallbackInstagr
         const storeIds = Array.from(new Set(posSales.map((item) => item.store_id).filter(Boolean))) as string[];
         const [storesRes, itemsRes, cashbackRes, mpPayments, fiscalRes] = await Promise.all([
           storeIds.length ? supabase.from("pos_stores").select("id,name").in("id", storeIds) : Promise.resolve({ data: [] as any[] }),
-          saleIds.length ? supabase.from("pos_sale_items").select("sale_id,product_name,variant_name,size,quantity").in("sale_id", saleIds) : Promise.resolve({ data: [] as any[] }),
+          saleIds.length ? supabase.from("pos_sale_items").select("id,sale_id,product_name,variant_name,size,quantity").in("sale_id", saleIds) : Promise.resolve({ data: [] as any[] }),
           phone ? supabase.rpc("lookup_cashback_by_phones" as any, { p_phones: [phone] }) : Promise.resolve({ data: [] as any[] }),
           loadMpSalePayments(supabase, posSales),
           saleIds.length ? supabase.from("fiscal_documents").select("pos_sale_id,created_at,companies(cnpj)").in("pos_sale_id", saleIds).in("status", ["authorized", "autorizada", "autorizado"]).order("created_at", { ascending: false }) : Promise.resolve({ data: [] as any[] }),
@@ -142,7 +142,7 @@ export function LiveCustomerHistoryPanel({ order, fallbackPhone, fallbackInstagr
         const saleItems = new Map<string, POSCustomerOrder["items"]>();
         for (const item of (itemsRes.data || []) as any[]) {
           const list = saleItems.get(item.sale_id) || [];
-          list.push({ name: item.product_name || "Produto", variant: item.variant_name || undefined, size: item.size || undefined, quantity: item.quantity || undefined });
+          list.push({ id: item.id, name: item.product_name || "Produto", variant: item.variant_name || undefined, size: item.size || undefined, quantity: item.quantity || undefined });
           saleItems.set(item.sale_id, list);
         }
 

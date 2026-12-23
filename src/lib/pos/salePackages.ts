@@ -105,3 +105,17 @@ export function withPackagesNote(message: string, packages: ShipmentPackage[], c
   if (current) lines.push(`${already ? already.label : packageLabel(Math.max(...packages.map((p) => p.seq)) + 1)}: ${current}`);
   return `${message}\n\nSeu pedido foi enviado em mais de um pacote:\n${lines.join("\n")}`;
 }
+
+/**
+ * Pacotes de UM pedido (chat do PDV e da live): o envio pode juntar pedidos unificados, então cada pedido
+ * mostra só os pacotes em que saiu algum produto dele. Sem os ids dos produtos, mostra todos os pacotes do envio.
+ */
+export function packagesForOrder(packages: ShipmentPackage[], itemIds: string[]): ShipmentPackage[] {
+  if (!itemIds.length) return packages;
+  const own = new Set(itemIds);
+  return packages.map((pkg) => ({ ...pkg, items: pkg.items.filter((item) => !item.id || own.has(item.id)) })).filter((pkg) => pkg.items.length > 0);
+}
+
+/** "1x Tênis X (37), 2x Sandália Y" — resumo curto dos produtos de um pacote. */
+export const packageItemsText = (items: PackageItem[]) =>
+  items.map((item) => `${item.qty}x ${item.name || "Produto"}${item.size ? ` (${item.size})` : ""}`).join(", ");

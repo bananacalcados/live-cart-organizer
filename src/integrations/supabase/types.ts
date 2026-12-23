@@ -22878,7 +22878,9 @@ export type Database = {
           expedition_conference_qty: number
           expedition_legacy_completed_qty: number
           expedition_picked_qty: number
+          expedition_waiting_by: string | null
           expedition_waiting_qty: number
+          expedition_waiting_since: string | null
           fiscal_unit_price: number | null
           id: string
           ncm_snapshot: string | null
@@ -22916,7 +22918,9 @@ export type Database = {
           expedition_conference_qty?: number
           expedition_legacy_completed_qty?: number
           expedition_picked_qty?: number
+          expedition_waiting_by?: string | null
           expedition_waiting_qty?: number
+          expedition_waiting_since?: string | null
           fiscal_unit_price?: number | null
           id?: string
           ncm_snapshot?: string | null
@@ -22952,7 +22956,9 @@ export type Database = {
           expedition_conference_qty?: number
           expedition_legacy_completed_qty?: number
           expedition_picked_qty?: number
+          expedition_waiting_by?: string | null
           expedition_waiting_qty?: number
+          expedition_waiting_since?: string | null
           fiscal_unit_price?: number | null
           id?: string
           ncm_snapshot?: string | null
@@ -37384,6 +37390,10 @@ export type Database = {
       expedition_undo_unify: { Args: { p_sale_ids: string[] }; Returns: number }
       expedition_update_sale_items: {
         Args: { p_items: Json; p_sale_id: string }
+        Returns: Json
+      }
+      expedition_waiting_arrived: {
+        Args: { p_item_ids: string[]; p_qty: number; p_request_id: string }
         Returns: Json
       }
       expire_live_payment_windows: {
