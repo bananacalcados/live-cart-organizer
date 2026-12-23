@@ -3,3 +3,4 @@
 - Live "sem reposição" é o padrão: live_presenter_products.no_restock nasce true (inserts nunca informam a chave) e _live_no_restock_codes é a única definição de quais códigos travam — linha salva com a chave ligada ou produto mostrado sem linha salva (a partir de 18/12/2026, fora os removidos da lista); trava, pagamento e conta de pares leem dela, porque desligar a chave é a exceção por produto.
 
 - Raffles use event_raffle_pool and atomic event_raffle_execute; manual Instagram identities use ig: (never fake phone/credit), and selected outcomes are disclosed in the panel and overlay.
+- Raffle live_leads: a self-service lead competes only with a completed live registration (live_selfservice_accesses.registered_at, matched by phone or lead); the rule lives in _event_raffle_base_pool so panel, overlay count and draw agree.
