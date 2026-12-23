@@ -8,7 +8,7 @@ const order = {
   customer_name: "Maria <Teste>", customer_cpf: "12345678909", customer_phone: "5533999990000",
   created_at: "2026-12-20T15:00:00Z", paid_at: "2026-12-20T15:10:00Z", expedition_finished_at: "2026-12-23T18:00:00Z",
   total: 219.98, shipping_cost: 10, payment_method: "pix", courier_name: "João Moto",
-  shipping_address: { address: "Rua A", number: "10", neighborhood: "Centro", city: "Governador Valadares", state: "MG" },
+  shipping_address: { address: "Rua A", number: "10", neighborhood: "Centro", city: "Governador Valadares", state: "MG", cep: "35010000" },
   items: [{ product_name: "Tênis X", variant_name: "Preto", size: "37", sku: "789", quantity: 2, unit_price: 104.99, total_price: 209.98 }],
 };
 
@@ -35,13 +35,16 @@ describe("comprovante de retirada/entrega da Expedição", () => {
     expect(html).toContain("Assinatura de quem recebeu");
     expect(html).toContain("Loja Pérola");
     expect(html).not.toContain("Entregador");
-    expect(html).not.toContain("Rua A");
+    expect(html).toContain("<b>Endereço da cliente:</b> Rua A, 10 — Centro — Governador Valadares/MG — CEP 35010-000");
+    // sem endereço no pedido fica a linha para preencher à mão
+    const semEndereco = buildDeliveryReceiptHtml(deliveryReceiptFromOrder({ ...order, shipping_address: null }, "retirada"));
+    expect(semEndereco).toContain('<b>Endereço da cliente:</b> <span class="blank wide">');
   });
 
   it("mototaxista traz endereço e entregador; sem CPF deixa linha para preencher", () => {
     const html = buildDeliveryReceiptHtml(deliveryReceiptFromOrder({ ...order, customer_cpf: null, payment_on_delivery: true }, "mototaxi"));
     expect(html).toContain("COMPROVANTE DE ENTREGA — MOTOTAXISTA");
-    expect(html).toContain("Rua A, 10 — Centro — Governador Valadares/MG");
+    expect(html).toContain("<b>Endereço da entrega:</b> Rua A, 10 — Centro — Governador Valadares/MG — CEP 35010-000");
     expect(html).toContain("João Moto");
     expect(html).toContain("A receber na entrega");
     expect(html).toContain('<b>CPF:</b> <span class="blank">');

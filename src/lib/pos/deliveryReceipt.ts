@@ -50,7 +50,9 @@ function addressLine(addr: any): string {
   if (!addr) return "";
   if (typeof addr === "string") return addr;
   const street = [addr.address || addr.street, addr.number || addr.address_number].filter(Boolean).join(", ");
-  return [street, addr.complement, addr.neighborhood, [addr.city, addr.state].filter(Boolean).join("/")]
+  const cep = String(addr.cep || addr.zip_code || addr.zip || "").replace(/\D/g, "");
+  return [street, addr.complement, addr.neighborhood, [addr.city, addr.state].filter(Boolean).join("/"),
+    cep.length === 8 ? `CEP ${cep.slice(0, 5)}-${cep.slice(5)}` : ""]
     .filter(Boolean).join(" — ");
 }
 
@@ -87,7 +89,8 @@ export function deliveryReceiptFromOrder(
     customerName: order.customer_name,
     customerCpf: order.customer_cpf,
     customerPhone: order.resolved_phone || order.customer_phone,
-    address: kind === "mototaxi" ? addressLine(order.shipping_address) : null,
+    // o endereço entra nos dois modelos: é a prova de que a cliente se cadastrou
+    address: addressLine(order.shipping_address) || null,
     courierName: kind === "mototaxi" ? opts.courierName ?? order.courier_name : null,
     payment: waiting ? `A receber na entrega${methodLabel ? ` (${methodLabel})` : ""}` : methodLabel ? `Pago — ${methodLabel}` : "Pago",
     items,
@@ -118,6 +121,7 @@ export function buildDeliveryReceiptHtml(d: DeliveryReceiptData): string {
   .grid b { font-weight: 700; }
   .full { grid-column: 1 / -1; }
   .blank { display: inline-block; width: 42mm; border-bottom: 1px solid #111; }
+  .blank.wide { width: 140mm; }
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; padding: ${small ? "1.5px" : "3px"} 4px; border-bottom: 1px solid #ccc; }
   th { font-size: 10px; text-transform: uppercase; border-bottom: 1px solid #111; }
@@ -142,7 +146,7 @@ export function buildDeliveryReceiptHtml(d: DeliveryReceiptData): string {
     <div><b>Data do pedido:</b> ${day(d.orderDate) || "—"}</div>
     <div><b>${pickup ? "Data da retirada" : "Data da entrega"}:</b> ${day(d.deliveryDate) || "___/___/______"}</div>
     <div><b>Pagamento:</b> ${esc(d.payment) || "—"}</div>
-    ${d.address ? `<div class="full"><b>Endereço da entrega:</b> ${esc(d.address)}</div>` : ""}
+    <div class="full"><b>${pickup ? "Endereço da cliente" : "Endereço da entrega"}:</b> ${esc(d.address) || '<span class="blank wide"></span>'}</div>
     ${!pickup ? `<div class="full"><b>Entregador:</b> ${esc(d.courierName) || blank}</div>` : ""}
   </div>
   <table>
