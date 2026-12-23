@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
-import { type ExpItem, type ExpOrder, type ExpStage, isCarrierWithTracking, isMototaxi, isPickup } from "./expedition";
+import { toast } from "sonner";
+import { EXP_STAGES, type ExpItem, type ExpOrder, type ExpStage, isCarrierWithTracking, isMototaxi, isPickup } from "./expedition";
 import { trackingCarrierFor, trackingCarrierMismatch } from "@/lib/logistics/trackingInput";
 import { attachRealTracking } from "@/lib/shipmentTracking";
 import { saveExpeditionShippingCost } from "./expeditionShippingCost";
@@ -28,7 +29,23 @@ export async function moveExpeditionOrders(orders: ExpOrder[], target: ExpStage,
     ...(target === "concluido" ? { p_finished_at: new Date().toISOString() } : {}),
   });
   if (error) throw error;
+  if (target === "preparacao" && mode === "advance") await autoUnifyOnPreparation(expeditionOrderSnapshots(orders).map(o => o.id));
   return data;
+}
+
+/**
+ * Ao entrar na Preparação o servidor une num envio os pedidos da mesma cliente, mesma live e mesmo endereço.
+ * Uma chamada por avanço; se falhar o pedido já avançou e a equipe é avisada (o aviso ao concluir continua valendo).
+ */
+async function autoUnifyOnPreparation(saleIds: string[]) {
+  try {
+    const { data, error } = await supabase.rpc("expedition_auto_unify" as any, { p_sale_ids: saleIds });
+    if (error) throw error;
+    const unified = Number((data as any)?.unified) || 0;
+    if (unified > 0) toast.success("Pedidos da mesma cliente unidos em 1 envio", { description: "Mesma live e mesmo endereço. Dá para desfazer na Preparação." });
+  } catch {
+    toast.warning("Não consegui unir sozinho os pedidos da mesma cliente", { description: "Confira na Preparação se ela tem mais de um pedido." });
+  }
 }
 
 export interface ExpeditionShipping {
@@ -114,6 +131,30 @@ export const OUTSIDE_CONFERENCE_MESSAGE = "Este envio ainda tem produtos fora da
 export const PARTIAL_CONFIRM_MESSAGE = (pairs: number) =>
   `Este pedido ainda tem ${pairs} ${pairs === 1 ? "par" : "pares"} aguardando produto.\n\nEnviar parcial: sai agora um pacote só com o que foi conferido, com este código de rastreio.\n\nO que falta fica como "restante" e sai depois em outro pacote, com etiqueta e código de rastreio novos.`;
 
+export interface OtherOpenOrder { id: string; created_at: string; stage: string; pairs: number; same_address: boolean }
+
+/** Outros pedidos abertos da mesma cliente fora deste envio (1 leitura, só ao clicar em Concluir). null = não deu para conferir. */
+export async function loadOtherOpenOrders(saleIds: string[]): Promise<OtherOpenOrder[] | null> {
+  try {
+    const { data, error } = await supabase.rpc("expedition_customer_open_orders" as any, { p_sale_ids: saleIds });
+    if (error || !Array.isArray(data)) return null;
+    return (data as any[]).map(r => ({ id: String(r.id), created_at: String(r.created_at || ""), stage: String(r.stage || ""), pairs: Number(r.pairs) || 0, same_address: !!r.same_address }));
+  } catch { return null; }
+}
+
+const pairsText = (n: number) => `${n} ${n === 1 ? "par" : "pares"}`;
+export const SEPARATE_SHIPMENT_ACTION = "Enviar separado mesmo assim";
+export const SEPARATE_SHIPMENT_MESSAGE = (others: OtherOpenOrder[]) => {
+  const pairs = others.reduce((sum, o) => sum + o.pairs, 0);
+  const lines = others.map(o => {
+    const day = o.created_at ? new Date(o.created_at).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" }) : "";
+    const stage = EXP_STAGES.find(s => s.id === o.stage)?.label || o.stage;
+    return `• Pedido #${o.id.slice(0, 8).toUpperCase()}${day ? ` de ${day}` : ""} — ${pairsText(o.pairs)} — ${stage}${o.same_address ? " — mesmo endereço" : " — outro endereço"}`;
+  });
+  return `Esta cliente tem mais ${others.length} ${others.length === 1 ? "pedido" : "pedidos"} (${pairsText(pairs)}) ainda ${others.length === 1 ? "aberto" : "abertos"}, fora deste pacote:\n\n${lines.join("\n")}\n\nSe concluir agora, ela recebe em pacotes separados. Tem certeza?`;
+};
+export const SEPARATE_UNKNOWN_MESSAGE = "Não consegui conferir se esta cliente tem outros pedidos abertos.\n\nOlhe na lista antes de concluir, para ela não receber em pacotes separados.";
+
 export type FinishConfirm = (message: string, action: string) => Promise<boolean>;
 
 /**
@@ -128,9 +169,18 @@ export async function finishExpeditionGuarded(order: ExpOrder, checks: Record<st
   const preflight = await finishPreflight(order);
   if (preflight.siblingConferencePending > 0) throw new Error(GROUP_INCOMPLETE_MESSAGE);
   if (preflight.outsidePending > 0) throw new Error(OUTSIDE_CONFERENCE_MESSAGE);
+  // Envio separado da mesma cliente pode acontecer, mas nunca sem a pessoa ver e confirmar.
+  const others = await loadOtherOpenOrders(preflight.snapshots.map(s => s.id));
+  if (others === null) { if (!(await confirm(SEPARATE_UNKNOWN_MESSAGE, "Já conferi, concluir"))) return null; }
+  else if (others.length && !(await confirm(SEPARATE_SHIPMENT_MESSAGE(others), SEPARATE_SHIPMENT_ACTION))) return null;
   const partial = preflight.waitingPending > 0;
   if (partial && !(await confirm(PARTIAL_CONFIRM_MESSAGE(preflight.waitingPending), "Enviar parcial"))) return null;
-  return finishExpedition(order, checks, shipping, { partial, snapshots: preflight.snapshots });
+  const result = await finishExpedition(order, checks, shipping, { partial, snapshots: preflight.snapshots });
+  if (others?.length) {
+    // Registro de quem confirmou o envio separado; o pedido já saiu, então uma falha aqui não desfaz nada.
+    try { await supabase.rpc("_expedition_log_event" as any, { p_sale: order.id, p_kind: "separate_shipment", p_details: { other_sale_ids: others.map(o => o.id), sale_ids: preflight.snapshots.map(s => s.id) } }); } catch { /* registro auxiliar */ }
+  }
+  return result;
 }
 
 async function runFinishExpedition(order: ExpOrder, checks: Record<string, { scanned: boolean; feet_ok: boolean; has_defect: boolean }>, shipping: ExpeditionShipping, options: FinishOptions = {}) {

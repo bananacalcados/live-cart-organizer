@@ -35304,7 +35304,15 @@ export type Database = {
       _exp_item_valid_units: { Args: { p_item: string }; Returns: number }
       _exp_norm: { Args: { p: string }; Returns: string }
       _exp_read_name: { Args: { p_code: string }; Returns: string }
+      _exp_same_customer_open: {
+        Args: { p_sale_ids: string[] }
+        Returns: string[]
+      }
       _exp_scan_keys: { Args: { p_code: string }; Returns: string[] }
+      _exp_ship_key: {
+        Args: { p_address: Json; p_pickup: boolean; p_store: string }
+        Returns: string
+      }
       _expedition_log_event: {
         Args: { p_details: Json; p_kind: string; p_sale: string }
         Returns: undefined
@@ -37256,6 +37264,7 @@ export type Database = {
           total: number
         }[]
       }
+      expedition_auto_unify: { Args: { p_sale_ids: string[] }; Returns: Json }
       expedition_cancel_sale: {
         Args: {
           p_reason?: string
@@ -37281,6 +37290,10 @@ export type Database = {
         Returns: {
           sale_id: string
         }[]
+      }
+      expedition_customer_open_orders: {
+        Args: { p_sale_ids: string[] }
+        Returns: Json
       }
       expedition_divergence_report: {
         Args: {
@@ -37359,6 +37372,7 @@ export type Database = {
           tracking_url: string
         }[]
       }
+      expedition_undo_unify: { Args: { p_sale_ids: string[] }; Returns: number }
       expedition_update_sale_items: {
         Args: { p_items: Json; p_sale_id: string }
         Returns: Json

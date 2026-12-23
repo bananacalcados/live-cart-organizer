@@ -3557,6 +3557,13 @@
       "when": 1798048914781,
       "tag": "0507_expedition_delivery_receipt",
       "breakpoints": true
+    },
+    {
+      "idx": 508,
+      "version": "7",
+      "when": 1798052102927,
+      "tag": "0508_expedition_same_customer_warning_and_auto_unify",
+      "breakpoints": true
     }
   ]
 }

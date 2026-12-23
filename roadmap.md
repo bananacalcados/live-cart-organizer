@@ -1,3 +1,8 @@
+# Expedição — mesma cliente e separação por bipe (23/12)
+- [x] Fase 1: aviso ao concluir quando a cliente tem outros pedidos abertos (com registro de quem confirmou) e unificação automática ao entrar na Preparação (mesma cliente, live e endereço), com desfazer registrado. Servidor aplicado; telas aguardam publicação.
+- [ ] Fase 2: barra de bipagem geral na Separação (1 bipe = 1 par para a Conferência; janela "faltam N pares" com "Só tenho estes"; o que falta vai para Aguardando). Conferência continua bipando de novo.
+- [ ] Fase 3: Aguardando mostrando o que veio da Separação por falta de par, com "Chegou".
+
 # Ofertas por tamanho — primeiro teste (16/12)
 - [x] Rotina semanal do número que calça agendada (domingo 03:55 de Brasília) e provada com uma execução.
 - [x] Plano do primeiro teste em docs/campanhas/PLANO-PRIMEIRO-TESTE-2026-12-16.md (só leitura; nada construído, nenhum template, nenhum disparo).

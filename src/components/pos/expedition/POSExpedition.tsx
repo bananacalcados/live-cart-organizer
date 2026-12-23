@@ -664,10 +664,8 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
 
   const undoUnify = async (list: ExpOrder[]) => {
     try {
-      const { error } = await supabase
-        .from("pos_sales")
-        .update({ expedition_group_id: null })
-        .in("id", list.map((o) => o.id));
+      // Pelo servidor: fica registrado quem desfez, e o sistema não une de novo sozinho esses pedidos.
+      const { error } = await supabase.rpc("expedition_undo_unify" as any, { p_sale_ids: list.map((o) => o.id) });
       if (error) throw error;
       toast.success("Unificação desfeita");
       load();
