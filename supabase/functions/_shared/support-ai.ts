@@ -12,6 +12,7 @@ import { currentCustomerText, insistsOnReturn, recentCustomerTexts, isSizeCompla
 import { instagramDmHandoff } from "./instagram-support.ts";
 import { correiosRefusedCode, hasDefectPhoto, isSensitiveText, mentionsDefect } from "./support-sensitivity.ts";
 import { MULTI_ORDER_MAX, WHICH_ITEM_MARK, WHICH_PRODUCT_MARK, distinctItems, itemAlreadySaid, whichItemQuestion, groupByShipment, groupedLinkText, multiTrackingText, parseProductSelection, recentTrackableOrders, reportsNonReceipt, reportsOneOfManyMissing, whichProductQuestion } from "./support-multi-orders.ts";
+import { AGENCY_WAIT_TEXT, agencyRefusalText } from "./support-agency.ts";
 import { REVERSE_CODE_WARNING, asksForReverseCode, expiredReverseCodeText, reverseCodeDecision, strongReverseCodeInsistence, validReverseCodeText, type SupportReverseCodeContext } from "./support-reverse-code.ts";
 import { activeExchangeReply, asksActiveExchangeStatus, reportsAlreadyPosted, type SupportActiveExchange } from "./support-active-exchange.ts";
 import { SUPPORT_IDENTIFICATION_QUESTION, SUPPORT_NAME_QUESTION_MARK } from "./support-phone.ts";
@@ -343,15 +344,9 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
   const curText = currentCustomerText(conv);
   const sensitiveNow = isSensitiveText(curText);
   triage = { ...triage, facts: { ...(triage.facts ?? {} as SupportFacts), danger: sensitiveNow } as SupportFacts };
-  if (correiosRefusedCode(curText)) {
-    // 1ª recusa: responde com código/validade; recusa repetida ou foto da tela → equipe. Alerta ao dono sempre.
-    const answered = conv.some((m) => m.from !== "cliente" && m.text.includes(CORREIOS_RETRY_MARKER));
-    const photo = hasDefectPhoto([curText]);
-    const info = !answered && !photo && deps.reverseInfo ? await deps.reverseInfo() : null;
-    if (!info) return { ...handoff("correios_recusou_codigo", triage.justificativa), correiosAlert: true };
-    rec("responder_recusa_correios", {}, { codigo: info.codigo, valido_ate: info.valido_ate });
-    const val = info.valido_ate ? ` e vale até ${info.valido_ate.slice(8, 10)}/${info.valido_ate.slice(5, 7)}` : "";
-    return { ...out, correiosAlert: true, text: `${nome ? `${nome}, ` : ""}conferi aqui: seu código de postagem é ${info.codigo}${val}. Do nosso lado está tudo certo e o contrato com os Correios está ativo, sem suspensão nem pendência. ${CORREIOS_RETRY_MARKER} Se recusarem de novo, me manda uma foto da tela com o motivo, tá bom? 😊\n\n${REVERSE_CODE_WARNING}` };
+  if (correiosRefusedCode(curText) || agencyRefusalText(curText)) {
+    // A IA não sabe a situação do contrato/cartão dos Correios: nunca afirma que está ativo; avisa e chama a equipe.
+    return { ...out, correiosAlert: true, text: AGENCY_WAIT_TEXT, handoff: { motivo: "correios_recusou_codigo", resumo: triage.justificativa } };
   }
   if (sensitiveNow && !refundQuestion && !returnFlowContinuation(deps.returnFlow)) return handoff("situacao_sensivel", triage.justificativa);
   if (deps.orders.length && isRefundPolicyQuestion(conv)) {

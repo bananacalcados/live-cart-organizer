@@ -13,8 +13,10 @@ Deno.test("Cristina: 'numeração não estava correta' nos Correios = código, n
   assert(correiosRefusedCode(msg));
   assertFalse(correiosRefusedCode("a numeração não ficou boa, quero trocar"));
   const o = await runAgent(cfg, "x", "", "Cristina", tri("troca"), [{ from: "cliente", text: msg, at: at(1) }], base(), () => {});
-  assertEquals(o.link, null); assertEquals(o.handoff, null); assert(o.correiosAlert);
-  assertStringIncludes(o.text, "AP815218139BR"); assertStringIncludes(o.text, "05/12"); assertStringIncludes(o.text, "contrato");
+  // Regra de 24/12: a IA não afirma situação do contrato; avisa que chamou a equipe e passa o caso.
+  assertEquals(o.link, null); assertEquals(o.handoff?.motivo, "correios_recusou_codigo"); assert(o.correiosAlert);
+  assertEquals(o.text, "Já chamei a equipe agora 🙏 Não sai daí, em poucos minutos a gente te responde aqui.");
+  assertFalse(/contrato|ativo|suspens/i.test(o.text));
 });
 
 Deno.test("Riva: recusa de novo após nossa resposta vai pra equipe com alerta", async () => {

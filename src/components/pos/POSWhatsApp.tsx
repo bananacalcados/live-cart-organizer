@@ -64,6 +64,8 @@ import { POSWhatsAppCheckoutDialog } from "./POSWhatsAppCheckoutDialog";
 import { PendingCheckoutOrdersBar } from "./PendingCheckoutOrdersBar";
 import { POSWhatsAppPixDialog } from "./POSWhatsAppPixDialog";
 import { NewExchangePicker } from "./NewExchangePicker";
+import { AgencyLaneCards } from "./agency/AgencyLaneCards";
+import { useAgencyAlertStore } from "@/stores/agencyAlertStore";
 import { POSGenerateBoletoDialog } from "./POSGenerateBoletoDialog";
 import { POSWhatsAppSellerGate } from "./POSWhatsAppSellerGate";
 import { SellerTaskReminderPopup } from "./SellerTaskReminderPopup";
@@ -660,6 +662,20 @@ export function POSWhatsApp({ storeId, initialFilter, initialPhone, initialWhats
     pixClearOpenRequest();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pixOpenRequest]);
+
+  // Alerta "na agência agora": "Atender agora" abre a conversa já na tela de Reversa.
+  const agencyOpenRequest = useAgencyAlertStore((s) => s.openRequest);
+  const agencyClearOpenRequest = useAgencyAlertStore((s) => s.clearOpenRequest);
+  useEffect(() => {
+    if (!agencyOpenRequest) return;
+    setShowDashboard(false);
+    setTeamChatActive(false);
+    void handleSelectConversation(agencyOpenRequest.phone, agencyOpenRequest.numberId);
+    agencyClearOpenRequest();
+    // Depois que a conversa abre (a troca de conversa fecha as ferramentas laterais).
+    window.setTimeout(() => openSideTool("reverse"), 500);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agencyOpenRequest]);
 
 
 
@@ -2554,6 +2570,7 @@ export function POSWhatsApp({ storeId, initialFilter, initialPhone, initialWhats
           "flex flex-col min-h-0 overflow-hidden border-r border-[#e9edef] dark:border-[#313d45]",
           sideToolOpen ? "hidden" : (selectedPhone || teamChatActive) ? "hidden md:flex md:w-[35%] lg:w-[30%]" : "flex-1"
         )}>
+          <div className="shrink-0 px-2 pt-1 empty:hidden"><AgencyLaneCards onOpen={(a) => handleSelectConversation(a.phone, a.whatsapp_number_id)} /></div>
           <ConversationList
             showGroupMirrors={showGroupMirrors}
             onShowGroupMirrorsChange={setShowGroupMirrors}

@@ -14,6 +14,7 @@ import { MobileWhatsapp } from "./whatsapp/MobileWhatsapp";
 import { MobilePushCard } from "./MobilePushCard";
 import { MobileStoreHours } from "./MobileStoreHours";
 import { readWhatsappSeller } from "./whatsapp/sellerSession";
+import { AgencyAlertModal } from "@/components/pos/agency/AgencyAlertModal";
 
 /** PDV mobile: structure and independently delivered expedition/WhatsApp screens. */
 const STORE_KEY = "m_pdv_store";
@@ -128,6 +129,7 @@ function MoreScreen({ tabs, storeName, sellerName, onChangeStore, onChangeSeller
 }
 
 export default function MobilePdvApp() {
+  const navigate = useNavigate();
   const { data: modules } = useAccess();
   const { data: stores } = useStores();
   const [store, setStore] = useState<string | null>(() => {
@@ -170,6 +172,7 @@ export default function MobilePdvApp() {
 
   return (
     <>
+      <AgencyAlertModal onAttend={(a) => navigate(`/m/pdv/whatsapp/${encodeURIComponent(a.phone)}/${a.whatsapp_number_id || "none"}`)} />
       <Routes>
         <Route index element={<Navigate to={`/m/pdv/${tabs[0]}`} replace />} />
         {tabs.map((id) => <Route key={id} path={id === "whatsapp" ? "whatsapp/*" : id === "expedicao" ? "expedicao/*" : id} element={id === "whatsapp" && store ? <MobileWhatsapp storeId={store} sellerId={seller} /> : screen(MOBILE_PDV_TABS.find((t) => t.id === id)?.label || "PDV", id === "expedicao" && store ? <MobileExpeditionArea storeId={store} /> : id === "trocas" ? <><MobileArrivedReverses /><ComingSoon tab={id} /></> : <ComingSoon tab={id} />)} />)}

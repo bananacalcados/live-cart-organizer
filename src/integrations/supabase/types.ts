@@ -29703,6 +29703,82 @@ export type Database = {
           },
         ]
       }
+      support_agency_alerts: {
+        Row: {
+          ai_replied_at: string | null
+          assumido_em: string | null
+          assumido_por: string | null
+          assumido_por_nome: string | null
+          channel: string
+          customer_name: string | null
+          detected_at: string
+          excerpt: string
+          id: string
+          last_message: string | null
+          last_message_at: string
+          message_row_id: string | null
+          phone: string
+          phone_key: string
+          resolucao: string | null
+          resolucao_obs: string | null
+          resolvido_em: string | null
+          resolvido_por: string | null
+          resolvido_por_nome: string | null
+          segundos_ate_assumir: number | null
+          status: string
+          whatsapp_number_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          ai_replied_at?: string | null
+          assumido_em?: string | null
+          assumido_por?: string | null
+          assumido_por_nome?: string | null
+          channel?: string
+          customer_name?: string | null
+          detected_at?: string
+          excerpt: string
+          id?: string
+          last_message?: string | null
+          last_message_at?: string
+          message_row_id?: string | null
+          phone: string
+          phone_key: string
+          resolucao?: string | null
+          resolucao_obs?: string | null
+          resolvido_em?: string | null
+          resolvido_por?: string | null
+          resolvido_por_nome?: string | null
+          segundos_ate_assumir?: number | null
+          status?: string
+          whatsapp_number_id?: string | null
+        }
+        Update: {
+          ai_replied_at?: string | null
+          assumido_em?: string | null
+          assumido_por?: string | null
+          assumido_por_nome?: string | null
+          channel?: string
+          customer_name?: string | null
+          detected_at?: string
+          excerpt?: string
+          id?: string
+          last_message?: string | null
+          last_message_at?: string
+          message_row_id?: string | null
+          phone?: string
+          phone_key?: string
+          resolucao?: string | null
+          resolucao_obs?: string | null
+          resolvido_em?: string | null
+          resolvido_por?: string | null
+          resolvido_por_nome?: string | null
+          segundos_ate_assumir?: number | null
+          status?: string
+          whatsapp_number_id?: string | null
+        }
+        Relationships: []
+      }
       support_agent_scripts: {
         Row: {
           body: string
@@ -30145,6 +30221,37 @@ export type Database = {
           reason?: string
           updated_at?: string
           whatsapp_number_id?: string
+        }
+        Relationships: []
+      }
+      support_correios_incidents: {
+        Row: {
+          clientes: number
+          id: string
+          normalizado_em: string | null
+          normalizado_por: string | null
+          normalizado_por_nome: string | null
+          opened_at: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          clientes?: number
+          id?: string
+          normalizado_em?: string | null
+          normalizado_por?: string | null
+          normalizado_por_nome?: string | null
+          opened_at?: string
+          status?: string
+        }
+        Update: {
+          clientes?: number
+          id?: string
+          normalizado_em?: string | null
+          normalizado_por?: string | null
+          normalizado_por_nome?: string | null
+          opened_at?: string
+          status?: string
         }
         Relationships: []
       }
@@ -35440,6 +35547,7 @@ export type Database = {
         Returns: string[]
       }
       _pos_orphan_twin: { Args: { p_id: string }; Returns: string }
+      _support_agency_actor_name: { Args: { p_uid: string }; Returns: string }
       _support_auto_customer_key: { Args: { p_phone: string }; Returns: string }
       _support_hold_to_team: {
         Args: { p_id: string; p_reason: string }
@@ -40882,6 +40990,28 @@ export type Database = {
         Args: { p_event_id: string }
         Returns: undefined
       }
+      support_agency_ai_replied: { Args: { p_id: string }; Returns: undefined }
+      support_agency_ai_state: { Args: { p_phone: string }; Returns: Json }
+      support_agency_claim: { Args: { p_id: string }; Returns: Json }
+      support_agency_detect: {
+        Args: {
+          p_at: string
+          p_channel: string
+          p_media: string
+          p_message_id: string
+          p_number: string
+          p_phone: string
+          p_sender: string
+          p_text: string
+        }
+        Returns: string
+      }
+      support_agency_resolve: {
+        Args: { p_how: string; p_id: string; p_note?: string }
+        Returns: Json
+      }
+      support_agency_state: { Args: Record<PropertyKey, never>; Returns: Json }
+      support_agency_text_match: { Args: { p: string }; Returns: boolean }
       support_agent_script_get: {
         Args: Record<PropertyKey, never>
         Returns: Json
@@ -40977,6 +41107,10 @@ export type Database = {
       support_correios_alert_claim: {
         Args: Record<PropertyKey, never>
         Returns: number
+      }
+      support_correios_incident_normalize: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
       }
       support_cost_claim_direct: { Args: { p_id: string }; Returns: boolean }
       support_cost_dashboard: {

@@ -17,6 +17,8 @@ import { runSupportAiWithRetry, SUPPORT_CLAUDE_AGENT_MODEL, SUPPORT_CLAUDE_TRIAG
 import { currentCustomerText, returnFlowContinuation, type ReturnFlowContext } from "../_shared/support-return-flow.ts";
 import { SUPPORT_IDENTIFICATION_QUESTION } from "../_shared/support-phone.ts";
 import { languageModel } from "../_shared/support-ai.ts";
+import { correiosRefusedCode } from "../_shared/support-sensitivity.ts";
+import { AGENCY_WAIT_TEXT, agencyRefusalText, forbiddenContractClaim } from "../_shared/support-agency.ts";
 import { BACKLOG_RULE, backlogDeadlineException, withBacklogApology } from "../_shared/support-backlog.ts";
 import {
   humanHandoffText, inFreeModeCohort, freeModeReplaces, invoiceCheckText, invoiceDecision, invoiceSendText, isClosingThanks, isHumanRequest, isInvoiceRequest,
@@ -139,6 +141,20 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
       would_route_support: true, handoff_summary: "Há nomes diferentes para o mesmo DDD + 8 dígitos e a resposta não confirmou uma única pessoa." });
   }
   const curText = currentCustomerText(conv);
+  // Cliente na agência / código da reversa recusado: a IA nunca afirma situação do contrato. Avisa uma vez e fica em silêncio até a equipe resolver o alerta.
+  const { data: agency } = dryRun ? { data: null } : await sb.rpc("support_agency_ai_state", { p_phone: s.phone });
+  if (agency?.open || agencyRefusalText(curText) || correiosRefusedCode(curText)) {
+    if (agency?.open && agency.replied) {
+      await sb.from("support_auto_suggestions").update({ ai_status: "ok", customer_name: nome, status: "ignorada", decision: "nada", reason: "na_agencia_aguardando_equipe" }).eq("id", s.id).eq("status", "processando");
+      return json({ ignored: "na_agencia_aguardando_equipe" });
+    }
+    if (!dryRun) {
+      if (agency?.open) await sb.rpc("support_agency_ai_replied", { p_id: agency.id });
+      try { await notifyCorreiosRefusal(sb); } catch (err) { console.error("support-correios-alert", (err as Error).message); }
+    }
+    return settle({ status: "nova", decision: "conversa", reason: "ia_escalou:correios_recusou_codigo", suggested_text: disclose(AGENCY_WAIT_TEXT),
+      would_route_support: true, handoff_summary: "Cliente na agência: código da reversa recusado. Atender na hora." });
+  }
   if (isPurchaseBanned && bannedPurchaseQuestion(curText)) {
     return settle({ status: 'nova', decision: 'conversa', reason: 'banido_pediu_compra', suggested_text: disclose('Vou encaminhar seu pedido para a equipe da loja.'), would_route_support: true, handoff_summary: 'Cliente banido de compras pediu para comprar. Não vender nem prometer liberação.' });
   }
@@ -207,6 +223,11 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
       onAttempt: (attempt) => dryRun ? void dryAttempts.push({ kind: "agente", ...attempt }) : agentModelCalled ? recordAttempt("agente", attempt) : undefined,
     });
 
+    // Trava final: nenhuma resposta da IA pode afirmar que o contrato dos Correios está ativo/sem pendência.
+    if (forbiddenContractClaim(outcome.text)) {
+      outcome.text = ""; outcome.link = null;
+      outcome.handoff = { motivo: "correios_recusou_codigo", resumo: "Resposta bloqueada: a IA ia afirmar a situação do contrato dos Correios." };
+    }
     const dec = finalDecision(outcome, orders);
     if (dryRun) {
       await flushLogs();
@@ -244,7 +265,7 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
             return (data ?? []).map((r: any) => ({ status: r.status, codigo: r.codigo_objeto, valido_ate: r.valid_until }));
           },
         } as any, log, freeModel, cfg.timeoutMs, true);
-        freeApplied = freeModeReplaces({ ...outcome, handoff: outcome.handoff }, free);
+        freeApplied = freeModeReplaces({ ...outcome, handoff: outcome.handoff }, free) && !forbiddenContractClaim(free.text);
         await sb.from("support_ai_attempts").insert({ suggestion_id: s.id, kind: "conversa_livre", attempt: 1, model: freeModel, ok: true, duration_ms: Date.now() - t0,
           response_text: free.text.slice(0, 2000), tools_used: free.tools,
           outcome: (free.handoff ? "equipe:" + free.handoff : "resolvida_sem_equipe") + (freeApplied ? "|enviada" : "|fluxo_atual:" + dec.reason).slice(0, 120) });

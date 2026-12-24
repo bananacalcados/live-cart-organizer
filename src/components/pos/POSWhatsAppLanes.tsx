@@ -18,6 +18,7 @@ import {
   type ChatLane,
 } from "@/lib/chat/conversationLanes";
 import { getFinishedAtFor } from "@/lib/finishedConversationsCache";
+import { AgencyLaneCards } from "@/components/pos/agency/AgencyLaneCards";
 
 interface POSWhatsAppLanesProps {
   storeId: string;
@@ -530,6 +531,7 @@ export function POSWhatsAppLanes({
               icon={LANE_ICON[lane]}
               hint={meta.description}
             >
+              {lane === "support" && <AgencyLaneCards onOpen={(a) => onSelectConversation(a.phone, a.whatsapp_number_id)} />}
               {items.length === 0 ? (
                 <p className="px-1 py-1.5 text-[11px] text-muted-foreground/70">Nenhuma conversa aqui.</p>
               ) : (

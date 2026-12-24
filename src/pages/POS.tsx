@@ -31,6 +31,9 @@ const POSSlowMovingProducts = lazyNamed(() => import("@/components/pos/POSSlowMo
 const POSShipments = lazyNamed(() => import("@/components/pos/POSShipments"), "POSShipments");
 const POSExpedition = lazyNamed(() => import("@/components/pos/expedition/POSExpedition"), "POSExpedition");
 import { POSPickupAlerts } from "@/components/pos/POSPickupAlerts";
+import { AgencyAlertModal } from "@/components/pos/agency/AgencyAlertModal";
+import { AgencyContractBanner } from "@/components/pos/agency/AgencyContractBanner";
+import { useAgencyAlertStore } from "@/stores/agencyAlertStore";
 const POSSellerDashboard = lazyNamed(() => import("@/components/pos/POSSellerDashboard"), "POSSellerDashboard");
 const POSDashboard = lazyNamed(() => import("@/components/pos/POSDashboard"), "POSDashboard");
 const POSOnlineHub = lazyNamed(() => import("@/components/pos/POSOnlineHub"), "POSOnlineHub");
@@ -227,7 +230,15 @@ export default function POS() {
   const isWhatsAppFull = section === "whatsapp";
 
   return (
-    <div className="h-screen flex flex-col md:flex-row bg-pos-black">
+    <div className="h-screen flex flex-col bg-pos-black">
+      <AgencyContractBanner />
+      <AgencyAlertModal
+        onAttend={(a) => {
+          useAgencyAlertStore.getState().requestOpen(a.phone, a.whatsapp_number_id);
+          setSection("whatsapp");
+        }}
+      />
+    <div className="flex-1 min-h-0 flex flex-col md:flex-row">
       {/* Desktop Sidebar — hidden in WhatsApp full-screen */}
       {!isMobile && !isWhatsAppFull && (
         <div
@@ -476,6 +487,7 @@ export default function POS() {
           </div>
         </>
       )}
+    </div>
     </div>
   );
 }
