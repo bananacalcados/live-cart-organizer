@@ -3627,6 +3627,13 @@
       "when": 1798150150988,
       "tag": "0517_support_agency_text_match_payment_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 518,
+      "version": "7",
+      "when": 1798299629618,
+      "tag": "0518_orders_cashback_auto_abate",
+      "breakpoints": true
     }
   ]
 }
