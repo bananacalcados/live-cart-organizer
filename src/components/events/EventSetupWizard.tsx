@@ -51,12 +51,15 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { findDuplicateLiveEvent } from "@/lib/liveSchedule";
 
 interface Props {
   event: DbEvent | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCompleted: () => void;
+  events?: DbEvent[];
+  onOpenExisting?: (eventId: string) => void;
 }
 
 type StepKey = "general" | "shipping" | "template" | "installments" | "crossell" | "followups" | "live";
@@ -96,7 +99,7 @@ const slugify = (v: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
-export function EventSetupWizard({ event, open, onOpenChange, onCompleted }: Props) {
+export function EventSetupWizard({ event, open, onOpenChange, onCompleted, events = [], onOpenExisting }: Props) {
   // Step state
   const [stepIndex, setStepIndex] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -263,6 +266,8 @@ export function EventSetupWizard({ event, open, onOpenChange, onCompleted }: Pro
     setStepIndex(firstIncomplete === -1 ? 0 : firstIncomplete);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, event?.id]);
+
+  const duplicateEvent = event ? findDuplicateLiveEvent(events, event.id, startDate) : null;
 
   if (!event) return null;
 
@@ -603,6 +608,21 @@ export function EventSetupWizard({ event, open, onOpenChange, onCompleted }: Pro
                           setEndDate(e.target.value);
                       }}
                     />
+                    {duplicateEvent && (
+                      <div className="rounded-md border border-stage-awaiting-confirm/40 bg-stage-awaiting-confirm/10 p-2 text-xs">
+                        <p>Já existe uma live nesse dia: <strong>{duplicateEvent.name}</strong>.</p>
+                        {onOpenExisting && (
+                          <Button
+                            type="button"
+                            variant="link"
+                            className="h-auto min-h-0 p-0 text-xs"
+                            onClick={() => onOpenExisting(duplicateEvent.id)}
+                          >
+                            Abrir essa live
+                          </Button>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">Fim (opcional)</Label>

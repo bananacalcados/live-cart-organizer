@@ -5,7 +5,7 @@ import { GlobalFollowupPanel } from '@/components/events/GlobalFollowupPanel';
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useWhatsAppNumberStore } from "@/stores/whatsappNumberStore";
-import { Plus, Calendar, Trash2, Edit2, Play, Users, ShoppingBag, AlertCircle, MessageCircle, Truck, Home, AlertTriangle, Search, Loader2, UserCheck, Copy, Check, Monitor, Send, Store, Target, Trophy, Images, UserPlus } from "lucide-react";
+import { Plus, Calendar, Trash2, Edit2, Play, Users, ShoppingBag, AlertCircle, MessageCircle, Truck, Home, AlertTriangle, Search, Loader2, UserCheck, Copy, Check, Monitor, Send, Store, Target, Trophy, Images, UserPlus, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -60,6 +60,14 @@ import { Switch } from "@/components/ui/switch";
 import { Phone } from "lucide-react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
+import {
+  getLiveDateParts,
+  getLiveDayDuplicateCount,
+  getLiveStatusLabel,
+  getSaoPauloToday,
+  groupLiveEvents,
+  hasLiveDatePassed,
+} from "@/lib/liveSchedule";
 
 interface EventStats {
   eventId: string;
@@ -107,6 +115,8 @@ const Events = () => {
   const [eventStats, setEventStats] = useState<EventStats[]>([]);
   const [verifyingEventId, setVerifyingEventId] = useState<string | null>(null);
   const [copiedEventId, setCopiedEventId] = useState<string | null>(null);
+  const [pastEventsOpen, setPastEventsOpen] = useState(false);
+  const [pastVisibleCount, setPastVisibleCount] = useState(6);
 
   // Auto-save da mensagem inicial enquanto edita um evento existente (debounce 600ms)
   useEffect(() => {
@@ -474,6 +484,13 @@ const Events = () => {
     enterEvent(eventId);
   };
 
+  const handleOpenExistingEvent = async (eventId: string) => {
+    setWizardOpen(false);
+    setWizardEvent(null);
+    await discardDraftIfPristine();
+    handleOpenEvent(eventId);
+  };
+
   const getStats = (eventId: string) => {
     return eventStats.find((s) => s.eventId === eventId) || {
       totalOrders: 0,
@@ -481,6 +498,272 @@ const Events = () => {
       paidOrders: 0,
       missingShopify: 0,
     };
+  };
+
+  const scheduleToday = getSaoPauloToday();
+  const scheduleGroups = groupLiveEvents(events, scheduleToday);
+
+  const renderEventCard = (event: DbEvent) => {
+
+    const stats = getStats(event.id);
+    const statusLabel = getLiveStatusLabel(event, scheduleToday);
+    const dateParts = getLiveDateParts(event.start_date);
+    const duplicateCount = getLiveDayDuplicateCount(events, event, scheduleToday);
+    const showBroadcastWarning = (event as any).is_live_broadcasting === true && hasLiveDatePassed(event, scheduleToday);
+                  return (
+                    <Card key={event.id} className="min-w-0 hover:shadow-lg transition-shadow">
+                      <CardHeader className="min-w-0 pb-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex min-w-0 items-start gap-3">
+                            <div
+                              className="flex h-[70px] w-[58px] shrink-0 flex-col items-center justify-center rounded-lg border bg-secondary/40 text-center"
+                              title={`Data da live: ${event.start_date || "sem data"}`}
+                            >
+                              <span className="text-2xl font-bold leading-none">{dateParts.day}</span>
+                              <span className="mt-1 text-[10px] font-semibold tracking-wide">{dateParts.month}</span>
+                              <span className="text-[10px] text-muted-foreground">{dateParts.weekday}</span>
+                            </div>
+                            <div className="min-w-0">
+                              <CardTitle className="text-lg">{event.name}</CardTitle>
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                {statusLabel && (
+                                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                    statusLabel === "AO VIVO"
+                                      ? "bg-destructive text-destructive-foreground"
+                                      : statusLabel === "HOJE"
+                                        ? "bg-stage-paid/15 text-stage-paid"
+                                        : statusLabel === "SEM DATA"
+                                          ? "bg-muted text-muted-foreground"
+                                          : "bg-accent/15 text-accent"
+                                  }`}>
+                                    {statusLabel}
+                                  </span>
+                                )}
+                                {duplicateCount > 1 && (
+                                  <span className="rounded-full bg-stage-awaiting-confirm/15 px-2 py-0.5 text-[10px] font-semibold text-stage-awaiting-confirm">
+                                    {duplicateCount} lives neste dia
+                                  </span>
+                                )}
+                              </div>
+                              <CardDescription className="mt-1 text-xs">
+                                criada em {format(new Date(event.created_at), "dd/MM 'às' HH:mm", { locale: ptBR })}
+                              </CardDescription>
+                            <div className="flex items-center gap-1.5 mt-1">
+                              <span className="text-[10px] text-muted-foreground font-mono truncate max-w-[180px]" title={event.id}>
+                                ID: {event.id}
+                              </span>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-5 w-5 shrink-0"
+                                onClick={(e) => { e.stopPropagation(); handleCopyEventId(event.id); }}
+                              >
+                                {copiedEventId === event.id ? (
+                                  <Check className="h-3 w-3 text-green-500" />
+                                ) : (
+                                  <Copy className="h-3 w-3 text-muted-foreground" />
+                                )}
+                              </Button>
+                            </div>
+                            </div>
+                          </div>
+                          <div className="flex gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
+                              onClick={() => handleEdit(event)}
+                            >
+                              <Edit2 className="h-4 w-4" />
+                            </Button>
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8 text-destructive hover:text-destructive"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>Excluir evento?</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    Esta ação não pode ser desfeita. Todos os pedidos deste evento serão excluídos permanentemente.
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                                  <AlertDialogAction
+                                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                    onClick={() => deleteEvent(event.id)}
+                                  >
+                                    Excluir
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                          </div>
+                        </div>
+                      </CardHeader>
+                      <CardContent className="min-w-0 space-y-4">
+                        {showBroadcastWarning && (
+                          <div className="flex items-start gap-2 rounded-md border border-stage-awaiting-confirm/40 bg-stage-awaiting-confirm/10 p-2 text-xs text-foreground">
+                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-stage-awaiting-confirm" />
+                            <span>Ainda aparece no ar. Encerre a transmissão.</span>
+                          </div>
+                        )}
+                        {(event as any).operation_mode === "member_area" && (
+                          <MemberAreaLinkBanner event={event} />
+                        )}
+                        {event.description && (
+                          <p className="text-sm text-muted-foreground line-clamp-2">
+                            {event.description}
+                          </p>
+                        )}
+
+                        {(event as any).whatsapp_number_id && (() => {
+                          const wn = whatsappNumbers.find(n => n.id === (event as any).whatsapp_number_id);
+                          return wn ? (
+                            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                              <Phone className="h-4 w-4" />
+                              <span>WhatsApp: <strong>{wn.label}</strong></span>
+                            </div>
+                          ) : null;
+                        })()}
+
+                        {/* Team avatars */}
+                        <EventTeamDisplay eventId={event.id} />
+
+                        <div className="grid grid-cols-4 gap-2 text-center">
+                          <div className="bg-secondary/50 rounded-lg p-2">
+                            <ShoppingBag className="h-4 w-4 mx-auto mb-1 text-muted-foreground" />
+                            <p className="text-lg font-bold">{stats.totalOrders}</p>
+                            <p className="text-xs text-muted-foreground">Total</p>
+                          </div>
+                          <div className="bg-stage-awaiting/20 rounded-lg p-2">
+                            <AlertCircle className="h-4 w-4 mx-auto mb-1 text-stage-awaiting" />
+                            <p className="text-lg font-bold text-stage-awaiting">{stats.unpaidOrders}</p>
+                            <p className="text-xs text-muted-foreground">Não Pagos</p>
+                          </div>
+                          <div className="bg-stage-paid/20 rounded-lg p-2">
+                            <Users className="h-4 w-4 mx-auto mb-1 text-stage-paid" />
+                            <p className="text-lg font-bold text-stage-paid">{stats.paidOrders}</p>
+                            <p className="text-xs text-muted-foreground">Pagos</p>
+                          </div>
+                          {stats.missingShopify >= 0 ? (
+                            <div className={`rounded-lg p-2 cursor-pointer ${stats.missingShopify > 0 ? 'bg-destructive/10 animate-pulse' : 'bg-stage-paid/10'}`} onClick={() => handleVerifyShopify(event.id)}>
+                              <AlertTriangle className={`h-4 w-4 mx-auto mb-1 ${stats.missingShopify > 0 ? 'text-destructive' : 'text-stage-paid'}`} />
+                              <p className={`text-lg font-bold ${stats.missingShopify > 0 ? 'text-destructive' : 'text-stage-paid'}`}>{stats.missingShopify}</p>
+                              <p className="text-xs text-muted-foreground">Sem Shopify</p>
+                            </div>
+                          ) : (
+                            <div className="rounded-lg p-2 bg-secondary/50">
+                              <Loader2 className="h-4 w-4 mx-auto mb-1 text-muted-foreground animate-spin" />
+                              <p className="text-xs font-medium text-muted-foreground mt-1">Verificando...</p>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex gap-2">
+                          <Button
+                            className="flex-1 btn-accent"
+                            onClick={() => handleOpenEvent(event.id)}
+                          >
+                            <Play className="h-4 w-4 mr-2" />
+                            Abrir Evento
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="icon"
+                            onClick={() => navigate(`/events/${event.id}/capture`)}
+                            title="Captação / LP"
+                          >
+                            <Target className="h-4 w-4" />
+                          </Button>
+                          <Dialog>
+                            <DialogTrigger asChild>
+                              <Button
+                                variant="outline"
+                                size="icon"
+                                title="Chat com Apresentadora"
+                              >
+                                <Send className="h-4 w-4" />
+                              </Button>
+                            </DialogTrigger>
+                            <DialogContent className="sm:max-w-md h-[70vh] p-0 flex flex-col">
+                              <DialogHeader className="px-4 pt-4 pb-0">
+                                <DialogTitle className="flex items-center gap-2">
+                                  <MessageCircle className="h-5 w-5 text-primary" />
+                                  Chat com Apresentadora
+                                </DialogTitle>
+                              </DialogHeader>
+                              <div className="flex-1 min-h-0">
+                                <PresenterTeamChat eventId={event.id} presenterMode={false} />
+                              </div>
+                            </DialogContent>
+                          </Dialog>
+                          <Button
+                            variant="outline"
+                            size="icon"
+                            onClick={() => navigate(`/presenter/${event.id}`)}
+                            title="Painel da Apresentadora"
+                          >
+                            <Monitor className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+
+  };
+
+  const renderEventGroup = (group: "today" | "upcoming" | "unscheduled" | "past", title: string) => {
+    const items = scheduleGroups[group];
+    if (items.length === 0 && group !== "upcoming") return null;
+    const isPast = group === "past";
+    const visibleItems = isPast ? items.slice(0, pastVisibleCount) : items;
+    return (
+      <section key={group} className="space-y-3" aria-label={title}>
+        {isPast ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="h-auto justify-start gap-2 px-0 py-1 hover:bg-transparent"
+            aria-expanded={pastEventsOpen}
+            onClick={() => {
+              setPastEventsOpen((open) => !open);
+              if (pastEventsOpen) setPastVisibleCount(6);
+            }}
+          >
+            <ChevronDown className={`h-4 w-4 transition-transform ${pastEventsOpen ? "" : "-rotate-90"}`} />
+            <span className="text-lg font-semibold">{title}</span>
+            <span className="text-sm text-muted-foreground">({items.length})</span>
+          </Button>
+        ) : (
+          <h2 className="text-lg font-semibold">
+            {title} <span className="text-sm font-normal text-muted-foreground">({items.length})</span>
+          </h2>
+        )}
+        {(!isPast || pastEventsOpen) && (
+          items.length === 0 ? (
+            <p className="rounded-lg border border-dashed py-6 text-center text-sm text-muted-foreground">
+              Nenhuma live marcada
+            </p>
+          ) : (
+            <div className="grid min-w-0 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {visibleItems.map(renderEventCard)}
+            </div>
+          )
+        )}
+        {isPast && pastEventsOpen && pastVisibleCount < items.length && (
+          <Button type="button" variant="outline" size="sm" onClick={() => setPastVisibleCount((count) => count + 6)}>
+            Ver mais
+          </Button>
+        )}
+      </section>
+    );
   };
 
   return (
@@ -901,180 +1184,11 @@ const Events = () => {
                 </CardContent>
               </Card>
             ) : (
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {events.map((event) => {
-                  const stats = getStats(event.id);
-                  return (
-                    <Card key={event.id} className="hover:shadow-lg transition-shadow">
-                      <CardHeader className="pb-2">
-                        <div className="flex items-start justify-between">
-                          <div>
-                            <CardTitle className="text-lg">{event.name}</CardTitle>
-                            <CardDescription>
-                              {format(new Date(event.created_at), "dd 'de' MMMM 'de' yyyy", { locale: ptBR })}
-                            </CardDescription>
-                            <div className="flex items-center gap-1.5 mt-1">
-                              <span className="text-[10px] text-muted-foreground font-mono truncate max-w-[180px]" title={event.id}>
-                                ID: {event.id}
-                              </span>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-5 w-5 shrink-0"
-                                onClick={(e) => { e.stopPropagation(); handleCopyEventId(event.id); }}
-                              >
-                                {copiedEventId === event.id ? (
-                                  <Check className="h-3 w-3 text-green-500" />
-                                ) : (
-                                  <Copy className="h-3 w-3 text-muted-foreground" />
-                                )}
-                              </Button>
-                            </div>
-                          </div>
-                          <div className="flex gap-1">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8"
-                              onClick={() => handleEdit(event)}
-                            >
-                              <Edit2 className="h-4 w-4" />
-                            </Button>
-                            <AlertDialog>
-                              <AlertDialogTrigger asChild>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-8 w-8 text-destructive hover:text-destructive"
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
-                              </AlertDialogTrigger>
-                              <AlertDialogContent>
-                                <AlertDialogHeader>
-                                  <AlertDialogTitle>Excluir evento?</AlertDialogTitle>
-                                  <AlertDialogDescription>
-                                    Esta ação não pode ser desfeita. Todos os pedidos deste evento serão excluídos permanentemente.
-                                  </AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <AlertDialogFooter>
-                                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                                  <AlertDialogAction
-                                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                                    onClick={() => deleteEvent(event.id)}
-                                  >
-                                    Excluir
-                                  </AlertDialogAction>
-                                </AlertDialogFooter>
-                              </AlertDialogContent>
-                            </AlertDialog>
-                          </div>
-                        </div>
-                      </CardHeader>
-                      <CardContent className="space-y-4">
-                        {(event as any).operation_mode === "member_area" && (
-                          <MemberAreaLinkBanner event={event} />
-                        )}
-                        {event.description && (
-                          <p className="text-sm text-muted-foreground line-clamp-2">
-                            {event.description}
-                          </p>
-                        )}
-
-                        {(event as any).whatsapp_number_id && (() => {
-                          const wn = whatsappNumbers.find(n => n.id === (event as any).whatsapp_number_id);
-                          return wn ? (
-                            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                              <Phone className="h-4 w-4" />
-                              <span>WhatsApp: <strong>{wn.label}</strong></span>
-                            </div>
-                          ) : null;
-                        })()}
-
-                        {/* Team avatars */}
-                        <EventTeamDisplay eventId={event.id} />
-                        
-                        <div className="grid grid-cols-4 gap-2 text-center">
-                          <div className="bg-secondary/50 rounded-lg p-2">
-                            <ShoppingBag className="h-4 w-4 mx-auto mb-1 text-muted-foreground" />
-                            <p className="text-lg font-bold">{stats.totalOrders}</p>
-                            <p className="text-xs text-muted-foreground">Total</p>
-                          </div>
-                          <div className="bg-stage-awaiting/20 rounded-lg p-2">
-                            <AlertCircle className="h-4 w-4 mx-auto mb-1 text-stage-awaiting" />
-                            <p className="text-lg font-bold text-stage-awaiting">{stats.unpaidOrders}</p>
-                            <p className="text-xs text-muted-foreground">Não Pagos</p>
-                          </div>
-                          <div className="bg-stage-paid/20 rounded-lg p-2">
-                            <Users className="h-4 w-4 mx-auto mb-1 text-stage-paid" />
-                            <p className="text-lg font-bold text-stage-paid">{stats.paidOrders}</p>
-                            <p className="text-xs text-muted-foreground">Pagos</p>
-                          </div>
-                          {stats.missingShopify >= 0 ? (
-                            <div className={`rounded-lg p-2 cursor-pointer ${stats.missingShopify > 0 ? 'bg-destructive/10 animate-pulse' : 'bg-stage-paid/10'}`} onClick={() => handleVerifyShopify(event.id)}>
-                              <AlertTriangle className={`h-4 w-4 mx-auto mb-1 ${stats.missingShopify > 0 ? 'text-destructive' : 'text-stage-paid'}`} />
-                              <p className={`text-lg font-bold ${stats.missingShopify > 0 ? 'text-destructive' : 'text-stage-paid'}`}>{stats.missingShopify}</p>
-                              <p className="text-xs text-muted-foreground">Sem Shopify</p>
-                            </div>
-                          ) : (
-                            <div className="rounded-lg p-2 bg-secondary/50">
-                              <Loader2 className="h-4 w-4 mx-auto mb-1 text-muted-foreground animate-spin" />
-                              <p className="text-xs font-medium text-muted-foreground mt-1">Verificando...</p>
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="flex gap-2">
-                          <Button
-                            className="flex-1 btn-accent"
-                            onClick={() => handleOpenEvent(event.id)}
-                          >
-                            <Play className="h-4 w-4 mr-2" />
-                            Abrir Evento
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="icon"
-                            onClick={() => navigate(`/events/${event.id}/capture`)}
-                            title="Captação / LP"
-                          >
-                            <Target className="h-4 w-4" />
-                          </Button>
-                          <Dialog>
-                            <DialogTrigger asChild>
-                              <Button
-                                variant="outline"
-                                size="icon"
-                                title="Chat com Apresentadora"
-                              >
-                                <Send className="h-4 w-4" />
-                              </Button>
-                            </DialogTrigger>
-                            <DialogContent className="sm:max-w-md h-[70vh] p-0 flex flex-col">
-                              <DialogHeader className="px-4 pt-4 pb-0">
-                                <DialogTitle className="flex items-center gap-2">
-                                  <MessageCircle className="h-5 w-5 text-primary" />
-                                  Chat com Apresentadora
-                                </DialogTitle>
-                              </DialogHeader>
-                              <div className="flex-1 min-h-0">
-                                <PresenterTeamChat eventId={event.id} presenterMode={false} />
-                              </div>
-                            </DialogContent>
-                          </Dialog>
-                          <Button
-                            variant="outline"
-                            size="icon"
-                            onClick={() => navigate(`/presenter/${event.id}`)}
-                            title="Painel da Apresentadora"
-                          >
-                            <Monitor className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  );
-                })}
+              <div className="space-y-6">
+                {renderEventGroup("today", "Hoje")}
+                {renderEventGroup("upcoming", "Próximas")}
+                {renderEventGroup("unscheduled", "Sem data")}
+                {renderEventGroup("past", "Já passaram")}
               </div>
             )}
           </TabsContent>
@@ -1113,6 +1227,8 @@ const Events = () => {
 
       <EventSetupWizard
         event={wizardEvent}
+        events={events}
+        onOpenExisting={handleOpenExistingEvent}
         open={wizardOpen}
         onOpenChange={(open) => {
           setWizardOpen(open);

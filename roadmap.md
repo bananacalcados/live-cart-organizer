@@ -1,3 +1,9 @@
+# Organização das lives por data (27/12)
+- [x] Helper puro e testes para Hoje, Próximas, Sem data e Já passaram no fuso de São Paulo.
+- [x] Cards com calendário, selos, avisos de transmissão/duplicidade e paginação de seis em Já passaram.
+- [x] Aviso não bloqueante no assistente para live ativa no mesmo dia, com abertura pelo fluxo de descarte do rascunho.
+- [x] Testes, build e conferência desktop/mobile; frontend não publicado.
+
 # Sorteios — participantes manuais e resultado definido (23/12)
 - [x] Incluir @, escolher resultado identificado, preservar sorteio aleatório.
 - [x] Auditar overlay e testar tela/servidor sem sorteios reais; função implantada, frontend não publicado.
