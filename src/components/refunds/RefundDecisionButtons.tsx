@@ -72,8 +72,11 @@ export function RefundDecisionButtons({ refundId, row, onDone, mobile = false }:
     } catch (e: any) {
       if (mobile) setDecisionError(e?.message || "Não foi possível concluir o estorno. Atualize a lista antes de tentar novamente.");
       toast({ title: "Não foi feito", description: e?.message, variant: "destructive" });
+      onDone?.();
     } finally { mobileLock.current = false; setBusy(false); }
   };
+
+  if (row?.status === "falhou") return <ManualRefundDialog mobile={mobile} knownAdmin={mobile ? true : undefined} source={row.source} sourceId={row.source_id} gateway={row.gateway} maxAmount={row.amount} onDone={onDone} />;
 
   return (
     <>

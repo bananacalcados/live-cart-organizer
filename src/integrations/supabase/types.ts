@@ -34863,6 +34863,145 @@ export type Database = {
           },
         ]
       }
+      refund_pending_actions: {
+        Row: {
+          amount: number | null
+          approved_at: string | null
+          approved_by: string | null
+          cancel_order: boolean | null
+          card_brand: string | null
+          card_last4: string | null
+          completed_at: string | null
+          created_at: string | null
+          e2e_id: string | null
+          error_message: string | null
+          fiscal_override_at: string | null
+          fiscal_override_by: string | null
+          fiscal_override_reason: string | null
+          gateway: string | null
+          id: string | null
+          idempotency_key: string | null
+          installments: number | null
+          manual_done_at: string | null
+          manual_reference: string | null
+          manual_registered_by: string | null
+          mp_account_id: string | null
+          mp_response: Json | null
+          payment_id: string | null
+          reason: string | null
+          reason_text: string | null
+          receipt_auto_error: string | null
+          receipt_auto_status: string | null
+          receipt_code: string | null
+          receipt_generated_at: string | null
+          receipt_path: string | null
+          receipt_send_claimed_at: string | null
+          receipt_sent_at: string | null
+          receipt_sent_by: string | null
+          receipt_sent_channel: string | null
+          receipt_sent_to: string | null
+          refund_id: string | null
+          refund_type: string | null
+          rejected_reason: string | null
+          requested_by: string | null
+          source: string | null
+          source_id: string | null
+          status: string | null
+          updated_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          amount?: number | null
+          approved_at?: string | null
+          approved_by?: string | null
+          cancel_order?: boolean | null
+          card_brand?: string | null
+          card_last4?: string | null
+          completed_at?: string | null
+          created_at?: string | null
+          e2e_id?: string | null
+          error_message?: string | null
+          fiscal_override_at?: string | null
+          fiscal_override_by?: string | null
+          fiscal_override_reason?: string | null
+          gateway?: string | null
+          id?: string | null
+          idempotency_key?: string | null
+          installments?: number | null
+          manual_done_at?: string | null
+          manual_reference?: string | null
+          manual_registered_by?: string | null
+          mp_account_id?: string | null
+          mp_response?: Json | null
+          payment_id?: string | null
+          reason?: string | null
+          reason_text?: string | null
+          receipt_auto_error?: string | null
+          receipt_auto_status?: string | null
+          receipt_code?: string | null
+          receipt_generated_at?: string | null
+          receipt_path?: string | null
+          receipt_send_claimed_at?: string | null
+          receipt_sent_at?: string | null
+          receipt_sent_by?: string | null
+          receipt_sent_channel?: string | null
+          receipt_sent_to?: string | null
+          refund_id?: string | null
+          refund_type?: string | null
+          rejected_reason?: string | null
+          requested_by?: string | null
+          source?: string | null
+          source_id?: string | null
+          status?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          amount?: number | null
+          approved_at?: string | null
+          approved_by?: string | null
+          cancel_order?: boolean | null
+          card_brand?: string | null
+          card_last4?: string | null
+          completed_at?: string | null
+          created_at?: string | null
+          e2e_id?: string | null
+          error_message?: string | null
+          fiscal_override_at?: string | null
+          fiscal_override_by?: string | null
+          fiscal_override_reason?: string | null
+          gateway?: string | null
+          id?: string | null
+          idempotency_key?: string | null
+          installments?: number | null
+          manual_done_at?: string | null
+          manual_reference?: string | null
+          manual_registered_by?: string | null
+          mp_account_id?: string | null
+          mp_response?: Json | null
+          payment_id?: string | null
+          reason?: string | null
+          reason_text?: string | null
+          receipt_auto_error?: string | null
+          receipt_auto_status?: string | null
+          receipt_code?: string | null
+          receipt_generated_at?: string | null
+          receipt_path?: string | null
+          receipt_send_claimed_at?: string | null
+          receipt_sent_at?: string | null
+          receipt_sent_by?: string | null
+          receipt_sent_channel?: string | null
+          receipt_sent_to?: string | null
+          refund_id?: string | null
+          refund_type?: string | null
+          rejected_reason?: string | null
+          requested_by?: string | null
+          source?: string | null
+          source_id?: string | null
+          status?: string | null
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       shadow_report_period: {
         Row: {
           enforced_delivered: number | null

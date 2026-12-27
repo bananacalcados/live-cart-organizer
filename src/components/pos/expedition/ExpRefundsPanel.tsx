@@ -40,7 +40,6 @@ export function ExpRefundsPanel({ refreshKey = 0, storeId }: { refreshKey?: numb
   const [totals, setTotals] = useState<RefundFinancialTotals | null>(null);
   const money = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
-  const [failed, setFailed] = useState<RefundListRow[]>([]);
   const [period, setPeriod] = useState("30d");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -69,21 +68,20 @@ export function ExpRefundsPanel({ refreshKey = 0, storeId }: { refreshKey?: numb
     if (!silent || !loadedOnce.current) setLoading(true);
     setError(null);
     try {
-      const [p, a, h, f] = await Promise.all([
+      const [p, a, h] = await Promise.all([
         refundApi.listScope({ scope: "pending", limit: PAGE }),
         refundApi.listScope({ scope: "active", limit: PAGE }),
         refundApi.listScope({ ...historyParams(0), include_totals: true }),
-        refundApi.listScope({ scope: "failed", limit: PAGE }),
       ]);
       if (id !== reqId.current) return;
       if (!h.totals) throw new Error("Não foi possível calcular os totais dos estornos. Tente novamente.");
-      const key = JSON.stringify([p.isAdmin, p.rows, a.rows, f.rows, h.rows, h.hasMore, h.totals]);
+      const key = JSON.stringify([p.isAdmin, p.rows, a.rows, h.rows, h.hasMore, h.totals]);
       loadedOnce.current = true;
       if (silent && key === lastKey.current) return;
       lastKey.current = key;
       setIsAdmin(p.isAdmin);
       setTotals(h.totals);
-      setPending(p.rows); setActive(a.rows); setFailed(f.rows); setHistory(h.rows); setHasMore(h.hasMore); setPage(0);
+      setPending(p.rows); setActive(a.rows); setHistory(h.rows); setHasMore(h.hasMore); setPage(0);
     } catch (e: any) {
       if (id === reqId.current) setError(e?.message || "Erro ao carregar estornos");
       if (id === reqId.current) setTotals(null);
@@ -111,7 +109,7 @@ export function ExpRefundsPanel({ refreshKey = 0, storeId }: { refreshKey?: numb
         <section aria-label="Total aguardando aprovação" className="rounded-lg border border-primary/40 bg-primary/10 p-4">
           <h3 className="text-sm font-bold text-pos-text">Aguardando aprovação</h3>
           <p className="mt-1 text-2xl font-black text-primary">{loading ? "Calculando…" : totals ? money(totals.pending_amount) : "Indisponível"}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{totals && !loading ? `${totals.pending_count} estorno(s). ` : ""}Somente pedidos que ainda precisam de aprovação; andamento, falhas e recusados não entram.</p>
+          <p className="mt-1 text-xs text-muted-foreground">{totals && !loading ? `${totals.pending_count} estorno(s). ` : ""}Pedidos aguardando aprovação ou com erro ainda não resolvido; andamento e recusados não entram.</p>
         </section>
         <section aria-label="Total de estornos realizados" className="rounded-lg border bg-card p-4">
           <h3 className="text-sm font-bold text-pos-text">Total realizado no período</h3>
@@ -126,7 +124,7 @@ export function ExpRefundsPanel({ refreshKey = 0, storeId }: { refreshKey?: numb
         ) : (
           <div className="space-y-2">
             {pending.map((r) => (
-              <RefundRowCard key={r.id} storeId={storeId} r={r} actions={isAdmin ? <RefundDecisionButtons refundId={r.id} row={r} onDone={reload} /> : null} />
+              <RefundRowCard key={r.id} storeId={storeId} r={r} onChanged={reload} actions={isAdmin ? <RefundDecisionButtons refundId={r.id} row={r} onDone={reload} /> : null} />
             ))}
           </div>
         )}
@@ -134,13 +132,6 @@ export function ExpRefundsPanel({ refreshKey = 0, storeId }: { refreshKey?: numb
 
       <RefundFiscalPendingPanel refreshKey={refreshKey + fiscalRefresh} />
       {error && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{error}<Button variant="outline" className="ml-3" onClick={reload}>Tentar novamente</Button></div>}
-
-      {failed.length > 0 && (
-        <section>
-          <h3 className="mb-2 text-lg font-black uppercase text-destructive">Deu erro — refazer o estorno ({failed.length})</h3>
-          <div className="space-y-2">{failed.map((r) => <RefundRowCard key={r.id} storeId={storeId} r={r} />)}</div>
-        </section>
-      )}
 
       <section>
         <h3 className="mb-2 text-lg font-black uppercase text-pos-text">Em andamento ({active.length})</h3>

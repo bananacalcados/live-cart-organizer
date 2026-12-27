@@ -38,7 +38,7 @@ export function RefundRowCard({ r, actions, onChanged, storeId }: { r: RefundLis
         {r.status === "recusado" && (
           <p className="text-xs text-destructive">Recusado por {r.approved_by_name || "—"}{r.rejected_reason ? ` — ${r.rejected_reason}` : ""}</p>
         )}
-        {r.status === "falhou" && r.error_message && <p className="text-xs text-destructive">{r.error_message}</p>}
+        {r.status === "falhou" && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive"><p className="font-bold">Estorno não realizado — pendente de resolução.</p><p>{r.error_message || "O gateway não confirmou o estorno. Confira no painel antes de tentar novamente."}</p><p>Se fizer direto no painel, registre o estorno manual no sistema após confirmar a conclusão.</p></div>}
         {r.receipt_auto_status === "failed" && r.receipt_auto_error && <p className="text-xs text-destructive">Comprovante automático não enviado: {r.receipt_auto_error}</p>}
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1">

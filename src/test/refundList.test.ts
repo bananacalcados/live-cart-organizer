@@ -14,7 +14,7 @@ describe("leitura dos estornos para usuários com permissão", () => {
       const { q, calls } = queryRecorder();
       applyRefundListFilters(q, { scope, requested_by: "outro-usuario", isAdmin: false });
       expect(calls.some((c) => c[1] === "requested_by")).toBe(false);
-      expect(calls[0]).toEqual(["in", "status", scope === "pending" ? ["aguardando_aprovacao"] : scope === "active" ? ["processando", "verificar"] : ["concluido", "concluido_manual", "recusado"]]);
+      expect(calls[0]).toEqual(["in", "status", scope === "pending" ? ["aguardando_aprovacao", "falhou"] : scope === "active" ? ["processando", "verificar"] : ["concluido", "concluido_manual", "recusado"]]);
     });
   }
   it("preserva todos os concluídos do período e ordenação estável", () => {

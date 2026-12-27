@@ -63,10 +63,10 @@ describe("estornos mobile sem operações reais", () => {
     await act(async () => {});
     expect(m.invoke).not.toHaveBeenCalled();
   });
-  it("abre quatro listas limitadas a 50, sem busca automática e sem filtro de solicitante", async () => {
+  it("abre três listas limitadas a 50, sem busca automática e sem filtro de solicitante", async () => {
     mount(<MobileRefunds storeId="store" />);
-    await waitFor(() => expect(calls("list")).toHaveLength(4));
-    expect(calls("list").map(([, o]) => o.body.scope).sort()).toEqual(["active", "failed", "history", "pending"]);
+    await waitFor(() => expect(calls("list")).toHaveLength(3));
+    expect(calls("list").map(([, o]) => o.body.scope).sort()).toEqual(["active", "history", "pending"]);
     for (const [name, o] of calls("list")) { expect(name).toBe("mp-refund"); expect(o.body.limit).toBe(50); expect(o.body.page).toBe(0); expect(o.body.search).toBeUndefined(); expect(o.body.requested_by).toBeUndefined(); }
     expect(screen.queryByRole("button", { name: "Aprovar" })).toBeNull();
   });
@@ -77,16 +77,16 @@ describe("estornos mobile sem operações reais", () => {
     expect(dashboard).toHaveTextContent("R$ 125,50");
     expect(dashboard).toHaveTextContent("1 estorno(s)");
     expect(screen.getByRole("region", { name: "Total de estornos realizados no período" })).toHaveTextContent("R$ 80,00");
-    expect(calls("list")).toHaveLength(4);
+    expect(calls("list")).toHaveLength(3);
     expect(calls("list").find(([, o]) => o.body.scope === "history")?.[1].body.include_totals).toBe(true);
   });
   it("busca apenas no servidor e carrega a próxima página com os mesmos filtros", async () => {
     mount(<MobileRefunds storeId="store" />);
-    await waitFor(() => expect(calls("list")).toHaveLength(4));
+    await waitFor(() => expect(calls("list")).toHaveLength(3));
     const input = screen.getByRole("searchbox");
     fireEvent.change(input, { target: { value: "autofill" } });
     await act(async () => { await new Promise(r => setTimeout(r, 450)); });
-    expect(calls("list")).toHaveLength(4);
+    expect(calls("list")).toHaveLength(3);
     fireEvent.keyDown(input, { key: "A" }); fireEvent.change(input, { target: { value: "Ana" } });
     await waitFor(() => expect(calls("list").at(-1)?.[1].body.search).toBe("Ana"));
     fireEvent.click(await screen.findByRole("button", { name: "Carregar mais" }));
@@ -110,7 +110,7 @@ describe("estornos mobile sem operações reais", () => {
   });
   it("status e origem do histórico são enviados ao mesmo serviço, sem filtrar linhas no celular", async () => {
     mount(<MobileRefunds storeId="store" />);
-    await waitFor(() => expect(calls("list")).toHaveLength(4));
+    await waitFor(() => expect(calls("list")).toHaveLength(3));
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Status dos estornos" }), { key: "Enter" });
     fireEvent.click(await screen.findByRole("option", { name: "Recusado" }));
     await waitFor(() => expect(calls("list").at(-1)?.[1].body.status).toBe("recusado"));
@@ -121,16 +121,17 @@ describe("estornos mobile sem operações reais", () => {
   });
   it("não repete consultas por relógio e agrupa alterações recebidas em tempo real", async () => {
     mount(<MobileRefunds storeId="store" />);
-    await waitFor(() => expect(calls("list")).toHaveLength(4));
+    await waitFor(() => expect(calls("list")).toHaveLength(3));
     vi.useFakeTimers();
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-    expect(calls("list")).toHaveLength(4);
+    expect(calls("list")).toHaveLength(3);
     const receive = m.events.mock.calls[0][2] as () => void;
     await act(async () => { for (let i = 0; i < 10; i++) receive(); await vi.advanceTimersByTimeAsync(1600); });
-    expect(calls("list")).toHaveLength(8);
+    expect(calls("list")).toHaveLength(6);
   });
   it("usa a aprovação desktop e mostra o motivo real do gateway, sem repetir", async () => {
-    mount(<RefundDecisionButtons mobile refundId={row.id} row={row as RefundListRow} />);
+    const refreshed = vi.fn();
+    mount(<RefundDecisionButtons mobile refundId={row.id} row={row as RefundListRow} onDone={refreshed} />);
     fireEvent.click(screen.getByRole("button", { name: "Aprovar" }));
     await screen.findByText("Mercado Pago", { exact: false });
     fireEvent.change(screen.getByLabelText("Confirme sua senha do sistema"), { target: { value: "senha-ficticia" } });
@@ -144,6 +145,7 @@ describe("estornos mobile sem operações reais", () => {
     expect(calls("approve")[0]).toEqual(["mp-refund", { body: { action: "approve", id: "refund-1", fiscal_override: false, fiscal_override_reason: "" } }]);
     expect(screen.getByRole("alert")).toHaveTextContent("Prazo de estorno encerrado na operadora.");
     expect(calls("execute")).toHaveLength(0);
+    expect(refreshed).toHaveBeenCalledTimes(1);
   });
   it("recusa exige motivo e usa a mesma ação do desktop", async () => {
     mount(<RefundDecisionButtons mobile refundId={row.id} row={row as RefundListRow} />);

@@ -1,3 +1,7 @@
+# Estorno com falha permanece pendente (27/12)
+- [x] Falha Pagar.me conferida; lista/total pendentes com erro no celular e computador, sem repetir estorno.
+- [x] 27 testes, revisão sem falhas graves e navegador mobile; frontend não publicado.
+
 # Organização das lives por data (27/12)
 - [x] Helper puro e testes para Hoje, Próximas, Sem data e Já passaram no fuso de São Paulo.
 - [x] Cards com calendário, selos, avisos de transmissão/duplicidade e paginação de seis em Já passaram.

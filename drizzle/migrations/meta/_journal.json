@@ -3662,6 +3662,13 @@
       "when": 1798332204382,
       "tag": "0522_refund_pending_approval_totals",
       "breakpoints": true
+    },
+    {
+      "idx": 523,
+      "version": "7",
+      "when": 1798332834800,
+      "tag": "0523_refund_failed_pending_visibility",
+      "breakpoints": true
     }
   ]
 }

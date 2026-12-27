@@ -76,7 +76,6 @@ export function MobileRefunds({ storeId }: { storeId: string }) {
   }, [period, from, to, status, channel, search, showFailures]);
   const pending = useRefundScope("pending");
   const active = useRefundScope("active");
-  const failed = useRefundScope("failed");
   const history = useRefundScope("history", historyFilters);
   const totals = history.data?.pages[0]?.totals;
   const money = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -111,7 +110,7 @@ export function MobileRefunds({ storeId }: { storeId: string }) {
           {totals && !history.isPending && <span className="rounded-full bg-primary/15 px-2 py-1 text-xs font-bold text-primary">{totals.pending_count} estorno(s)</span>}
         </div>
         <p className="mt-2 text-3xl font-black">{history.isPending ? "Calculando…" : totals ? money(totals.pending_amount) : "Indisponível"}</p>
-        <p className="mt-1 text-xs text-muted-foreground">Valor total dos pedidos que ainda precisam de aprovação.</p>
+        <p className="mt-1 text-xs text-muted-foreground">Pedidos aguardando aprovação ou com erro ainda não resolvido.</p>
       </section>
       <section aria-label="Total de estornos realizados no período" className="rounded-xl border bg-card p-4">
         <h2 className="text-sm font-bold">Realizados no período</h2>
@@ -121,7 +120,6 @@ export function MobileRefunds({ storeId }: { storeId: string }) {
     </div>
     <RefundSection title="Aguardando aprovação" query={pending} storeId={storeId} decisions onChanged={refresh} />
     <RefundFiscalPendingPanel refreshKey={fiscalRefresh} />
-    <RefundSection title="Deu erro — refazer o estorno" query={failed} storeId={storeId} onChanged={refresh} />
     <RefundSection title="Em andamento" query={active} storeId={storeId} onChanged={refresh} />
     <section className="space-y-3" aria-label="Filtros do histórico">
       <h2 className="text-lg font-bold">Histórico</h2>

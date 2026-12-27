@@ -1,6 +1,6 @@
 /** List visibility is gated by mp-refund authentication, never by requester. */
 export const REFUND_LIST_STATUSES: Record<string, string[]> = {
-  pending: ["aguardando_aprovacao"],
+  pending: ["aguardando_aprovacao", "falhou"],
   active: ["processando", "verificar"],
   history: ["concluido", "concluido_manual", "recusado", "falhou"],
   failed: ["falhou"],
