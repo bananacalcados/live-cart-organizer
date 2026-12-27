@@ -40112,6 +40112,10 @@ export type Database = {
         }[]
       }
       refund_config: { Args: Record<PropertyKey, never>; Returns: Json }
+      refund_financial_totals: {
+        Args: { p_from?: string; p_source?: string; p_to?: string }
+        Returns: Json
+      }
       refund_receipt_claim: {
         Args: { p_allow_resend?: boolean; p_automatic: boolean; p_id: string }
         Returns: boolean

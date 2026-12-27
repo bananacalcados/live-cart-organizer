@@ -3,7 +3,7 @@ import { Loader2, Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { refundApi, type RefundListParams, type RefundListRow } from "@/lib/refunds";
+import { refundApi, type RefundListParams, type RefundListRow, type RefundFinancialTotals } from "@/lib/refunds";
 import { RefundRowCard } from "@/components/refunds/RefundRowCard";
 import { RefundDecisionButtons } from "@/components/refunds/RefundDecisionButtons";
 import { RefundRequestDialog } from "@/components/refunds/RefundRequestDialog";
@@ -37,6 +37,8 @@ export function ExpRefundsPanel({ refreshKey = 0, storeId }: { refreshKey?: numb
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [totals, setTotals] = useState<RefundFinancialTotals | null>(null);
+  const money = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
   const [failed, setFailed] = useState<RefundListRow[]>([]);
   const [period, setPeriod] = useState("30d");
@@ -70,18 +72,21 @@ export function ExpRefundsPanel({ refreshKey = 0, storeId }: { refreshKey?: numb
       const [p, a, h, f] = await Promise.all([
         refundApi.listScope({ scope: "pending", limit: PAGE }),
         refundApi.listScope({ scope: "active", limit: PAGE }),
-        refundApi.listScope(historyParams(0)),
+        refundApi.listScope({ ...historyParams(0), include_totals: true }),
         refundApi.listScope({ scope: "failed", limit: PAGE }),
       ]);
       if (id !== reqId.current) return;
-      const key = JSON.stringify([p.isAdmin, p.rows, a.rows, f.rows, h.rows, h.hasMore]);
+      if (!h.totals) throw new Error("Não foi possível calcular os totais dos estornos. Tente novamente.");
+      const key = JSON.stringify([p.isAdmin, p.rows, a.rows, f.rows, h.rows, h.hasMore, h.totals]);
       loadedOnce.current = true;
       if (silent && key === lastKey.current) return;
       lastKey.current = key;
       setIsAdmin(p.isAdmin);
+      setTotals(h.totals);
       setPending(p.rows); setActive(a.rows); setFailed(f.rows); setHistory(h.rows); setHasMore(h.hasMore); setPage(0);
     } catch (e: any) {
       if (id === reqId.current) setError(e?.message || "Erro ao carregar estornos");
+      if (id === reqId.current) setTotals(null);
     } finally { if (id === reqId.current) setLoading(false); }
   }, [historyParams]);
 
@@ -102,6 +107,18 @@ export function ExpRefundsPanel({ refreshKey = 0, storeId }: { refreshKey?: numb
   return (
     <div className="space-y-6">
       <div className="flex justify-end"><RefundRequestDialog onDone={reload} /></div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <section aria-label="Total de estornos em aberto" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4">
+          <h3 className="text-sm font-bold text-pos-text">Total em aberto a realizar</h3>
+          <p className="mt-1 text-2xl font-black text-destructive">{loading ? "Calculando…" : totals ? money(totals.open_amount) : "Indisponível"}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{totals && !loading ? `${totals.open_count} estorno(s). ` : ""}Todos os períodos e canais: aprovação, andamento e falhas ainda não refeitas. Recusados não entram.</p>
+        </section>
+        <section aria-label="Total de estornos realizados" className="rounded-lg border bg-card p-4">
+          <h3 className="text-sm font-bold text-pos-text">Total realizado no período</h3>
+          <p className="mt-1 text-2xl font-black text-pos-text">{loading ? "Calculando…" : totals ? money(totals.completed_amount) : "Indisponível"}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{totals && !loading ? `${totals.completed_count} estorno(s). ` : ""}Concluídos e manuais, pela data de realização. Segue o período e o canal do Histórico, sem limitar à página, busca ou status.</p>
+        </section>
+      </div>
       <section>
         <h3 className="mb-2 text-lg font-black uppercase text-pos-text">Aguardando aprovação ({pending.length})</h3>
         {loading ? <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /> : pending.length === 0 ? (
@@ -116,7 +133,7 @@ export function ExpRefundsPanel({ refreshKey = 0, storeId }: { refreshKey?: numb
       </section>
 
       <RefundFiscalPendingPanel refreshKey={refreshKey + fiscalRefresh} />
-      {error && <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
+      {error && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{error}<Button variant="outline" className="ml-3" onClick={reload}>Tentar novamente</Button></div>}
 
       {failed.length > 0 && (
         <section>
@@ -139,7 +156,7 @@ export function ExpRefundsPanel({ refreshKey = 0, storeId }: { refreshKey?: numb
         <div className="mb-3 flex flex-wrap items-end gap-2">
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showFailures} onChange={e=>setShowFailures(e.target.checked)}/>Mostrar falhas</label>
           <Select value={period} onValueChange={setPeriod}>
-            <SelectTrigger className="h-10 w-40"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label="Período dos estornos" className="h-10 w-40"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="hoje">Hoje</SelectItem>
               <SelectItem value="7d">7 dias</SelectItem>

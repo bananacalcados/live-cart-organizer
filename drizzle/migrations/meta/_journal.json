@@ -3648,6 +3648,13 @@
       "when": 1798303633182,
       "tag": "0520_selfservice_confirm_reused_registration_text",
       "breakpoints": true
+    },
+    {
+      "idx": 521,
+      "version": "7",
+      "when": 1798330898077,
+      "tag": "0521_refund_financial_totals",
+      "breakpoints": true
     }
   ]
 }

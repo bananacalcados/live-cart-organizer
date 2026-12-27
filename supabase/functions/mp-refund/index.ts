@@ -425,6 +425,16 @@ serve(withAccessLog("mp-refund", async (req) => {
     };
 
     if (scope) {
+      let totals: unknown;
+      if (scope === "history" && body.include_totals === true) {
+        const validDate = (v: unknown) => typeof v === "string" && !isNaN(Date.parse(v)) ? new Date(v).toISOString() : null;
+        const { data, error } = await supabase.rpc("refund_financial_totals", {
+          p_from: validDate(body.from), p_to: validDate(body.to),
+          p_source: body.channel === "live" ? "order" : body.channel === "pdv" ? "pos_sale" : null,
+        });
+        if (error) return json({ error: "Não foi possível calcular os totais dos estornos. Tente novamente." }, 500);
+        totals = data;
+      }
       const limit = Math.min(100, Math.max(1, Number(body?.limit) || 50));
       const page = Math.max(0, Number(body?.page) || 0);
       const cols = "id, gateway, mp_account_id, source, source_id, payment_id, amount, refund_type, reason, reason_text, status, error_message, card_brand, card_last4, installments, requested_by, approved_by, approved_at, rejected_reason, created_at, completed_at, receipt_code, receipt_path, receipt_sent_at, receipt_sent_to, receipt_auto_status, receipt_auto_error, manual_reference, manual_done_at, manual_registered_by";
@@ -433,13 +443,15 @@ serve(withAccessLog("mp-refund", async (req) => {
       let rows: any[]; let hasMore: boolean;
       if (search) {
         // Tabela pequena: busca sobre no máx. 500 candidatos já filtrados, resolvidos em lote.
-        const { data } = await q.limit(500);
+        const { data, error } = await q.limit(500);
+        if (error) return json({ error: "Não foi possível carregar os estornos." }, 500);
         const digits = search.replace(/\D/g, "");
         const all = (await enrich(data || [])).filter((r) => r._search.includes(search) || (digits.length >= 3 && r._search.includes(digits)));
         rows = all.slice(page * limit, page * limit + limit);
         hasMore = all.length > (page + 1) * limit;
       } else {
-        const { data } = await q.range(page * limit, page * limit + limit);
+        const { data, error } = await q.range(page * limit, page * limit + limit);
+        if (error) return json({ error: "Não foi possível carregar os estornos." }, 500);
         const list = data || [];
         hasMore = list.length > limit;
         rows = await enrich(list.slice(0, limit));
@@ -451,7 +463,7 @@ serve(withAccessLog("mp-refund", async (req) => {
           .in("source_id", ids).in("status", ["aguardando_aprovacao", "processando", "verificar", "concluido", "concluido_manual"]);
         rows = rows.filter((r) => !(redo || []).some((x: any) => x.source_id === r.source_id && x.created_at > r.created_at));
       }
-      return json({ ok: true, rows: rows.map(({ _search, ...r }) => r), hasMore, isAdmin: !!isAdmin });
+      return json({ ok: true, rows: rows.map(({ _search, ...r }) => r), hasMore, isAdmin: !!isAdmin, ...(totals === undefined ? {} : { totals }) });
     }
 
     // Admin > Pagamentos: só o aviso de Pix concluído pronto para enviar.

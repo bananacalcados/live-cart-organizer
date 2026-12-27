@@ -396,3 +396,7 @@
 - [ ] Matthews publica a tela e liga "Perguntar o número que calça" no evento que quiser
 - [x] Estimativa pelas compras gravada em 16/12 com a regra do Matthews: 4.978 fichas (1 par 3.305; mais comprado 1.376; desempate 297); desfazer em docs/live/backup/numero_que_calca_estimativa_DESFAZER.sql
 - [ ] Matthews decide: 277 fichas com empate na mesma compra ficam sem número ou recebem algum critério; e se quer a atualização semanal da estimativa (não agendada)
+
+# Totais dos estornos na Expedição (26/12)
+- [x] Total em aberto e realizados no período calculados no servidor sem limite de página.
+- [x] Dez testes SQL/tela aprovados (1001 registros), navegador com período e falha simulada, revisão limpa; serviço de leitura implantado. Frontend não publicado; nenhuma operação financeira real.

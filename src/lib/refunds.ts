@@ -118,7 +118,7 @@ export const refundApi = {
     fiscal_override_reason?: string;
   }) => call<{ ok: boolean; pending_approval?: boolean; refund_id?: string; status?: string; message?: string }>({ action: "execute", ...payload }),
   list: () => call<{ ok: boolean; readyToSend?: { id: string; amount: number; customer_name: string | null }[]; isAdmin: boolean }>({ action: "list" }),
-  listScope: (p: RefundListParams) => call<{ ok: boolean; rows: RefundListRow[]; hasMore: boolean; isAdmin: boolean }>({ action: "list", ...p }),
+  listScope: (p: RefundListParams) => call<{ ok: boolean; rows: RefundListRow[]; hasMore: boolean; isAdmin: boolean; totals?: RefundFinancialTotals }>({ action: "list", ...p }),
   receiptSendPreview: (id: string, whatsappNumberId?: string | null) =>
     call<ReceiptSendPreview>({ action: "receipt_send_preview", id, whatsapp_number_id: whatsappNumberId || undefined }),
   sendReceipt: (p: { id: string; message: string; confirm_resend?: boolean; whatsapp_number_id?: string | null }) =>
@@ -218,6 +218,7 @@ export function getCompletedRefunds(sourceId: string): Promise<CompletedRefund[]
 }
 
 export interface RefundListParams {
+  include_totals?: boolean;
   scope: "pending" | "active" | "history" | "failed";
   status?: "concluido" | "concluido_manual" | "recusado" | "falhou";
   show_failures?: boolean;
@@ -227,6 +228,13 @@ export interface RefundListParams {
   search?: string;
   page?: number;
   limit?: number;
+}
+
+export interface RefundFinancialTotals {
+  open_amount: number;
+  open_count: number;
+  completed_amount: number;
+  completed_count: number;
 }
 
 export interface RefundListRow extends RefundRow {
