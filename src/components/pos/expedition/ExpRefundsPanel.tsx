@@ -108,10 +108,10 @@ export function ExpRefundsPanel({ refreshKey = 0, storeId }: { refreshKey?: numb
     <div className="space-y-6">
       <div className="flex justify-end"><RefundRequestDialog onDone={reload} /></div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <section aria-label="Total de estornos em aberto" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4">
-          <h3 className="text-sm font-bold text-pos-text">Total em aberto a realizar</h3>
-          <p className="mt-1 text-2xl font-black text-destructive">{loading ? "Calculando…" : totals ? money(totals.open_amount) : "Indisponível"}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{totals && !loading ? `${totals.open_count} estorno(s). ` : ""}Todos os períodos e canais: aprovação, andamento e falhas ainda não refeitas. Recusados não entram.</p>
+        <section aria-label="Total aguardando aprovação" className="rounded-lg border border-primary/40 bg-primary/10 p-4">
+          <h3 className="text-sm font-bold text-pos-text">Aguardando aprovação</h3>
+          <p className="mt-1 text-2xl font-black text-primary">{loading ? "Calculando…" : totals ? money(totals.pending_amount) : "Indisponível"}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{totals && !loading ? `${totals.pending_count} estorno(s). ` : ""}Somente pedidos que ainda precisam de aprovação; andamento, falhas e recusados não entram.</p>
         </section>
         <section aria-label="Total de estornos realizados" className="rounded-lg border bg-card p-4">
           <h3 className="text-sm font-bold text-pos-text">Total realizado no período</h3>

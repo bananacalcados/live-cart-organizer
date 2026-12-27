@@ -231,6 +231,8 @@ export interface RefundListParams {
 }
 
 export interface RefundFinancialTotals {
+  pending_amount: number;
+  pending_count: number;
   open_amount: number;
   open_count: number;
   completed_amount: number;

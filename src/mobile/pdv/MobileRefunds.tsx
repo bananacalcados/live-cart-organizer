@@ -17,7 +17,16 @@ const EMPTY_FILTERS = {};
 function useRefundScope(scope: RefundListParams["scope"], filters: Omit<RefundListParams, "scope"> = EMPTY_FILTERS) {
   return useInfiniteQuery({
     queryKey: ["mobile-refunds", scope, filters], initialPageParam: 0,
-    queryFn: ({ pageParam }) => refundApi.listScope({ ...filters, scope, page: pageParam, limit: 50 }),
+    queryFn: ({ pageParam }) => {
+      const { include_totals, ...filtersWithoutTotals } = filters;
+      return refundApi.listScope({
+        ...filtersWithoutTotals,
+        scope,
+        page: pageParam,
+        limit: 50,
+        ...(pageParam === 0 && include_totals ? { include_totals: true } : {}),
+      });
+    },
     getNextPageParam: (last, pages) => last.hasMore ? pages.length : undefined,
     retry: false,
   });
@@ -63,12 +72,14 @@ export function MobileRefunds({ storeId }: { storeId: string }) {
       start = from ? new Date(`${from}T00:00:00`).toISOString() : undefined;
       end = to ? new Date(`${to}T23:59:59`).toISOString() : undefined;
     }
-    return { from: start, to: end, status: status === "all" ? undefined : status as RefundListParams["status"], channel: channel === "all" ? undefined : channel as RefundListParams["channel"], search: search || undefined, show_failures: showFailures };
+    return { include_totals: true, from: start, to: end, status: status === "all" ? undefined : status as RefundListParams["status"], channel: channel === "all" ? undefined : channel as RefundListParams["channel"], search: search || undefined, show_failures: showFailures };
   }, [period, from, to, status, channel, search, showFailures]);
   const pending = useRefundScope("pending");
   const active = useRefundScope("active");
   const failed = useRefundScope("failed");
   const history = useRefundScope("history", historyFilters);
+  const totals = history.data?.pages[0]?.totals;
+  const money = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const refresh = () => { void client.invalidateQueries({ queryKey: ["mobile-refunds"] }); setFiscalRefresh(value => value + 1); };
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -93,6 +104,21 @@ export function MobileRefunds({ storeId }: { storeId: string }) {
   }, [client]);
   return <div className="mobile-refunds space-y-6">
     <div className="flex items-center gap-2"><div className="min-w-0 flex-1"><RefundRequestDialog mobile onDone={refresh} /></div><Button variant="outline" size="icon" className="h-12 w-12 shrink-0" aria-label="Atualizar estornos" onClick={refresh}><RefreshCw className="h-5 w-5" /></Button></div>
+    <div className="grid gap-3" aria-label="Resumo dos estornos">
+      <section aria-label="Total aguardando aprovação" className="rounded-xl border border-primary/40 bg-primary/10 p-4">
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="text-sm font-bold">Aguardando aprovação</h2>
+          {totals && !history.isPending && <span className="rounded-full bg-primary/15 px-2 py-1 text-xs font-bold text-primary">{totals.pending_count} estorno(s)</span>}
+        </div>
+        <p className="mt-2 text-3xl font-black">{history.isPending ? "Calculando…" : totals ? money(totals.pending_amount) : "Indisponível"}</p>
+        <p className="mt-1 text-xs text-muted-foreground">Valor total dos pedidos que ainda precisam de aprovação.</p>
+      </section>
+      <section aria-label="Total de estornos realizados no período" className="rounded-xl border bg-card p-4">
+        <h2 className="text-sm font-bold">Realizados no período</h2>
+        <p className="mt-2 text-2xl font-black">{history.isPending ? "Calculando…" : totals ? money(totals.completed_amount) : "Indisponível"}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{totals && !history.isPending ? `${totals.completed_count} estorno(s). ` : ""}Segue o filtro de tempo do histórico.</p>
+      </section>
+    </div>
     <RefundSection title="Aguardando aprovação" query={pending} storeId={storeId} decisions onChanged={refresh} />
     <RefundFiscalPendingPanel refreshKey={fiscalRefresh} />
     <RefundSection title="Deu erro — refazer o estorno" query={failed} storeId={storeId} onChanged={refresh} />

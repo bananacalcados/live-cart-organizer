@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 const m = vi.hoisted(() => ({ invoke: vi.fn(), password: vi.fn(), search: vi.fn(), can: true, admin: false, events: vi.fn(), remove: vi.fn(), toast: vi.fn() }));
 const saleId = "11111111-1111-4111-8111-111111111111";
 const row = { id: "refund-1", source: "pos_sale", source_id: saleId, amount: 125.5, gateway: "mercadopago", reason: "devolucao", customer_name: "Cliente Simulada", source_label: "Venda #TESTE", status: "aguardando_aprovacao" };
+const totals = { pending_amount: 125.5, pending_count: 1, open_amount: 205.5, open_count: 2, completed_amount: 80, completed_count: 1 };
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {
   functions: { invoke: m.invoke }, auth: { getUser: async () => ({ data: { user: { email: "teste@example.invalid" } } }), signInWithPassword: m.password },
   channel: () => ({ on: (...args: unknown[]) => { m.events(...args); return { subscribe: () => ({}) }; } }), removeChannel: m.remove,
@@ -47,7 +48,7 @@ beforeEach(() => {
   m.password.mockResolvedValue({ error: null });
   m.search.mockResolvedValue([{ id: "customer", name: "Cliente Simulada", whatsapp: "5533999998888" }]);
   m.invoke.mockImplementation(async (_name: string, { body }: { body: Record<string, unknown> }) => {
-    if (body.action === "list") return { data: { ok: true, rows: body.scope === "pending" ? [row] : [], hasMore: body.scope === "history" && body.page === 0, isAdmin: m.admin }, error: null };
+    if (body.action === "list") return { data: { ok: true, rows: body.scope === "pending" ? [row] : [], hasMore: body.scope === "history" && body.page === 0, isAdmin: m.admin, ...(body.include_totals ? { totals } : {}) }, error: null };
     if (body.action === "preview") return { data: { ok: true, gateway: "Mercado Pago", source: { id: saleId, customerName: "Cliente Simulada", channel: "pdv", shipped: false }, payment: { method: "pix", type: "bank_transfer", amount: 125.5 }, remaining: 125.5 }, error: null };
     if (body.action === "fiscal_check") return { data: { allowed: true }, error: null };
     if (body.action === "eligibility") return { data: { results: [{ source: "pos_sale", id: saleId, eligible: true, method: "pix", remaining: 125.5 }] }, error: null };
@@ -68,6 +69,16 @@ describe("estornos mobile sem operações reais", () => {
     expect(calls("list").map(([, o]) => o.body.scope).sort()).toEqual(["active", "failed", "history", "pending"]);
     for (const [name, o] of calls("list")) { expect(name).toBe("mp-refund"); expect(o.body.limit).toBe(50); expect(o.body.page).toBe(0); expect(o.body.search).toBeUndefined(); expect(o.body.requested_by).toBeUndefined(); }
     expect(screen.queryByRole("button", { name: "Aprovar" })).toBeNull();
+  });
+  it("mostra no topo o total exato aguardando aprovação, sem consulta extra", async () => {
+    mount(<MobileRefunds storeId="store" />);
+    const dashboard = await screen.findByRole("region", { name: "Total aguardando aprovação" });
+    await screen.findByText("R$ 125,50");
+    expect(dashboard).toHaveTextContent("R$ 125,50");
+    expect(dashboard).toHaveTextContent("1 estorno(s)");
+    expect(screen.getByRole("region", { name: "Total de estornos realizados no período" })).toHaveTextContent("R$ 80,00");
+    expect(calls("list")).toHaveLength(4);
+    expect(calls("list").find(([, o]) => o.body.scope === "history")?.[1].body.include_totals).toBe(true);
   });
   it("busca apenas no servidor e carrega a próxima página com os mesmos filtros", async () => {
     mount(<MobileRefunds storeId="store" />);
