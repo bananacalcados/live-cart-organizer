@@ -40063,6 +40063,8 @@ export type Database = {
       }
       purchase_ban_collect: { Args: { p_identity: Json }; Returns: Json }
       purchase_ban_find: { Args: { p: Json }; Returns: string }
+      purchase_ban_identities: { Args: { p_identity: Json }; Returns: Json }
+      purchase_ban_ig_links: { Args: { p: Json }; Returns: Json }
       purchase_ban_keys: {
         Args: { p: Json }
         Returns: {

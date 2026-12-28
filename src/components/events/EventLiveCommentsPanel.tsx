@@ -16,6 +16,7 @@ import { CustomerExchangeBadge } from "@/components/pos/CustomerExchangeBadge";
 
 import { WhatsAppChatDialog } from "@/components/WhatsAppChatDialog";
 import { InstagramDMChat } from "@/components/events/InstagramDMChat";
+import { useInstagramBanFlags } from "@/hooks/usePurchaseBan";
 import { useDbOrderStore } from "@/stores/dbOrderStore";
 import { DbOrder } from "@/types/database";
 import { Order } from "@/types/order";
@@ -388,7 +389,6 @@ export function EventLiveCommentsPanel({ eventId }: Props) {
   // Quem está montando carrinho agora (tempo real) — evita trabalho duplicado.
   const cartBuilding = useCartBuildingWatcher(eventId);
   const [comments, setComments] = useState<LiveComment[]>([]);
-  const [bannedHandles, setBannedHandles] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [liveSyncing, setLiveSyncing] = useState(false);
   const [liveSyncStatus, setLiveSyncStatus] = useState<string>("");
@@ -546,23 +546,9 @@ export function EventLiveCommentsPanel({ eventId }: Props) {
   // A sincronização direta com a Meta roda no servidor (cron a cada 1 min para
   // eventos com live_active_until > now()). O botão "Sync" continua manual.
 
-  // Clientes banidos (instagram_handle) — para a TAG de BANIDO
-  const loadBanned = useCallback(async () => {
-    const { data } = await supabase
-      .from("customers")
-      .select("instagram_handle")
-      .eq("is_banned", true);
-    const set = new Set<string>();
-    (data || []).forEach((c: any) => {
-      const h = cleanHandle(c.instagram_handle || "");
-      if (h) set.add(h);
-    });
-    setBannedHandles(set);
-  }, []);
-
-  useEffect(() => {
-    loadBanned();
-  }, [loadBanned]);
+  // Banidos pela lista unificada (@, Direct e WhatsApp vinculado): confere só os @ ainda não vistos.
+  const commentHandles = useMemo(() => comments.map((c) => cleanHandle(c.username)), [comments]);
+  const banFlags = useInstagramBanFlags(commentHandles);
 
   // Resolve os @ dos comentários uma única vez (cache persistente entre refreshes).
   // Antes, cada ciclo de atualização (15s/60s) refazia TODAS as buscas do zero e
@@ -1136,7 +1122,7 @@ export function EventLiveCommentsPanel({ eventId }: Props) {
                 <CommentRow
                   key={c.id}
                   comment={c}
-                  isBanned={bannedHandles.has(handle)}
+                  isBanned={banFlags.has(handle)}
                   hasUnpaid={unpaidOrderByHandle.has(handle)}
                   hasWhatsapp={whatsappByHandle.has(handle)}
                   stats={orderStatsByHandle.get(handle)}

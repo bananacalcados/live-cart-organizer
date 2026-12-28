@@ -7,11 +7,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { supabase } from '@/integrations/supabase/client';
-import { usePurchaseBan, type BanIdentity, type PurchaseBan } from '@/hooks/usePurchaseBan';
+import { usePurchaseBan, PURCHASE_BAN_CHANGED, type BanIdentity, type PurchaseBan } from '@/hooks/usePurchaseBan';
 import { toast } from 'sonner';
 import { PurchaseBanOpenWork } from './PurchaseBanOpenWork';
 
-const CATEGORIES = [['fraude', 'Golpe/fraude'], ['chargeback', 'Chargeback'], ['cancelamentos', 'Cancelamentos repetidos'], ['agressao', 'Ofensa/agressão'], ['outro', 'Outro']] as const;
+const CATEGORIES = [['fraude', 'Golpe/fraude'], ['chargeback', 'Chargeback'], ['cancelamentos', 'Cancelamentos repetidos'], ['agressao', 'Ofensa/agressão'], ['nunca_compra', 'Nunca compra / sem retorno'], ['outro', 'Outro']] as const;
 const LABELS: Record<string, string> = { phone: 'Telefone (8 finais)', cpf: 'CPF', email: 'E-mail', instagram: 'Instagram', instagram_id: 'ID Instagram', legacy_id: 'Cadastro live', unified_id: 'Pessoa', pos_customer_id: 'Cadastro PDV' };
 
 export function PurchaseBanBadge({ ban }: { ban?: PurchaseBan | null }) {
@@ -28,17 +28,17 @@ export function PurchaseBanWatermark({ active }: { active: boolean }) {
 }
 
 /** Purchase-only ban: never calls messaging providers or native WhatsApp blocking. */
-export function PurchaseBanControls({ identity }: { identity: BanIdentity }) {
+export function PurchaseBanControls({ identity, defaultCategory = 'fraude' }: { identity: BanIdentity; defaultCategory?: string }) {
   const status = usePurchaseBan(identity);
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [category, setCategory] = useState('fraude');
+  const [category, setCategory] = useState(defaultCategory);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [identifiers, setIdentifiers] = useState<{ kind: string; value: string }[]>([]);
   const [ready, setReady] = useState(false);
   const show = async () => {
-    setOpen(true); setReady(false); setReason(''); setBusy(true);
+    setOpen(true); setReady(false); setReason(''); setCategory(defaultCategory); setBusy(true);
     try {
       const { data, error } = await supabase.rpc('customer_purchase_ban_preview', { p_identity: identity });
       if (error) throw error;
@@ -56,6 +56,7 @@ export function PurchaseBanControls({ identity }: { identity: BanIdentity }) {
         : await supabase.rpc('customer_purchase_ban_set', { p_identity: identity, p_category: category, p_reason: `${CATEGORIES.find(c => c[0] === category)?.[1]}: ${reason.trim()}` });
       if (result.error) throw result.error;
       await client.invalidateQueries({ queryKey: ['purchase-ban'], refetchType: 'active' });
+      window.dispatchEvent(new Event(PURCHASE_BAN_CHANGED));
       setOpen(false);
       toast.success(status.ban ? 'Desbanimento registrado.' : 'Compras bloqueadas em todos os identificadores encontrados. Pedidos abertos não foram cancelados.');
     } catch (e) { toast.error(e instanceof Error ? e.message : 'Não consegui registrar o banimento.'); }

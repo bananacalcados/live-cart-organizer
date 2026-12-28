@@ -21,6 +21,8 @@ import { useDbOrderStore } from "@/stores/dbOrderStore";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { usePurchaseBan } from "@/hooks/usePurchaseBan";
+import { PurchaseBanBanner, PurchaseBanControls } from "@/components/chat/PurchaseBanControls";
 import { useChargebackRegistry } from "@/hooks/useChargebackRegistry";
 import { CustomerChargebackBadge } from "@/components/pos/CustomerChargebackBadge";
 import { useExchangeRegistry } from "@/hooks/useExchangeRegistry";
@@ -995,7 +997,17 @@ export function OrderDialogDb({ open, onOpenChange, editingOrder, eventId, prefi
   
   const finalValue = Math.max(0, totalValue - discountAmount);
 
-  const isBanned = editingOrder?.customer?.is_banned || existingCustomer?.is_banned;
+  // Banimento do perfil do Instagram (lista unificada): vale mesmo para @ sem nenhuma compra.
+  // Espera a pessoa parar de digitar o @ para consultar uma vez só.
+  const typedBanHandle = (instagramHandle || editingOrder?.customer?.instagram_handle || "").replace(/^@/, "").trim().toLowerCase();
+  const [banHandle, setBanHandle] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setBanHandle(typedBanHandle.length >= 2 ? typedBanHandle : ""), 500);
+    return () => clearTimeout(timer);
+  }, [typedBanHandle]);
+  const orderBan = usePurchaseBan({ instagram: banHandle || null }, open && Boolean(banHandle));
+
+  const isBanned = (editingOrder?.customer?.is_banned || existingCustomer?.is_banned) && !orderBan.ban;
 
   return (
     <EmbeddedDialog embedded={embedded} open={open} onOpenChange={onOpenChange}>
@@ -1074,6 +1086,12 @@ export function OrderDialogDb({ open, onOpenChange, editingOrder, eventId, prefi
                 </ul>
               </AlertDescription>
             </Alert>
+          )}
+          {banHandle && banHandle === typedBanHandle && (
+            <div className="space-y-1">
+              <PurchaseBanBanner ban={orderBan.ban}/>
+              <div className="flex justify-end"><PurchaseBanControls identity={{ instagram: banHandle }} defaultCategory="nunca_compra"/></div>
+            </div>
           )}
           {isBanned && (
 

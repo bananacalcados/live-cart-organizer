@@ -415,10 +415,11 @@ export function InstagramDMChat({
           </DialogTitle>
         </DialogHeader>
         <PurchaseBanBanner ban={purchaseBan.ban}/>
-        <div className="flex justify-end px-3 py-1"><PurchaseBanControls identity={banIdentity}/></div>
+        <div className="flex justify-end px-3 py-1"><PurchaseBanControls identity={banIdentity} defaultCategory="nunca_compra"/></div>
 
-        <ScrollArea className="relative flex-1 px-4" ref={scrollRef as any}>
-          <PurchaseBanWatermark active={Boolean(purchaseBan.ban)}/>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+        <PurchaseBanWatermark active={Boolean(purchaseBan.ban)}/>
+        <ScrollArea className="min-h-0 flex-1 px-4" ref={scrollRef as any}>
           <div className="py-4 space-y-2">
             {loading && (
               <div className="flex justify-center py-8">
@@ -466,6 +467,7 @@ export function InstagramDMChat({
             })}
           </div>
         </ScrollArea>
+        </div>
 
         <div className="border-t border-border p-3 bg-card">
           {cannotSendDirectly && (

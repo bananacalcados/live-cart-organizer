@@ -1,0 +1,2 @@
+ALTER POLICY "Equipe gerencia vínculos IG" ON public.instagram_customer_links
+ USING ((SELECT public.is_team_member((SELECT auth.uid())))) WITH CHECK ((SELECT public.is_team_member((SELECT auth.uid()))));

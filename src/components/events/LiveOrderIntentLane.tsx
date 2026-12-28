@@ -12,6 +12,8 @@ import { InstagramDMChat } from "@/components/events/InstagramDMChat";
 import { toast } from "sonner";
 import { useCartBuildingTracker, useCartBuildingWatcher } from "@/hooks/events/useCartBuildingPresence";
 import { LiveCodeIntentCards } from "@/components/events/LiveCodeIntentLane";
+import { usePurchaseBan } from "@/hooks/usePurchaseBan";
+import { PurchaseBanBanner, PurchaseBanControls } from "@/components/chat/PurchaseBanControls";
 
 const QUERO_RE = /quero/i;
 const norm = (h?: string | null) => (h || "").replace(/^@+/, "").trim().toLowerCase();
@@ -221,6 +223,8 @@ export function LiveOrderIntentCards({ eventId, cards, loading, onReload, onDism
   const [confirmUser, setConfirmUser] = useState<string | null>(null);
 
   const active = cards.find((c) => c.username === openUser) || null;
+  const activeHandle = (active?.username || "").replace(/^@/, "").trim().toLowerCase();
+  const activeBan = usePurchaseBan({ instagram: activeHandle || null }, Boolean(activeHandle));
 
   // Presença: anuncia "montando pedido" só enquanto a lateral de montar estiver aberta.
   useCartBuildingTracker(eventId, active?.username, !!active && orderOpen);
@@ -320,6 +324,8 @@ export function LiveOrderIntentCards({ eventId, cards, loading, onReload, onDism
                   </DialogTitle>
                   <p className="text-xs text-muted-foreground">Comentários na live de hoje</p>
                 </DialogHeader>
+                <PurchaseBanBanner ban={activeBan.ban}/>
+                <div className="flex justify-end border-b px-3 py-1"><PurchaseBanControls identity={{ instagram: activeHandle }} defaultCategory="nunca_compra"/></div>
                 <ScrollArea className="flex-1 p-3">
                   <div className="space-y-1.5">
                     {active.comments.map((m) => {

@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Loader2, Eye, Check, Send, ExternalLink } from "lucide-react";
+import { usePurchaseBanBatch, type PurchaseBan } from "@/hooks/usePurchaseBan";
+import { PurchaseBanBadge } from "@/components/chat/PurchaseBanControls";
 
 type Row = any;
 type Tab = "ocultados" | "contatar" | "duvidas";
@@ -46,13 +48,14 @@ function Summary({ s }: { s: any }) {
   );
 }
 
-function CommentHead({ r }: { r: Row }) {
+function CommentHead({ r, ban }: { r: Row; ban?: PurchaseBan | null }) {
   return (
     <div className="flex gap-3">
       {r.media_thumb ? <img src={r.media_thumb} alt="" className="h-16 w-16 rounded object-cover shrink-0" loading="lazy" /> : <div className="h-16 w-16 rounded bg-muted shrink-0" />}
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="font-semibold">@{String(r.username || "").replace(/^@/, "")}</span>
+          <PurchaseBanBadge ban={ban}/>
           {r.class && <Badge variant="secondary">{CLASS_LABEL[r.class] || r.class}</Badge>}
           {r.confidence != null && <span className="text-xs text-muted-foreground">{Math.round(Number(r.confidence) * 100)}%</span>}
           <span className="text-xs text-muted-foreground">{fmt(r.received_at)}</span>
@@ -85,6 +88,8 @@ function ListTab({ tab, onChanged }: { tab: Tab; onChanged: () => void }) {
   }, [tab, query]);
 
   useEffect(() => { load(0); }, [load]);
+  // Selo de BANIDO: uma consulta para a página carregada (lista unificada de banidos).
+  const bans = usePurchaseBanBatch(rows.filter((r) => r.username).map((r) => ({ key: r.id, instagram: String(r.username).replace(/^@/, "").toLowerCase() })));
 
   const run = async (r: Row, body: Record<string, unknown>, patch: Partial<Row>, ok: string) => {
     setBusy(r.id);
@@ -105,7 +110,7 @@ function ListTab({ tab, onChanged }: { tab: Tab; onChanged: () => void }) {
       {rows.length === 0 && !loading && <p className="text-sm text-muted-foreground">Nada por aqui.</p>}
       {rows.map((r) => (
         <Card key={r.id}><CardContent className="p-4 space-y-3">
-          <CommentHead r={r} />
+          <CommentHead r={r} ban={bans.data?.find((b) => b.key === r.id)?.ban} />
           {tab === "ocultados" && (
             <div className="flex flex-wrap items-center gap-2">
               {r.unhidden_at ? <Badge variant="outline">Reexibido {fmt(r.unhidden_at)}</Badge> : (

@@ -37,6 +37,8 @@ import { STAGES } from "@/types/order";
 import { WhatsAppMediaAttachment } from "@/components/chat/WhatsAppMediaAttachment";
 import { InstagramReferralCard } from "@/components/chat/InstagramReferralCard";
 import { InstagramWindowStatus } from '@/components/chat/InstagramWindowStatus';
+import { usePurchaseBan } from '@/hooks/usePurchaseBan';
+import { PurchaseBanBanner, PurchaseBanControls, PurchaseBanWatermark } from '@/components/chat/PurchaseBanControls';
 import { QuotedMessagePreview, QuotedMessageData } from "@/components/chat/QuotedMessagePreview";
 import { QuotedMessageBubble } from "@/components/chat/QuotedMessageBubble";
 import { POSFinishConversationDialog } from "@/components/pos/POSFinishConversationDialog";
@@ -917,6 +919,12 @@ export default function ChatPage() {
     });
 
   const selectedConv = conversations.find(c => c.conversationKey === selectedConvKey) || conversations.find(c => c.phone === selectedPhone);
+  // Banimento de compras (lista unificada): Direct usa o id do perfil e o @; WhatsApp usa o telefone.
+  const chatBanIsIg = (selectedConvChannel || selectedConv?.channel) === 'instagram';
+  const chatBanIdentity = chatBanIsIg
+    ? { instagram_user_id: selectedPhone || null, instagram: selectedConv?.customerName?.startsWith('@') ? selectedConv.customerName.slice(1) : null }
+    : { phone: selectedPhone || null };
+  const chatBan = usePurchaseBan(chatBanIdentity, Boolean(selectedPhone && selectedConv && !selectedConv.isGroup));
   const contactsCount = conversations.filter(c => !c.isGroup).length;
   const groupsCount = conversations.filter(c => c.isGroup).length;
   const { nudges: composerNudges, dismiss: dismissNudge } = useComposerNudges(newMessage, {
@@ -1200,6 +1208,8 @@ export default function ChatPage() {
           ) : (
             <>
               {/* Chat header */}
+              <PurchaseBanBanner ban={chatBan.ban}/>
+              {selectedConv && !selectedConv.isGroup && <div className="flex shrink-0 justify-start border-b border-[#2a3942] bg-[#202c33] px-3 py-1"><PurchaseBanControls identity={chatBanIdentity} defaultCategory={chatBanIsIg ? 'nunca_compra' : undefined}/></div>}
               {getSelectedChannel()==='instagram' && <InstagramWindowStatus phone={selectedPhone} numberId={getActiveNumberId()} messageId={messages.at(-1)?.id}/>}
               <div className="flex items-center gap-3 px-4 py-2 bg-[#202c33] border-b border-[#2a3942]">
                 <Button
@@ -1296,8 +1306,10 @@ export default function ChatPage() {
               </div>
 
               {/* Messages area */}
+              <div className="relative flex min-h-0 flex-1 flex-col">
+              <PurchaseBanWatermark active={Boolean(chatBan.ban)}/>
               <div
-                className="flex-1 overflow-y-auto px-[6%] py-3"
+                className="min-h-0 flex-1 overflow-y-auto px-[6%] py-3"
                 style={{
                   backgroundColor: '#0b141a',
                   backgroundImage: `url("data:image/svg+xml,%3Csvg width='400' height='400' viewBox='0 0 400 400' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%231e2a30' fill-opacity='0.5'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")`,
@@ -1444,6 +1456,7 @@ export default function ChatPage() {
                     <div ref={messagesEndRef} />
                   </div>
                 )}
+              </div>
               </div>
 
               {/* Quoted message preview */}

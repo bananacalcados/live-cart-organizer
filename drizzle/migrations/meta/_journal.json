@@ -3676,6 +3676,27 @@
       "when": 1798476693912,
       "tag": "0524_expedition_refund_flags",
       "breakpoints": true
+    },
+    {
+      "idx": 525,
+      "version": "7",
+      "when": 1798487042832,
+      "tag": "0525_purchase_ban_instagram_profiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 526,
+      "version": "7",
+      "when": 1798487508123,
+      "tag": "0526_purchase_ban_ig_link_team_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 527,
+      "version": "7",
+      "when": 1798487527548,
+      "tag": "0527_ig_link_policy_initplan",
+      "breakpoints": true
     }
   ]
 }

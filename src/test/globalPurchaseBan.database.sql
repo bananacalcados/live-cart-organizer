@@ -79,3 +79,22 @@ SELECT set_config('request.jwt.claim.sub','bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb'
 SELECT customer_purchase_ban_unset(id,'Revisao do administrador') FROM customer_purchase_bans WHERE active;
 SELECT test_assert(NOT purchase_ban_blocked('{"cpf":"12345678901"}'),'admin desbane e compras voltam');
 SELECT test_assert((SELECT count(*)=1 FROM customer_purchase_ban_log WHERE action='unban'),'desbanimento auditado');
+
+-- Banimento de perfis do Instagram (0525): @, Direct e WhatsApp vinculado andam juntos.
+CREATE TABLE public.instagram_customer_links(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),ig_user_id text,username_norm text,phone text,customer_id uuid,status text,created_by uuid,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
+\ir ../../drizzle/migrations/0525_purchase_ban_instagram_profiles.sql
+INSERT INTO instagram_user_links(username,ig_user_id) VALUES('Nunca_Compra_Teste','178400000777');
+INSERT INTO instagram_customer_links(ig_user_id,username_norm,phone,status) VALUES('178400000777','nunca_compra_teste','5531955554444','confirmed');
+SELECT public.customer_purchase_ban_set('{"instagram_user_id":"178400000777"}','nunca_compra','Nunca compra: anos de mensagem sem pedido');
+SELECT test_assert(public.purchase_ban_blocked('{"instagram":"@Nunca_Compra_Teste"}'),'banir pelo Direct bloqueia o @');
+SELECT test_assert(public.purchase_ban_blocked('{"phone":"5531955554444"}'),'banir pelo Direct bloqueia o WhatsApp vinculado');
+SELECT test_assert((public.customer_purchase_ban_status('[{"key":"a","instagram":"nunca_compra_teste"},{"key":"b","instagram":"perfil_livre"}]')->0->'ban'->>'id') IS NOT NULL,'selo aparece pelo @');
+SELECT test_assert((public.customer_purchase_ban_status('[{"key":"a","instagram":"nunca_compra_teste"},{"key":"b","instagram":"perfil_livre"}]')->1->'ban')='null'::jsonb,'outro perfil sem selo');
+SELECT public.customer_purchase_ban_set('{"instagram":"@so_perfil"}','nunca_compra','Nunca compra: perfil sem cadastro');
+SELECT test_assert(public.purchase_ban_blocked('{"instagram":"so_perfil"}'),'perfil sem cadastro nem telefone pode ser banido');
+INSERT INTO instagram_customer_links(ig_user_id,username_norm,phone,status) VALUES('manual:@so_perfil','so_perfil','5531944443333','confirmed');
+SELECT test_assert(public.purchase_ban_blocked('{"phone":"5531944443333"}'),'WhatsApp vinculado depois herda o banimento');
+INSERT INTO instagram_customer_links(ig_user_id,username_norm,phone,status) VALUES('manual:@so_perfil','so_perfil','5531933332222','rejected');
+SELECT test_assert(NOT public.purchase_ban_blocked('{"phone":"5531933332222"}'),'vinculo recusado nao herda');
+SELECT test_assert(NOT public.purchase_ban_blocked('{"instagram":"perfil_livre"}'),'perfil nao marcado segue liberado');
+DO $$ BEGIN BEGIN PERFORM public.customer_purchase_ban_set('{"instagram":"x_teste"}','motivo_inventado','Motivo qualquer'); RAISE EXCEPTION 'FAIL motivo invalido aceito'; EXCEPTION WHEN OTHERS THEN IF SQLERRM LIKE 'FAIL%' THEN RAISE; END IF; RAISE NOTICE 'PASS: motivo fora da lista recusado'; END; END $$;
