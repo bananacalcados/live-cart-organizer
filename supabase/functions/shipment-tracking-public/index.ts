@@ -118,7 +118,8 @@ Deno.serve(withAccessLog("shipment-tracking-public", async (req) => {
       const body = await req.json().catch(() => ({}));
       code = String(body?.code ?? '');
     }
-    code = code.trim().toUpperCase();
+    // Link colado no fim de uma frase chega com ponto/vírgula grudado: tira o que não faz parte do código.
+    code = code.trim().toUpperCase().replace(/[^A-Z0-9-]+/g, '');
     if (!/^[A-Z0-9-]{5,30}$/.test(code)) {
       return new Response(JSON.stringify({ error: 'Código inválido' }), {
         status: 400,

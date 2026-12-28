@@ -36,7 +36,9 @@ const fmt = (iso: string) => {
 };
 
 export default function PublicTracking() {
-  const { codigo } = useParams<{ codigo: string }>();
+  const { codigo: rawCodigo } = useParams<{ codigo: string }>();
+  // Link colado no fim de uma frase chega com ponto/vírgula grudado no código.
+  const codigo = (rawCodigo ?? '').toUpperCase().replace(/[^A-Z0-9-]+/g, '');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<TrackingData | null>(null);

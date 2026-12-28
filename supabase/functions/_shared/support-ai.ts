@@ -811,7 +811,7 @@ CONTEXTO DO SISTEMA (não invente nada além disso):
     if (!out.link) out.text = out.text.replaceAll("{{link}}", "").trim();
     // O link de rastreio é colocado pelo sistema, nunca digitado pela IA.
     const trackUrl = out.tracking?.info.url;
-    out.text = trackUrl ? out.text.replaceAll("{{rastreio}}", trackUrl) : out.text.replaceAll("{{rastreio}}", "").trim();
+    out.text = trackUrl ? out.text.replace(/\{\{rastreio\}\}[.,;:!?]*/g, trackUrl) : out.text.replaceAll("{{rastreio}}", "").trim();
     return out;
   } catch (e) {
     log({ kind: "agente", model, ok: false, error: realError(cfg, e), ms: Date.now() - t0 });
