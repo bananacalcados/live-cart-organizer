@@ -76,6 +76,8 @@ export type FreeDeps = {
   invoice?: (ref: string) => Promise<ReturnType<typeof invoiceDecision>>;
   credits?: () => Promise<unknown>;
   exchanges?: () => Promise<unknown>;
+  /** Troca/devolução em andamento do pedido: bloqueia link novo da Central. */
+  exchangeInProgress?: (ref?: string | null) => Promise<unknown>;
 };
 export type FreeOutcome = { text: string; tools: string[]; handoff: string | null; link?: { ref: string; tipo: "troca" | "devolucao" } | null };
 
@@ -106,6 +108,7 @@ export async function runFreeAgent(model: any, rules: string, nome: string | nul
     // Gera o link oficial da Central só quando a elegibilidade (mesmas faixas do fluxo) libera; o sistema coloca o link.
     enviar_link: t<{ pedido: string; tipo: "troca" | "devolucao" }>("enviar_link", "Envia à cliente o link da Central para gerar o código de troca ou devolução. Use quando ela já quer trocar/devolver; confere o prazo antes.", { type: "object", additionalProperties: false, required: ["pedido", "tipo"], properties: { pedido: { type: "string" }, tipo: { type: "string", enum: ["troca", "devolucao"] } } }, async ({ pedido, tipo }) => {
       if (!ref(pedido)) return { erro: "pedido_inexistente" };
+      if (deps.exchangeInProgress && await deps.exchangeInProgress(pedido)) { handoff = "troca_ja_aberta"; return { ok: false, instrucao: "já existe troca/devolução em andamento neste pedido: NÃO envie link; diga que vai verificar com a equipe" }; }
       const e = await deps.checkEligibility(pedido, tipo) as { elegivel?: string; motivo?: string };
       if (e?.elegivel !== "eligible") { handoff = "link_" + (e?.motivo ?? "fora_da_regra"); return { ok: false, instrucao: "diga que vai verificar com a equipe" }; }
       link = { ref: pedido, tipo };
@@ -134,14 +137,14 @@ ${rules}
 
 // Coorte da conversa livre (support_settings.free_mode_pct): a resposta livre só substitui o texto do fluxo
 // quando o fluxo não tem ação automática nem caso protegido; ações existentes e travas continuam valendo.
-const PROTECTED_HANDOFF = /sensiv|sensív|humano|atendente|equipe_pedida|nf_|correios|comentario|estorno|defeito|chargeback|procon|juridic|advog|agress|indeniz|ameaca/i;
+const PROTECTED_HANDOFF = /troca_aberta|sensiv|sensív|humano|atendente|equipe_pedida|nf_|correios|comentario|estorno|defeito|chargeback|procon|juridic|advog|agress|indeniz|ameaca/i;
 export function freeModeReplaces(o: {
   link?: unknown; linkGroups?: unknown[] | null; tracking?: unknown; refundPolicyAnswer?: boolean; policyAnswer?: boolean;
   consolidation?: unknown; resolved?: boolean; defect?: unknown; correiosAlert?: boolean; publicComment?: boolean;
-  multiOrders?: unknown; lateFee?: unknown; returnFlowPendingLink?: unknown; reverseCodeAnswer?: unknown; handoff?: { motivo: string } | null;
+  multiOrders?: unknown; lateFee?: unknown; returnFlowPendingLink?: unknown; reverseCodeAnswer?: unknown; activeExchangeReason?: unknown; handoff?: { motivo: string } | null;
 }, free: { text: string; handoff: string | null } | null): boolean {
   if (!free || free.handoff || !free.text?.trim()) return false;
   if (o.link || o.linkGroups?.length || o.tracking || o.refundPolicyAnswer || o.policyAnswer || o.consolidation || o.resolved
-    || o.defect || o.correiosAlert || o.publicComment || o.multiOrders || o.lateFee || o.returnFlowPendingLink || o.reverseCodeAnswer) return false;
+    || o.defect || o.correiosAlert || o.publicComment || o.multiOrders || o.lateFee || o.returnFlowPendingLink || o.reverseCodeAnswer || o.activeExchangeReason) return false;
   return !o.handoff || !PROTECTED_HANDOFF.test(o.handoff.motivo);
 }

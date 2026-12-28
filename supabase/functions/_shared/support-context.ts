@@ -8,7 +8,7 @@ import { consultSupportRefund } from "./support-refund.ts";
 import { normalizeInstagramHandle } from "./instagram-support.ts";
 import { SUPPORT_NAME_QUESTION_MARK, distinctSupportCustomerNames, supportPhoneDddKey, supportSalesMatchingAnswers } from "./support-phone.ts";
 import type { SupportReverseCodeContext } from "./support-reverse-code.ts";
-import { pickActiveExchange, type SupportActiveExchange } from "./support-active-exchange.ts";
+import { firstCodeDeadline, pickActiveExchange, salesInProgress, type SupportActiveExchange } from "./support-active-exchange.ts";
 import { supportDeliveryEvidence } from "./support-delivery-evidence.ts";
 import { withRequestDate, type DatedText } from "./support-request-date.ts";
 import { fetchCorreiosEvents } from "./correios-tracking.ts";
@@ -55,6 +55,7 @@ export async function buildSupportContext(sb: Sb, s: { id?: string; mode_at_crea
   const saleIds = new Map<string, string>(); const saleShip = new Map<string, string | null>(); const shipKeys = new Map<string, string | null>(); const itemSku = new Map<string, string | null>();
   const sims = new Map<string, any>();
   let reverseRows: any[] = [];
+  const saleCreatedAt = new Map<string, string>();
   let orders: OrderCtx[] = []; let nome: string | null = null;
   let latestSaleAt: string | null = null;
   let scopedSaleIds: string[] = [];
@@ -128,6 +129,7 @@ export async function buildSupportContext(sb: Sb, s: { id?: string; mode_at_crea
     scopedSaleIds = ids;
     latestSaleAt = valid[0]?.created_at ?? null;
     for (const x of valid) {
+      saleCreatedAt.set(x.id, String(x.created_at ?? ""));
       saleShip.set(x.id, x.shipped_at ?? x.expedition_finished_at ?? x.created_at ?? null);
       shipKeys.set(x.id, x.expedition_group_id ? `g:${x.expedition_group_id}` : x.tracking_code ? `t:${x.tracking_code}` : null);
     }
@@ -175,6 +177,68 @@ export async function buildSupportContext(sb: Sb, s: { id?: string; mode_at_crea
     }
     return requestWindow.get(deliveredAt)!;
   };
+  // Troca/devolução da cliente (todas as instâncias, pelos pedidos do telefone); onlyInProgress aplica a regra de "em andamento".
+  const loadExchange = async (ref: string | null | undefined, onlyInProgress: boolean): Promise<SupportActiveExchange | null> => {
+      const targetIds = ref && saleIds.get(ref) ? [saleIds.get(ref)!] : scopedSaleIds;
+      if (!targetIds.length) return null;
+      const nowMs = Date.parse(opts.until ?? "") || Date.now();
+      const [{ data: revs }, { data: exs }, { data: tds }] = await Promise.all([
+        sb.from("correios_reverse_shipments").select("sale_id,status,codigo_objeto,valid_until,tracking_posted_at,tracking_delivered_at,created_at").in("sale_id", targetIds).order("created_at", { ascending: false }).limit(10),
+        sb.from("exchange_requests").select("sale_id,request_type,status,reverse_shipping_code,created_at").in("sale_id", targetIds).order("created_at", { ascending: false }).limit(10),
+        sb.from("trocas_devolucoes").select("pedido_original_id,pedido_novo_id,tipo,status,codigo_postagem_reversa,created_at,updated_at,cancelada_em").in("pedido_original_id", targetIds).order("created_at", { ascending: false }).limit(10),
+      ]);
+      const exTypeBySale = new Map<string, "troca" | "devolucao">();
+      for (const r of [...(tds ?? []), ...(exs ?? [])]) {
+        const sid = r.pedido_original_id ?? r.sale_id;
+        const raw = String(r.tipo ?? r.request_type ?? "").toLowerCase();
+        if (sid && !exTypeBySale.has(sid) && (raw === "troca" || raw === "devolucao")) exTypeBySale.set(sid, raw);
+      }
+      const rows: SupportActiveExchange[] = [
+        ...(revs ?? []).map((r: any) => ({
+          source: "rev" as const, saleId: r.sale_id, tipo: exTypeBySale.get(r.sale_id) ?? null, status: String(r.status || ""),
+          code: r.codigo_objeto ?? null, validUntil: r.valid_until ? String(r.valid_until).slice(0, 10) : null,
+          postedAt: r.tracking_posted_at ?? null, deliveredAt: r.tracking_delivered_at ?? null, createdAt: String(r.created_at || ""),
+          open: !["cancelada", "cancelado", "erro"].includes(String(r.status || "").toLowerCase()),
+        })),
+        ...(exs ?? []).map((r: any) => ({
+          source: "ex" as const, saleId: r.sale_id, tipo: (r.request_type === "devolucao" ? "devolucao" : r.request_type === "troca" ? "troca" : null) as "troca" | "devolucao" | null,
+          status: String(r.status || ""), code: r.reverse_shipping_code ?? null, validUntil: null, postedAt: null,
+          createdAt: String(r.created_at || ""), open: !["cancelado", "cancelada", "recusado"].includes(String(r.status || "").toLowerCase()),
+        })),
+        ...(tds ?? []).map((r: any) => ({
+          source: "td" as const, closedAt: r.cancelada_em ?? (["concluida", "cancelada"].includes(String(r.status)) ? r.updated_at ?? null : null),
+          saleId: r.pedido_original_id, tipo: (r.tipo === "devolucao" ? "devolucao" : r.tipo === "troca" ? "troca" : null) as "troca" | "devolucao" | null,
+          status: String(r.status || ""), code: r.codigo_postagem_reversa ?? null, validUntil: null, postedAt: null,
+          createdAt: String(r.created_at || ""), open: !["cancelada"].includes(String(r.status || "").toLowerCase()),
+        })),
+      ];
+      // Simulação "como era na hora": ignora o que foi aberto depois da mensagem analisada.
+      const seen = opts.until ? rows.filter((r) => r.createdAt <= new Date(nowMs).toISOString()) : rows;
+      const live = onlyInProgress ? salesInProgress(seen, nowMs) : null;
+      const base = pickActiveExchange(live ? seen.filter((r) => live.has(r.saleId)) : seen);
+      // Comprou de novo depois de abrir a troca e esse pedido novo não tem troca: pode ser pedido de troca dele.
+      const opened = base ? seen.filter((r) => r.saleId === base.saleId).map((r) => r.createdAt).sort()[0] : "";
+      const newerOrderFree = !!base && !!live && !ref && scopedSaleIds.some((id) => !live.has(id) && (saleCreatedAt.get(id) ?? "") > opened);
+      const picked = base ? { ...base, newerOrderFree, firstValidUntil: firstCodeDeadline(seen, base.saleId), ref: [...saleIds.entries()].find(([, id]) => id === base.saleId)?.[0] ?? null } : null;
+      if (!picked || picked.tipo === "devolucao" || !["concluida", "concluido"].includes(picked.status.toLowerCase())) return picked;
+      // Troca concluída: informa o despacho do novo par (duas leituras por id, só neste caso).
+      const newIds = [...new Set((tds ?? []).filter((r: any) => r.pedido_original_id === picked.saleId && r.status === "concluida" && r.pedido_novo_id).map((r: any) => String(r.pedido_novo_id)))].slice(0, 10);
+      if (!newIds.length) return picked;
+      const [{ data: news }, { data: nsims }] = await Promise.all([
+        sb.from("pos_sales").select("id,shipped_at,status_cancelamento").in("id", newIds),
+        sb.from("shipment_simulations").select("sale_id,tracking_code,merged_into_id").in("sale_id", newIds),
+      ]);
+      const shipped = (news ?? []).filter((x: any) => x.shipped_at && String(x.status_cancelamento || "ativo") === "ativo")
+        .sort((a: any, b: any) => String(b.shipped_at).localeCompare(String(a.shipped_at)))[0];
+      if (!shipped) return picked;
+      const sim = (nsims ?? []).find((x: any) => x.sale_id === shipped.id);
+      let publicCode: string | null = sim?.tracking_code ?? null;
+      if (sim?.merged_into_id) {
+        const { data: master } = await sb.from("shipment_simulations").select("tracking_code").eq("id", sim.merged_into_id).maybeSingle();
+        publicCode = master?.tracking_code ?? publicCode;
+      }
+      return { ...picked, replacementShippedAt: String(shipped.shipped_at), replacementTrackUrl: publicCode ? TRACK_BASE + publicCode : null };
+  };
   const deps: SupportContext["deps"] = {
     orders,
     deliveryEvidenceHandled: true,
@@ -203,58 +267,10 @@ export async function buildSupportContext(sb: Sb, s: { id?: string; mode_at_crea
       };
     },
     reverseInfo: async () => reverseRows[0] ? { codigo: String(reverseRows[0].codigo_objeto), valido_ate: reverseRows[0].valid_until ? String(reverseRows[0].valid_until).slice(0, 10) : null } : null,
-    activeExchange: async (ref?: string | null): Promise<SupportActiveExchange | null> => {
-      const targetIds = ref && saleIds.get(ref) ? [saleIds.get(ref)!] : scopedSaleIds;
-      if (!targetIds.length) return null;
-      const [{ data: revs }, { data: exs }, { data: tds }] = await Promise.all([
-        sb.from("correios_reverse_shipments").select("sale_id,status,codigo_objeto,valid_until,tracking_posted_at,tracking_delivered_at,created_at").in("sale_id", targetIds).order("created_at", { ascending: false }).limit(10),
-        sb.from("exchange_requests").select("sale_id,request_type,status,reverse_shipping_code,created_at").in("sale_id", targetIds).order("created_at", { ascending: false }).limit(10),
-        sb.from("trocas_devolucoes").select("pedido_original_id,pedido_novo_id,tipo,status,codigo_postagem_reversa,created_at").in("pedido_original_id", targetIds).order("created_at", { ascending: false }).limit(10),
-      ]);
-      const exTypeBySale = new Map<string, "troca" | "devolucao">();
-      for (const r of [...(tds ?? []), ...(exs ?? [])]) {
-        const sid = r.pedido_original_id ?? r.sale_id;
-        const raw = String(r.tipo ?? r.request_type ?? "").toLowerCase();
-        if (sid && !exTypeBySale.has(sid) && (raw === "troca" || raw === "devolucao")) exTypeBySale.set(sid, raw);
-      }
-      const rows: SupportActiveExchange[] = [
-        ...(revs ?? []).map((r: any) => ({
-          saleId: r.sale_id, tipo: exTypeBySale.get(r.sale_id) ?? null, status: String(r.status || ""),
-          code: r.codigo_objeto ?? null, validUntil: r.valid_until ? String(r.valid_until).slice(0, 10) : null,
-          postedAt: r.tracking_posted_at ?? null, deliveredAt: r.tracking_delivered_at ?? null, createdAt: String(r.created_at || ""),
-          open: !["cancelada", "cancelado", "erro"].includes(String(r.status || "").toLowerCase()),
-        })),
-        ...(exs ?? []).map((r: any) => ({
-          saleId: r.sale_id, tipo: (r.request_type === "devolucao" ? "devolucao" : r.request_type === "troca" ? "troca" : null) as "troca" | "devolucao" | null,
-          status: String(r.status || ""), code: r.reverse_shipping_code ?? null, validUntil: null, postedAt: null,
-          createdAt: String(r.created_at || ""), open: !["cancelado", "cancelada", "recusado"].includes(String(r.status || "").toLowerCase()),
-        })),
-        ...(tds ?? []).map((r: any) => ({
-          saleId: r.pedido_original_id, tipo: (r.tipo === "devolucao" ? "devolucao" : r.tipo === "troca" ? "troca" : null) as "troca" | "devolucao" | null,
-          status: String(r.status || ""), code: r.codigo_postagem_reversa ?? null, validUntil: null, postedAt: null,
-          createdAt: String(r.created_at || ""), open: !["cancelada"].includes(String(r.status || "").toLowerCase()),
-        })),
-      ];
-      const picked = pickActiveExchange(rows);
-      if (!picked || picked.tipo === "devolucao" || !["concluida", "concluido"].includes(picked.status.toLowerCase())) return picked;
-      // Troca concluída: informa o despacho do novo par (duas leituras por id, só neste caso).
-      const newIds = [...new Set((tds ?? []).filter((r: any) => r.pedido_original_id === picked.saleId && r.status === "concluida" && r.pedido_novo_id).map((r: any) => String(r.pedido_novo_id)))].slice(0, 10);
-      if (!newIds.length) return picked;
-      const [{ data: news }, { data: nsims }] = await Promise.all([
-        sb.from("pos_sales").select("id,shipped_at,status_cancelamento").in("id", newIds),
-        sb.from("shipment_simulations").select("sale_id,tracking_code,merged_into_id").in("sale_id", newIds),
-      ]);
-      const shipped = (news ?? []).filter((x: any) => x.shipped_at && String(x.status_cancelamento || "ativo") === "ativo")
-        .sort((a: any, b: any) => String(b.shipped_at).localeCompare(String(a.shipped_at)))[0];
-      if (!shipped) return picked;
-      const sim = (nsims ?? []).find((x: any) => x.sale_id === shipped.id);
-      let publicCode: string | null = sim?.tracking_code ?? null;
-      if (sim?.merged_into_id) {
-        const { data: master } = await sb.from("shipment_simulations").select("tracking_code").eq("id", sim.merged_into_id).maybeSingle();
-        publicCode = master?.tracking_code ?? publicCode;
-      }
-      return { ...picked, replacementShippedAt: String(shipped.shipped_at), replacementTrackUrl: publicCode ? TRACK_BASE + publicCode : null };
-    },
+    activeExchange: (ref?: string | null) => loadExchange(ref, false),
+    exchangeInProgress: (ref?: string | null) => loadExchange(ref, true),
+
+
     checkEligibility: async (ref, tipo, reportedDate, reason, extraOpts) => {
       const id = saleIds.get(ref);
       if (!id) return { elegivel: "needs_human", motivo: "pedido_inexistente", prazo_ate: null };

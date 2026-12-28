@@ -14,7 +14,7 @@ import { correiosRefusedCode, hasDefectPhoto, isSensitiveText, mentionsDefect } 
 import { MULTI_ORDER_MAX, WHICH_ITEM_MARK, WHICH_PRODUCT_MARK, distinctItems, itemAlreadySaid, whichItemQuestion, groupByShipment, groupedLinkText, multiTrackingText, parseProductSelection, recentTrackableOrders, reportsNonReceipt, reportsOneOfManyMissing, whichProductQuestion } from "./support-multi-orders.ts";
 import { AGENCY_WAIT_TEXT, agencyRefusalText } from "./support-agency.ts";
 import { REVERSE_CODE_WARNING, asksForReverseCode, expiredReverseCodeText, reverseCodeDecision, strongReverseCodeInsistence, validReverseCodeText, type SupportReverseCodeContext } from "./support-reverse-code.ts";
-import { activeExchangeReply, asksActiveExchangeStatus, reportsAlreadyPosted, type SupportActiveExchange } from "./support-active-exchange.ts";
+import { activeExchangeReply, asksActiveExchangeStatus, exchangeStageLabel, OPEN_EXCHANGE_ACK_MARK, openExchangeAckText, openExchangeMessageKind, reportsAlreadyPosted, type SupportActiveExchange } from "./support-active-exchange.ts";
 import { SUPPORT_IDENTIFICATION_QUESTION, SUPPORT_NAME_QUESTION_MARK } from "./support-phone.ts";
 
 export const TRIAGE_CATEGORIES = ["venda", "troca", "devolucao", "troca_ou_devolucao_ambiguo", "rastreio", "outro_suporte", "nada"] as const;
@@ -279,6 +279,8 @@ export type AgentDeps = {
   reverseCode?: () => Promise<SupportReverseCodeContext | null>;
   /** Troca/devolução aberta ou com código de postagem para responder status/postagem sem aplicar fora_do_prazo. */
   activeExchange?: (ref?: string | null) => Promise<SupportActiveExchange | null>;
+  /** Troca/devolução EM ANDAMENTO (aberta ou concluída há até 15 dias): com ela, nunca sai link novo da Central. */
+  exchangeInProgress?: (ref?: string | null) => Promise<SupportActiveExchange | null>;
   cpfLookup?: () => Promise<{ found?: boolean; error?: string; multiple?: boolean; first_name?: string; product?: string; month?: string; confirmed?: boolean; different_phone?: boolean }>;
   consultRefund?: (ref: string) => Promise<SupportRefundConsult>;
   returnFlow?: ReturnFlowContext | null;
@@ -318,7 +320,64 @@ export type AgentOutcome = {
 
 export const CORREIOS_RETRY_MARKER = "Pode tentar postar de novo?";
 
+/**
+ * Regra do dono (28/12/2026): quem já tem troca/devolução em andamento nunca recebe link novo da Central.
+ * Responde pela etapa real, confirma curto ou passa para a equipe; null = cliente pede troca de OUTRO pedido.
+ */
+export function openExchangeOutcome(base: AgentOutcome, nome: string | null, active: SupportActiveExchange, curText: string,
+  conv: ConvMessage[], now: number, opts: { refKnown: boolean }): AgentOutcome | null {
+  const kind = openExchangeMessageKind(curText);
+  // Pedido NOVO de troca/devolução (outro produto, reclamação de tamanho/defeito ou "quero trocar") e existe pedido mais novo sem troca: fluxo normal decide; a trava final ainda barra link no pedido que já tem troca.
+  const fresh = kind === "novo_pedido" || isSizeComplaint(curText) || mentionsDefect(curText)
+    || /\b(quero|queria|gostaria|preciso|como|posso|pode|tem como|da pra)\b.{0,40}\b(trocar|troca|devolver|devolucao)\b/.test(curText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
+  if (!opts.refKnown && active.newerOrderFree && fresh && kind !== "audio") return null;
+  const out: AgentOutcome = { ...base, link: null, linkGroups: undefined, exchangeOffered: false, returnFlowPendingLink: undefined, multiOrders: undefined, lateFee: undefined };
+  const stage = exchangeStageLabel(active);
+  const log = (resultado: Record<string, unknown>) => out.actions.push({ acao: "troca_ja_aberta_sem_link_novo", pedido: { pedido: active.ref ?? null, etapa: stage, tem_codigo: !!active.code }, resultado });
+  if (kind === "audio" || kind === "muda_troca" || kind === "novo_pedido") {
+    const motivo = kind === "audio" ? "troca_aberta_audio" : kind === "novo_pedido" ? "troca_aberta_novo_pedido_mesmo_pedido" : "troca_aberta_alteracao";
+    log({ decisao: "equipe", motivo });
+    out.activeExchangeReason = null;
+    out.handoff = { motivo, resumo: `Já existe ${active.tipo === "devolucao" ? "devolução" : "troca"} em andamento (${stage}${active.code ? `, código ${active.code}` : ""}). ${kind === "audio" ? "Cliente mandou áudio" : `Cliente escreveu: "${curText.slice(0, 160)}"`}. Não enviar link nem código novo.` };
+    // Equipe assume em silêncio (linha Em suporte); nenhuma mensagem automática com link ou código.
+    out.text = "";
+    return out;
+  }
+  if (kind === "confirmacao") {
+    // Um "Anotado" por dia: repetido vira silêncio, nunca link.
+    const acked = conv.some((m) => m.from !== "cliente" && m.text.includes(OPEN_EXCHANGE_ACK_MARK) && now - Date.parse(m.at) <= 864e5);
+    log({ decisao: acked ? "silencio" : "confirmacao_curta" });
+    out.handoff = null;
+    out.activeExchangeReason = acked ? "troca_em_andamento_sem_resposta" : "troca_em_andamento_anotado";
+    out.resolved = acked;
+    out.text = acked ? "" : openExchangeAckText(nome);
+    return out;
+  }
+  const reply = activeExchangeReply(nome, active, curText, now);
+  log({ decisao: "status", reason: reply.reason });
+  out.handoff = null;
+  out.activeExchangeReason = reply.reason;
+  out.text = reply.text;
+  return out;
+}
+
 export async function runAgent(cfg: GatewayConfig, model: string, script: string, nome: string | null, triage: Triage,
+  conv: ConvMessage[], deps: AgentDeps, log: (c: CallLog) => void, onModelCall?: () => void): Promise<AgentOutcome> {
+  const o = await runAgentCore(cfg, model, script, nome, triage, conv, deps, log, onModelCall);
+  // Trava final: qualquer caminho (fluxo, ferramenta da IA, link pendente) que termine em link para pedido com troca em andamento.
+  const refs = [...new Set([...(o.linkGroups ?? []).flatMap((g) => g.refs), ...(o.link ? [o.link.ref] : [])])];
+  if (!refs.length || !deps.exchangeInProgress) return o;
+  for (const ref of refs) {
+    const active = await deps.exchangeInProgress(ref);
+    if (!active) continue;
+    const curText = currentCustomerText(conv);
+    // Mesmo pedindo outro produto: se o link cairia no pedido que já tem troca, vai para a equipe, nunca link.
+    return openExchangeOutcome(o, nome, active, curText, conv, deps.now ?? Date.now(), { refKnown: true })!;
+  }
+  return o;
+}
+
+async function runAgentCore(cfg: GatewayConfig, model: string, script: string, nome: string | null, triage: Triage,
   conv: ConvMessage[], deps: AgentDeps, log: (c: CallLog) => void, onModelCall?: () => void): Promise<AgentOutcome> {
   const actions: AgentAction[] = [];
   const out: AgentOutcome = { text: "", actions, link: null, handoff: null, exchangeOffered: false, tracking: null };
@@ -397,6 +456,15 @@ export async function runAgent(cfg: GatewayConfig, model: string, script: string
       out.activeExchangeReason = reply.reason;
       out.text = reply.text;
       return out;
+    }
+  }
+  // Regra do dono (28/12/2026): troca/devolução já em andamento → nunca link novo; status, confirmação curta ou equipe.
+  if (deps.exchangeInProgress && !refundQuestion && ["troca", "devolucao", "troca_ou_devolucao_ambiguo"].includes(triage.categoria)) {
+    const knownRef = deps.orders.length === 1 ? deps.orders[0].ref : deps.orders.find((o) => o.ref === triage.facts?.selected_ref)?.ref ?? null;
+    const active = await deps.exchangeInProgress(knownRef);
+    if (active) {
+      const guarded = openExchangeOutcome(out, nome, active, curText, conv, now, { refKnown: !!knownRef });
+      if (guarded) return guarded;
     }
   }
   const requestDateLogged = new Set<string>();
@@ -821,7 +889,7 @@ CONTEXTO DO SISTEMA (não invente nada além disso):
 
 /** Decisão final é do sistema, a partir das ações validadas. */
 export function finalDecision(o: Pick<AgentOutcome, "link" | "handoff"> & { tracking?: AgentOutcome["tracking"]; consolidation?: AgentOutcome["consolidation"]; resolved?: boolean; policyAnswer?: boolean; refundPolicyAnswer?: boolean; prazoPorEnvio?: boolean; prazoPorRecebimentoInformado?: boolean; reverseCodeAnswer?: AgentOutcome["reverseCodeAnswer"]; activeExchangeReason?: AgentOutcome["activeExchangeReason"]; identificationQuestion?: AgentOutcome["identificationQuestion"]; multiOrders?: AgentOutcome["multiOrders"]; linkGroups?: AgentOutcome["linkGroups"] }, orders: OrderCtx[]): { decision: string; reason: string } {
-  if (o.resolved) return { decision: "nada", reason: "caso_ja_resolvido" };
+  if (o.resolved) return { decision: "nada", reason: o.activeExchangeReason ?? "caso_ja_resolvido" };
   if (o.refundPolicyAnswer) return { decision: "conversa", reason: "prazo_reembolso_respondido" };
   if (o.policyAnswer) return { decision: "conversa", reason: "politica_troca_respondida" };
   if (o.activeExchangeReason) return { decision: "conversa", reason: o.activeExchangeReason };

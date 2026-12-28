@@ -67,11 +67,21 @@ async function call(body: Record<string, unknown>) {
 
 export const REVERSE_VALID_DAYS = 7;
 
-/** Prazo informado à cliente: o do PRIMEIRO código gerado para ela (reemissões não renovam o prazo). */
-export function firstReverseDeadline(all: { codigo_objeto?: string | null; valid_until: string | null; created_at: string }[], it: { valid_until: string | null }) {
-  const firsts = all.filter((x) => x.codigo_objeto && x.valid_until).sort((a, b) => a.created_at.localeCompare(b.created_at));
+/**
+ * Prazo informado à cliente: o do PRIMEIRO código da MESMA troca/pedido (reemissões não renovam o prazo).
+ * Reversa antiga de outro pedido nunca entra na conta, e uma data que já passou nunca é mostrada.
+ */
+export function firstReverseDeadline(
+  all: { codigo_objeto?: string | null; valid_until: string | null; created_at: string; sale_id?: string | null; status?: string }[],
+  it: { valid_until: string | null; sale_id?: string | null },
+  today = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10),
+) {
+  const firsts = all
+    .filter((x) => x.codigo_objeto && x.valid_until && !!it.sale_id && x.sale_id === it.sale_id && !["cancelada", "erro"].includes(x.status ?? ""))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
   const first = firsts[0]?.valid_until || null;
-  return first && (!it.valid_until || first < it.valid_until) ? first : it.valid_until;
+  if (first && first >= today && (!it.valid_until || first < it.valid_until)) return first;
+  return it.valid_until && it.valid_until >= today ? it.valid_until : null;
 }
 
 export type ReversePurpose = "troca" | "devolucao";
@@ -198,7 +208,7 @@ export function POSWhatsAppReverseDialog({ open, onOpenChange, phone, customerNa
     setBusyId(it.id);
     try {
       const deadline = firstReverseDeadline(items, it);
-      const text = reverseWhatsAppText(it.codigo_objeto, purpose, brDate(deadline), deadline !== it.valid_until);
+      const text = reverseWhatsAppText(it.codigo_objeto, purpose, deadline ? brDate(deadline) : undefined, !!deadline && deadline !== it.valid_until);
       const mid = await posSendText({ provider: sendVia, phone, numberId: selectedNumberId, message: text });
       // Registra no histórico do chat (o envio pela API não volta sozinho para a conversa).
       try {

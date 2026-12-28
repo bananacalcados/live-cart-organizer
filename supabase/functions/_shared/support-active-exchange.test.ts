@@ -28,7 +28,8 @@ Deno.test("postagem sem entrega continua em trânsito e troca antiga concluída 
   assertEquals(activeExchangeReply("Ana", picked, "já chegou aí?", NOW).reason, "troca_em_andamento_em_transito");
 });
 
-Deno.test("troca concluída sem despacho do novo par mantém a resposta anterior", () => {
+Deno.test("troca concluída sem despacho do novo par avisa que sai em até 2 dias úteis", () => {
   const reply = activeExchangeReply("Ana", row({ status: "concluida" }), "como está minha troca?", NOW);
-  assertStringIncludes(reply.text, "já consta como concluída");
+  assertStringIncludes(reply.text, "2 dias úteis");
+  assertStringIncludes(activeExchangeReply("Ana", row({ status: "concluida", tipo: "devolucao" }), "e aí?", NOW).text, "já consta como concluída");
 });
