@@ -1,3 +1,8 @@
+# Estorno tira o pedido da Expedição (28/12)
+- [x] Auditoria: só a Cleuza estava estornada e ainda na fila; pedido cancelado com autorização do Matthews.
+- [x] Estorno integral de pedido não enviado cancela e sai da fila sozinho; aviso de estorno no cartão; botão "Sem produto — estornar". Servidor atualizado, tela não publicada.
+- [ ] Maria Gorete, Clenilda, Francisca Zélia, Maria de Oliveira Ribeiro e Rosinete seguem em "aguardando produto" sem estorno registrado: aguarda o Matthews dizer quais já foram estornados por fora.
+
 # Estorno com falha permanece pendente (27/12)
 - [x] Falha Pagar.me conferida; lista/total pendentes com erro no celular e computador, sem repetir estorno.
 - [x] 27 testes, revisão sem falhas graves e navegador mobile; frontend não publicado.

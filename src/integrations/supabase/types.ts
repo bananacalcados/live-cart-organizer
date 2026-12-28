@@ -37623,6 +37623,15 @@ export type Database = {
         }
         Returns: Json
       }
+      expedition_refund_flags: {
+        Args: { p_sale_ids: string[] }
+        Returns: {
+          amount: number
+          full_refund: boolean
+          sale_id: string
+          state: string
+        }[]
+      }
       expedition_register_scan: {
         Args: {
           p_code: string

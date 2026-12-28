@@ -22,6 +22,11 @@ interface Props {
   onDone?: () => void;
   mobile?: boolean;
   knownAdmin?: boolean;
+  /** Texto e estilo do botão que abre a janela (padrão: "Estorno"). */
+  triggerLabel?: string;
+  triggerClassName?: string;
+  /** Motivo já escolhido ao abrir (a pessoa ainda pode trocar). */
+  initialReason?: string;
 }
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -33,7 +38,7 @@ type Step = "loading" | "error" | "form" | "confirm" | "done";
  * A permissão é validada no servidor; aqui o botão só é renderizado por quem
  * já passou no useCanRefund.
  */
-export function RefundDialog({ source, sourceId, label, customerName, onDone, mobile = false, knownAdmin }: Props) {
+export function RefundDialog({ source, sourceId, label, customerName, onDone, mobile = false, knownAdmin, triggerLabel, triggerClassName, initialReason }: Props) {
   const { toast } = useToast();
   const access = useIsAdmin(knownAdmin === undefined);
   const isAdmin = knownAdmin ?? access.isAdmin;
@@ -60,7 +65,9 @@ export function RefundDialog({ source, sourceId, label, customerName, onDone, mo
   const parsedAmount = useMemo(() => parseBrlAmount(amount), [amount]);
   const remaining = preview?.remaining ?? 0;
   const isFull = remaining > 0 && Math.abs(parsedAmount - remaining) < 0.005;
-  const canSuggestCancel = isFull && !!preview?.source && !preview.source.shipped && (source === "order" || reason === "cancelamento_antes_envio");
+  // Pedido ainda na fila da Expedição: o estorno integral cancela e tira da fila sozinho, com qualquer motivo.
+  const autoCancel = isFull && source === "pos_sale" && !!preview?.source?.openExpedition;
+  const canSuggestCancel = !autoCancel && isFull && !!preview?.source && !preview.source.shipped && (source === "order" || reason === "cancelamento_antes_envio");
 
   const load = async () => {
     setStep("loading");
@@ -74,6 +81,7 @@ export function RefundDialog({ source, sourceId, label, customerName, onDone, mo
         return;
       }
       if (p.remaining != null) setAmount(String(p.remaining.toFixed(2)).replace(".", ","));
+      if (initialReason) setReason((cur) => cur || initialReason);
       setStep("form");
     } catch (e: any) {
       setError(e?.message || "Falha ao consultar o pagamento.");
@@ -175,10 +183,10 @@ export function RefundDialog({ source, sourceId, label, customerName, onDone, mo
       <button
         type="button"
         onClick={(e) => { e.stopPropagation(); setOpen(true); }}
-        className="inline-flex items-center gap-1 rounded-md border border-amber-400/50 bg-amber-500/10 px-2 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-700 hover:bg-amber-500/20 transition-colors dark:text-amber-300"
+        className={triggerClassName || "inline-flex items-center gap-1 rounded-md border border-amber-400/50 bg-amber-500/10 px-2 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-700 hover:bg-amber-500/20 transition-colors dark:text-amber-300"}
         title="Solicitar estorno do pagamento desta venda"
       >
-        <Undo2 className="h-3 w-3" /> Estorno
+        <Undo2 className={triggerClassName ? "h-5 w-5" : "h-3 w-3"} /> {triggerLabel || "Estorno"}
       </button>
 
       <Dialog open={open} onOpenChange={(value) => { if (!mobile || !mobileSubmitLock.current) setOpen(value); }}>
@@ -278,6 +286,11 @@ export function RefundDialog({ source, sourceId, label, customerName, onDone, mo
                   .then((check) => setError(check.allowed ? null : check.error))
                   .catch((e) => setError(e instanceof Error ? e.message : "Conferência indisponível."));
               }} />
+              {autoCancel && (
+                <p className="rounded-md border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+                  Este pedido ainda não foi enviado. Quando o estorno integral for concluído, ele é <b>cancelado e sai da Expedição sozinho</b>.
+                </p>
+              )}
               {canSuggestCancel && (
                 <label className="flex items-start gap-2 rounded-md border border-pos-white/15 bg-pos-white/5 p-3 text-xs cursor-pointer">
                   <input type="checkbox" checked={cancelOrder} onChange={(e) => setCancelOrder(e.target.checked)} className="mt-0.5" />
@@ -306,7 +319,7 @@ export function RefundDialog({ source, sourceId, label, customerName, onDone, mo
                 <p className="text-xs text-pos-white/70">
                   {customerName || preview.source?.customerName || "Cliente"} · {label} · {paymentLabel}
                   {mobile && preview.gateway ? ` · ${preview.gateway}` : ""}
-                  {canSuggestCancel && cancelOrder ? " · o pedido será movido para cancelado" : ""}
+                  {autoCancel || (canSuggestCancel && cancelOrder) ? " · o pedido será movido para cancelado" : ""}
                 </p>
                 <p className="text-xs text-pos-white/60">Motivo: {REFUND_REASONS.find((r) => r.value === reason)?.label}{reason === "outro" ? ` — ${reasonText}` : ""}</p>
               </div>

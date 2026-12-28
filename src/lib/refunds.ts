@@ -21,6 +21,8 @@ export interface RefundPreview {
     customerName: string | null;
     isPaid: boolean;
     shipped: boolean;
+    /** Ainda na fila da Expedição, sem nada despachado: estorno integral cancela o pedido sozinho. */
+    openExpedition?: boolean;
     stageOrStatus: string | null;
     createdAt: string | null;
   };

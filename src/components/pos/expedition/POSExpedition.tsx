@@ -47,7 +47,8 @@ import { ExpDeliveryPaymentDialog } from "./ExpDeliveryPaymentDialog";
 import { ExpDeleteOrderDialog } from "./ExpDeleteOrderDialog";
 import { variantColorLabel, sizeDisplayLabel } from "@/lib/pos/expeditionVariantDisplay";
 import { type ExchangeLock } from "@/lib/pos/exchangeReplacementLock";
-import { loadCardExtras, type ExtraKind } from "@/lib/pos/expeditionExtras";
+import { loadCardExtras, refundFlagNotice, type ExtraKind, type RefundFlag } from "@/lib/pos/expeditionExtras";
+import { RefundDialog } from "@/components/refunds/RefundDialog";
 import { ItemsCount, LoadGapsBanner, emptyListMessage } from "./ExpLoadGaps";
 import { ShipmentSimulations } from "@/components/expedition/ShipmentSimulations";
 import { ExpPriceAdjustmentDialog } from "./ExpPriceAdjustmentDialog";
@@ -179,6 +180,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
   useEffect(() => { if (canRefund) void loadChargebackCount(); }, [canRefund, showChargebacks, loadChargebackCount]);
   const [orders, setOrders] = useState<ExpOrder[]>([]);
   const [exchangeLocks, setExchangeLocks] = useState<Record<string, ExchangeLock>>({});
+  const [refundFlags, setRefundFlags] = useState<Record<string, RefundFlag>>({});
   // Atalho do aviso "reversa entregue": abre a finalização manual já na venda da troca.
   const [finalizeSaleId, setFinalizeSaleId] = useState<string | null>(null);
   const [freightDates, setFreightDates] = useState<Record<string,string>>({});
@@ -407,6 +409,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
       put(setShipmentPackages, extras.packages, "packages");
       put(setPriceAdj, extras.priceAdj, "priceAdj");
       put(setExchangeLocks, extras.locks, "locks");
+      put(setRefundFlags, extras.refunds, "refunds");
       setExtrasFailed((cur) => { const next = more ? [...new Set([...cur, ...extras.failed])] : extras.failed; return JSON.stringify(cur) === JSON.stringify(next) ? cur : next; });
       await loadCounts();
     } catch (e: any) {
@@ -1531,6 +1534,11 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                                 ⚠ AGUARDANDO PRODUTO PRA FAZER ENVIO — NÃO CONCLUIR
                               </Badge>
                             )}
+                            {refundFlags[o.id] && stage !== "concluido" && (
+                              <Badge className={`text-base font-black px-4 py-2 uppercase h-auto whitespace-normal rounded-xl ${refundFlagNotice(refundFlags[o.id]).block ? "bg-destructive text-destructive-foreground" : "bg-amber-500 text-black hover:bg-amber-500"}`}>
+                                {refundFlagNotice(refundFlags[o.id]).text}
+                              </Badge>
+                            )}
                             {exchangeLocks[o.id] && (
                               <Badge className={`text-base font-black px-4 py-2 uppercase h-auto whitespace-normal rounded-xl ${exchangeLocks[o.id].tone === "action" ? "bg-emerald-400 text-black hover:bg-emerald-400" : "bg-destructive text-destructive-foreground"}`}>
                                 {exchangeLocks[o.id].tone === "action" ? "📦 " : ""}TROCA {exchangeLocks[o.id].code}{exchangeLocks[o.id].reason ? ` — ${exchangeLocks[o.id].reason}` : ""}
@@ -1896,6 +1904,18 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
                             >
                               <AlertTriangle className="h-5 w-5 mr-1" /> AVISO
                             </Button>
+                          )}
+                          {canRefund && !o.is_avulso && !refundFlags[o.id] && !extrasFailed.includes("refunds") && (stage === "aguardando" || o.expedition_waiting_products || o.expedition_stock_missing) && (
+                            <RefundDialog
+                              source="pos_sale"
+                              sourceId={o.id}
+                              label={`Pedido ${o.id.slice(0, 8)}`}
+                              customerName={o.customer_name}
+                              initialReason="cancelamento_antes_envio"
+                              triggerLabel="Sem produto — estornar"
+                              triggerClassName="inline-flex h-11 items-center gap-1 rounded-md border-2 border-amber-500 px-4 text-base font-black uppercase text-amber-600 hover:bg-amber-500/10"
+                              onDone={() => void load()}
+                            />
                           )}
                           <Button
                             size="lg"

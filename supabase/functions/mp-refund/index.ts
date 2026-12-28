@@ -16,7 +16,7 @@ import { austpayCheckPayment, AUSTPAY_FULL_ONLY } from "../_shared/refund-gatewa
 import { executeAustpay } from "../_shared/refund-gateways/austpay-close.ts";
 import { pagarmeCheckPayment } from "../_shared/refund-gateways/pagarme.ts";
 import { executePagarme } from "../_shared/refund-gateways/pagarme-close.ts";
-import { runRefundPostActions } from "../_shared/refund-post-actions.ts";
+import { runRefundPostActions, isSaleOpenInExpedition } from "../_shared/refund-post-actions.ts";
 import { loadMpSalePayments, MP_SALE_AMBIGUOUS } from "../_shared/mp-sale-payment.ts";
 import { ensureRefundReceipt, signedReceiptUrl } from "../_shared/refund-receipt.ts";
 import { planReceiptSend, executeReceiptSend } from "../_shared/refund-receipt-send.ts";
@@ -73,7 +73,7 @@ async function loadSource(supabase: any, source: string, id: string): Promise<So
   }
   const { data } = await supabase
     .from("pos_sales")
-    .select("id, mercadopago_payment_id, mp_account_id, appmax_order_id, pagarme_order_id, source_order_id, austpay_transaction_id, total, status, payment_method, created_at, paid_at, shipped_at, expedition_stage, customer_name")
+    .select("id, mercadopago_payment_id, mp_account_id, appmax_order_id, pagarme_order_id, source_order_id, austpay_transaction_id, total, status, payment_method, created_at, paid_at, shipped_at, expedition_stage, expedition_finished_at, sale_type, customer_name")
     .eq("id", id)
     .maybeSingle();
   if (!data) return null;
@@ -98,6 +98,7 @@ async function loadSource(supabase: any, source: string, id: string): Promise<So
     isPaid: !!data.paid_at || ["paid", "completed", "shipped", "delivered"].includes(String(data.status || "")),
     stageOrStatus: data.status || null,
     shipped: !!data.shipped_at || data.expedition_stage === "concluido" || ["shipped", "delivered"].includes(String(data.status || "")),
+    openExpedition: await isSaleOpenInExpedition(supabase, data.id, data),
     createdAt: data.created_at,
   };
 }
@@ -663,7 +664,7 @@ serve(withAccessLog("mp-refund", async (req) => {
     if (gw.gateway === "austpay") {
       const p = check.payment;
       return json({ ok: check.ok, error: check.error, gateway: "AustPay", fullOnly: true, fullOnlyNotice: AUSTPAY_FULL_ONLY, gateway_window_closes_at:check.gateway_window_closes_at,gateway_window_open:check.gateway_window_open,gateway_window_note:check.gateway_window_note,window_source:check.window_source,
-        source: { id: src.id, label: src.label, channel: src.channel, total: src.total, customerName: src.customerName, isPaid: src.isPaid, shipped: src.shipped, stageOrStatus: src.stageOrStatus, createdAt: src.createdAt },
+        source: { id: src.id, label: src.label, channel: src.channel, total: src.total, customerName: src.customerName, isPaid: src.isPaid, shipped: src.shipped, openExpedition: !!(src as any).openExpedition, stageOrStatus: src.stageOrStatus, createdAt: src.createdAt },
         payment: p ? { id: p.id, status: p.status, method: p.card_data?.brand || "cartao", type: "credit_card", amount: p.approved_amount / 100, dateApproved: p.approved_at, cardLast4: p.card_data?.last_digits, installments: p.installments, accountName: "AustPay" } : null,
         remaining: check.remaining, refundedSoFar: check.refundedSoFar, existingRefunds: existing || [] });
     }
@@ -671,7 +672,7 @@ serve(withAccessLog("mp-refund", async (req) => {
       const pp = check.payment;
       return json({
         ok: check.ok, error: check.error, gateway: "Pagar.me",
-        source: { id: src.id, label: src.label, channel: src.channel, total: src.total, customerName: src.customerName, isPaid: src.isPaid, shipped: src.shipped, stageOrStatus: src.stageOrStatus, createdAt: src.createdAt },
+        source: { id: src.id, label: src.label, channel: src.channel, total: src.total, customerName: src.customerName, isPaid: src.isPaid, shipped: src.shipped, openExpedition: !!(src as any).openExpedition, stageOrStatus: src.stageOrStatus, createdAt: src.createdAt },
         payment: pp ? { id: pp.chargeId, status: pp.status, method: pp.method === "pix" ? "pix" : pp.cardBrand || pp.method, type: pp.method === "pix" ? "bank_transfer" : pp.method === "debito" ? "debit_card" : "credit_card",
           amount: pp.paidCents / 100, dateApproved: pp.dateApproved, cardLast4: pp.cardLast4, installments: pp.installments, accountName: "Pagar.me" } : null,
         remaining: check.remaining ?? null, refundedSoFar: check.refundedSoFar ?? null, existingRefunds: existing || [],
@@ -683,7 +684,7 @@ serve(withAccessLog("mp-refund", async (req) => {
         ok: check.ok, error: check.error, gateway: "Appmax", fullOnly: true, fullOnlyNotice: APPMAX_PARTIAL_ONLY_FULL,
         source: {
           id: src.id, label: src.label, channel: src.channel, total: src.total,
-          customerName: src.customerName, isPaid: src.isPaid, shipped: src.shipped,
+          customerName: src.customerName, isPaid: src.isPaid, shipped: src.shipped, openExpedition: !!(src as any).openExpedition,
           stageOrStatus: src.stageOrStatus, createdAt: src.createdAt,
         },
         payment: ap ? {
@@ -702,7 +703,7 @@ serve(withAccessLog("mp-refund", async (req) => {
       gateway: "Mercado Pago",
       source: {
         id: src.id, label: src.label, channel: src.channel, total: src.total,
-        customerName: src.customerName, isPaid: src.isPaid, shipped: src.shipped,
+        customerName: src.customerName, isPaid: src.isPaid, shipped: src.shipped, openExpedition: !!(src as any).openExpedition,
         stageOrStatus: src.stageOrStatus, createdAt: src.createdAt,
       },
       payment: p ? {
