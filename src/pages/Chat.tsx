@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { format, isToday, isYesterday } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { supabase } from "@/integrations/supabase/client";
+import { FunctionsHttpError } from "@supabase/supabase-js";
 import { resolveChatContacts, invalidateChatContactsCache } from "@/lib/chatContactsCache";
 import { useWaMessageBroadcast } from "@/hooks/useWaMessageBroadcast";
 import { useConversationRowsSync, conversationRowKey, isSameOpenPhone } from "@/lib/chat/conversationSync";
@@ -23,7 +24,6 @@ import { useDbOrderStore } from "@/stores/dbOrderStore";
 import { useCustomerStore } from "@/stores/customerStore";
 import { useWhatsAppNumberStore } from "@/stores/whatsappNumberStore";
 import { useWhatsAppViewStore } from "@/stores/whatsappViewStore";
-import { useZapi } from "@/hooks/useZapi";
 import { uploadMediaToStorage } from "@/components/MediaAttachmentPicker";
 import { EmojiPickerButton } from "@/components/EmojiPickerButton";
 import { toast } from "sonner";
@@ -244,7 +244,6 @@ export default function ChatPage() {
   const { orders, setHasUnreadMessages } = useDbOrderStore();
   const { customers } = useCustomerStore();
   const { numbers, fetchNumbers, selectedNumberId, setSelectedNumberId } = useWhatsAppNumberStore();
-  const { sendMessage: zapiSend, sendMedia: zapiSendMedia } = useZapi();
   const { enrichConversations, finishConversation, finishedAtByPhone, archivedPhones, awaitingPaymentPhones, resolveAiTransfer } = useConversationEnrichment();
   const { hasActiveSupport, supportCount } = useSupportPhones();
   const { isAdmin, filterByAssignment, viewAsUserId, setViewAsUserId, getAssignedTo, getAssignedName, assignConversation } = useConversationAssignments();
@@ -588,6 +587,35 @@ export default function ChatPage() {
     return numbers.some(n => n.id === numId && n.provider === 'meta');
   };
 
+  // Roteia pelo provedor real da instância travada na conversa: uazapi, wasender ou zapi.
+  const nonMetaSendFn = (provider: string | undefined, media: boolean) =>
+    provider === 'uazapi'
+      ? (media ? 'uazapi-send-media' : 'uazapi-send-message')
+      : provider === 'wasender'
+        ? (media ? 'wasender-send-media' : 'wasender-send-message')
+        : (media ? 'zapi-send-media' : 'zapi-send-message');
+
+  const sendViaNonMeta = async (
+    phone: string,
+    message: string,
+    media?: { url: string; type: string; caption?: string },
+  ): Promise<{ success: boolean; messageId?: string }> => {
+    const numberId = getActiveNumberId();
+    const provider = numbers.find((n) => n.id === numberId)?.provider;
+    const body = media
+      ? { phone, mediaUrl: media.url, mediaType: media.type, caption: media.caption, whatsapp_number_id: numberId, quotedMessageId: quotedMessage?.message_id || undefined }
+      : { phone, message, whatsapp_number_id: numberId, quotedMessageId: quotedMessage?.message_id || undefined };
+    const { data, error } = await supabase.functions.invoke(nonMetaSendFn(provider, !!media), { body });
+    if (error || !data?.success) {
+      const details = error instanceof FunctionsHttpError
+        ? await error.context.text()
+        : (error?.message || data?.error || 'instância indisponível');
+      toast.error(`Não foi possível enviar pela instância desta conversa: ${String(details).slice(0, 200)}`);
+      return { success: false };
+    }
+    return { success: true, messageId: data?.messageId || undefined };
+  };
+
   const sendViaMeta = async (phone: string, message: string, type: string = 'text', mediaUrl?: string, caption?: string): Promise<{ success: boolean; messageId?: string }> => {
     const numberId = getActiveNumberId();
     const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/meta-whatsapp-send`;
@@ -693,8 +721,8 @@ export default function ChatPage() {
       } else if (useMeta) {
         sendResult = await sendViaMeta(selectedPhone, newMessage.trim() || '', selectedMedia.type, mediaUrl, newMessage.trim() || undefined);
       } else {
-        const result = await zapiSendMedia(selectedPhone, mediaUrl, selectedMedia.type, newMessage.trim() || undefined, numberId || undefined, quotedMessage?.message_id);
-        sendResult = { success: result.success, messageId: undefined };
+        const result = await sendViaNonMeta(selectedPhone, newMessage.trim() || '', { url: mediaUrl, type: selectedMedia.type, caption: newMessage.trim() || undefined });
+        sendResult = { success: result.success, messageId: result.messageId };
       }
 
       if (sendResult.success) {
@@ -735,8 +763,8 @@ export default function ChatPage() {
     } else if (useMeta) {
       sendResult = await sendViaMeta(selectedPhone, text);
     } else {
-      const result = await zapiSend(selectedPhone, text, numberId || undefined, quotedMessage?.message_id);
-      sendResult = { success: result.success, messageId: undefined };
+      const result = await sendViaNonMeta(selectedPhone, text);
+      sendResult = { success: result.success, messageId: result.messageId };
     }
 
     if (sendResult.success) {
