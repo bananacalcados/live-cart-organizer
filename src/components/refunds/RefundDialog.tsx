@@ -6,7 +6,7 @@ import { RefundReceiptButton } from "./RefundReceiptButton";
 import { SendRefundReceiptButton } from "./SendRefundReceiptButton";
 import { refundApi, REFUND_REASONS, type RefundPreview, type RefundSource } from "@/lib/refunds";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
-import { confirmationAmountMatches, isWithinRefundWindow, needsApproval, parseBrlAmount, validateRefundAmount } from "@/lib/refundRules";
+import { chargeCoversMoreThanSale, confirmationAmountMatches, isWithinRefundWindow, needsApproval, parseBrlAmount, validateRefundAmount } from "@/lib/refundRules";
 import { useToast } from "@/hooks/use-toast";
 import { RefundWindowNotice } from "./RefundWindowNotice";
 import { ManualRefundDialog } from "./ManualRefundDialog";
@@ -80,7 +80,9 @@ export function RefundDialog({ source, sourceId, label, customerName, onDone, mo
         setStep("error");
         return;
       }
-      if (p.remaining != null) setAmount(String(p.remaining.toFixed(2)).replace(".", ","));
+      const saleOnly = chargeCoversMoreThanSale(p.gateway, p.payment?.amount, p.source?.total, p.remaining);
+      const start = saleOnly ?? p.remaining;
+      if (start != null) setAmount(String(start.toFixed(2)).replace(".", ","));
       if (initialReason) setReason((cur) => cur || initialReason);
       setStep("form");
     } catch (e: any) {
@@ -236,6 +238,9 @@ export function RefundDialog({ source, sourceId, label, customerName, onDone, mo
 
               <div className="space-y-1">
                 <label className="text-xs text-pos-white/60">{preview.fullOnly ? "Valor a estornar (integral)" : "Valor a estornar (integral ou parcial)"}</label>
+                {chargeCoversMoreThanSale(preview.gateway, preview.payment.amount, preview.source.total, preview.remaining) != null && (
+                  <p className="text-xs text-amber-300">A cobrança de {brl(preview.payment.amount)} inclui outros itens além desta venda ({brl(preview.source.total)}). Confira o valor antes de estornar.</p>
+                )}
                 {preview.fullOnly && <p className="text-xs text-amber-300">{preview.fullOnlyNotice || "Este gateway só permite estorno integral pelo sistema."}</p>}
                 <div className="flex gap-2">
                   <input

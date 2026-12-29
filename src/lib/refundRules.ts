@@ -45,3 +45,15 @@ export function parseBrlAmount(v: unknown): number {
   if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
   return Number(t);
 }
+
+/**
+ * Cobrança maior que a venda (um pagamento Appmax que cobriu mais de um pedido):
+ * a tela sugere só o valor desta venda, nunca a cobrança inteira. null = sem diferença.
+ */
+export function chargeCoversMoreThanSale(gateway: string | undefined, chargeAmount: number | null | undefined, saleTotal: number | null | undefined, remaining: number | null | undefined): number | null {
+  if (gateway !== "Appmax") return null;
+  const charge = Number(chargeAmount), sale = Number(saleTotal), rem = Number(remaining);
+  if (!Number.isFinite(charge) || !Number.isFinite(sale) || !Number.isFinite(rem) || !(sale > 0)) return null;
+  if (charge <= sale + 0.009) return null;
+  return Math.round(Math.min(sale, rem) * 100) / 100;
+}

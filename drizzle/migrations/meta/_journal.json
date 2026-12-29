@@ -3711,6 +3711,13 @@
       "when": 1798563416189,
       "tag": "0529_convert_return_to_exchange_restores_revenue",
       "breakpoints": true
+    },
+    {
+      "idx": 530,
+      "version": "7",
+      "when": 1798575695288,
+      "tag": "0530_appmax_partial_refund_manual_coexist",
+      "breakpoints": true
     }
   ]
 }

@@ -70,3 +70,20 @@ describe("confirmationAmountMatches", () => {
     expect(confirmationAmountMatches(0, 341.99)).toBe(false);
   });
 });
+
+import { chargeCoversMoreThanSale } from "@/lib/refundRules";
+
+describe("cobrança Appmax maior que a venda", () => {
+  it("sugere só o valor da venda (caso real: venda 427,99 numa cobrança de 837,39)", () => {
+    expect(chargeCoversMoreThanSale("Appmax", 837.39, 427.99, 837.39)).toBe(427.99);
+  });
+  it("não sugere mais do que ainda resta para estornar", () => {
+    expect(chargeCoversMoreThanSale("Appmax", 837.39, 427.99, 409.4)).toBe(409.4);
+  });
+  it("cobrança igual à venda segue no valor integral", () => {
+    expect(chargeCoversMoreThanSale("Appmax", 427.99, 427.99, 427.99)).toBeNull();
+  });
+  it("outros gateways não mudam", () => {
+    expect(chargeCoversMoreThanSale("Mercado Pago", 837.39, 427.99, 837.39)).toBeNull();
+  });
+});

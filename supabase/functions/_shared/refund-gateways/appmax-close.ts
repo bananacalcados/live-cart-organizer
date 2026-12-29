@@ -1,13 +1,21 @@
 // Fecha estornos Appmax em processando/verificar. Usado pelo appmax-webhook e
 // pelo worker mercadopago-poll-pending. NUNCA confia só no aviso recebido:
 // re-consulta o pedido na API da Appmax e só conclui se constar estornado.
-import { appmaxCheckRefund } from "./appmax.ts";
+import { appmaxCheckRefund, appmaxLedger } from "./appmax.ts";
 import { runRefundPostActions } from "../refund-post-actions.ts";
 
 const VERIFY_GIVE_UP_MS = 6 * 60 * 60 * 1000;
 
 export async function closeAppmaxRefund(supabase: any, refund: any, rawEvent: any = null): Promise<"done" | "pending" | "failed" | "retry"> {
-  const r = await appmaxCheckRefund(supabase, String(refund.payment_id), Number(refund.amount));
+  let partial: { priorRefunded: number; webhookRefundValue?: number | null } | undefined;
+  if (refund.refund_type === "parcial") {
+    // Parcial: o status do pedido sozinho não prova ESTE estorno — usa o controle próprio.
+    const prior = await appmaxLedger(supabase, String(refund.payment_id), refund.id);
+    if (prior == null) return "retry";
+    const w = Number(rawEvent?.data?.refund_value ?? rawEvent?.refund_value);
+    partial = { priorRefunded: prior, webhookRefundValue: isFinite(w) ? w : null };
+  }
+  const r = await appmaxCheckRefund(supabase, String(refund.payment_id), Number(refund.amount), partial);
   const now = new Date().toISOString();
   if (r === "done") {
     const { data: upd } = await supabase.from("gateway_refunds").update({

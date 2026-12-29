@@ -11,7 +11,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { checkPayment, executeMpRefund, MAX_REFUND_AGE_DAYS, type MpCheck, type SourceRow } from "../_shared/refund-gateways/mercadopago.ts";
-import { appmaxCheckPayment, appmaxExecuteRefund, APPMAX_PARTIAL_ONLY_FULL } from "../_shared/refund-gateways/appmax.ts";
+import { appmaxCheckPayment, appmaxExecuteRefund } from "../_shared/refund-gateways/appmax.ts";
 import { austpayCheckPayment, AUSTPAY_FULL_ONLY } from "../_shared/refund-gateways/austpay.ts";
 import { executeAustpay } from "../_shared/refund-gateways/austpay-close.ts";
 import { pagarmeCheckPayment } from "../_shared/refund-gateways/pagarme.ts";
@@ -172,9 +172,18 @@ async function checkAny(supabase: any, src: SourceRow, amount: number | null): P
   return { gateway: "mercadopago", payId: src.paymentId, check: await checkPayment(supabase, src, amount) };
 }
 
-async function executeAppmax(supabase: any, row: any, userEmail: string | null) {
+async function executeAppmax(supabase: any, row: any, userEmail: string | null, localTotal: number) {
   const now = () => new Date().toISOString();
-  const r = await appmaxExecuteRefund(supabase, String(row.payment_id), Number(row.amount));
+  // Última conferência do saldo pelo controle próprio (sem contar esta linha), já com a
+  // solicitação reservada: dois parciais seguidos nunca passam do valor cobrado.
+  const room = await appmaxCheckPayment(supabase, String(row.payment_id), localTotal, Number(row.amount), row.id);
+  if (!room.ok) {
+    const msg = room.retry ? "Não foi possível consultar a Appmax agora. Nada foi enviado — pode pedir o estorno de novo." : String(room.error);
+    await supabase.from("gateway_refunds").update({ status: "falhou", error_message: msg, updated_at: now() }).eq("id", row.id);
+    return { ok: false, error: msg };
+  }
+  const partial = Number(room.refundedSoFar || 0) > 0.009 || Number(row.amount) < Number(room.remaining) - 0.009;
+  const r = await appmaxExecuteRefund(supabase, String(row.payment_id), Number(row.amount), { partial, localTotal });
   if (r.kind === "verificar") {
     await supabase.from("gateway_refunds").update({ status: "verificar", error_message: r.error, mp_response: r.raw ?? null, updated_at: now() }).eq("id", row.id);
     return { ok: false, verificar: true, error: "Falha de comunicação com a Appmax. O estorno ficou em verificação — NÃO refaça o estorno; o sistema confere sozinho se ele foi processado." };
@@ -305,7 +314,8 @@ serve(withAccessLog("mp-refund", async (req) => {
       if (options.length===1 && src.isPaid) { gateway=String(options[0][0]);paymentId=String(options[0][1]);captured=src.total; }
     }
     if (!paymentId || !captured || gateway!==body.gateway || body.amount>captured || !src.isPaid) return json({error:"Gateway ou valor não confere com a compra paga."},400);
-    const payload={gateway,source:body.source,source_id:src.id,payment_id:paymentId,mp_account_id:gateway==='mercadopago'?gw.check.account?.account_id:null,amount:body.amount,refund_type:Math.abs(body.amount-captured)<0.005?'integral':'parcial',reason:body.reason,reason_text:body.note?.trim()||null,manual_reference:body.manual_reference.trim(),manual_done_at:body.manual_done_at,manual_registered_by:userId,card_brand:gateway==='austpay'?p.card_data?.brand:gateway==='mercadopago'?(p.payment_method_id==='pix'?null:p.payment_method_id):p?.cardBrand||null,card_last4:p?.card_data?.last_digits||p?.card?.last_four_digits||p?.cardLast4||null,installments:p?.installments||null};
+    // Appmax: manual convive com parciais do sistema; o banco confere a soma contra o valor cobrado.
+    const payload={...(gateway==='appmax'?{captured_amount:captured}:{}),gateway,source:body.source,source_id:src.id,payment_id:paymentId,mp_account_id:gateway==='mercadopago'?gw.check.account?.account_id:null,amount:body.amount,refund_type:Math.abs(body.amount-captured)<0.005?'integral':'parcial',reason:body.reason,reason_text:body.note?.trim()||null,manual_reference:body.manual_reference.trim(),manual_done_at:body.manual_done_at,manual_registered_by:userId,card_brand:gateway==='austpay'?p.card_data?.brand:gateway==='mercadopago'?(p.payment_method_id==='pix'?null:p.payment_method_id):p?.cardBrand||null,card_last4:p?.card_data?.last_digits||p?.card?.last_four_digits||p?.cardLast4||null,installments:p?.installments||null};
     const {id,error}=await persistManualRefund(supabase,{...payload,...overrideFields(fiscal.overridden)},!!isAdmin);
     if (error || !id) return json({error:error||"Não foi possível registrar; confira se já existe estorno."},409);
     await runRefundPostActions(supabase,{...payload,id,status:'concluido_manual'},userEmail);
@@ -603,7 +613,7 @@ serve(withAccessLog("mp-refund", async (req) => {
         const c = gw.check; const ap = c.payment;
         res.gateway = "Appmax";
         if (ap) { res.method = ap.method || undefined; res.cardLast4 = ap.cardLast4; res.installments = ap.installments; res.dateApproved = ap.dateApproved; }
-        if (c.ok) { res.eligible = true; res.remaining = c.remaining; (res as any).fullOnly = true; continue; }
+        if (c.ok) { res.eligible = true; res.remaining = c.remaining; continue; }
         if (c.retry) { res.retry = true; res.reason = RETRY; continue; }
         if (/totalmente estornado/.test(c.error || "")) { res.reason = "Já totalmente estornado"; res.remaining = 0; continue; }
         res.reason = String(c.error || "").replace(/\.$/, "");
@@ -681,7 +691,7 @@ serve(withAccessLog("mp-refund", async (req) => {
     if (gw.gateway === "appmax") {
       const ap = check.payment;
       return json({
-        ok: check.ok, error: check.error, gateway: "Appmax", fullOnly: true, fullOnlyNotice: APPMAX_PARTIAL_ONLY_FULL,
+        ok: check.ok, error: check.error, gateway: "Appmax",
         source: {
           id: src.id, label: src.label, channel: src.channel, total: src.total,
           customerName: src.customerName, isPaid: src.isPaid, shipped: src.shipped, openExpedition: !!(src as any).openExpedition,
@@ -842,7 +852,7 @@ serve(withAccessLog("mp-refund", async (req) => {
       const axRow = {
         ...fiscalAudit,
         gateway: "appmax", source, source_id: id, mp_account_id: null, payment_id: String(gw.payId),
-        amount, refund_type: "integral", reason, reason_text: reasonText,
+        amount, refund_type: Math.abs(amount - Number(check.remaining)) < 0.01 && !(check.refundedSoFar > 0) ? "integral" : "parcial", reason, reason_text: reasonText,
         status: needsApprovalAx ? "aguardando_aprovacao" : "processando", idempotency_key: crypto.randomUUID(),
         card_brand: ap.method === "pix" ? null : (ap.cardBrand || "cartao"), card_last4: ap.cardLast4, installments: ap.installments,
         requested_by: userId, cancel_order: cancelOrder,
@@ -853,7 +863,7 @@ serve(withAccessLog("mp-refund", async (req) => {
         return json({ error: `Falha ao registrar o estorno: ${e2.message}` }, 500);
       }
       if (needsApprovalAx) return json({ ok: true, pending_approval: true, refund_id: ins.id, message: "Estorno registrado e aguardando aprovação de um administrador. Nenhum valor foi movido ainda." });
-      const r = await executeAppmax(supabase, { ...axRow, id: ins.id }, userEmail);
+      const r = await executeAppmax(supabase, { ...axRow, id: ins.id }, userEmail, src.total);
       return json({ ...r, refund_id: ins.id });
     }
 
@@ -951,7 +961,7 @@ serve(withAccessLog("mp-refund", async (req) => {
       return json(await executePagarme(supabase, row, userEmail));
     }
     if (row.gateway === "appmax") {
-      const c = await appmaxCheckPayment(supabase, String(row.payment_id), src.total, Number(row.amount));
+      const c = await appmaxCheckPayment(supabase, String(row.payment_id), src.total, Number(row.amount), row.id);
       if (!c.ok) {
         if (c.retry) return json({ error: "Não foi possível consultar a Appmax agora. Tente aprovar de novo em instantes." }, 503);
         await supabase.from("gateway_refunds").update({ status: "falhou", error_message: c.error, updated_at: new Date().toISOString() }).eq("id", refundId);
@@ -959,7 +969,7 @@ serve(withAccessLog("mp-refund", async (req) => {
       }
       const { data: claimed, error: claimError } = await supabase.from("gateway_refunds").update({ ...audit, status: "processando", approved_by: userId, approved_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", refundId).eq("status", "aguardando_aprovacao").select("id").maybeSingle();
       if (claimError || !claimed) return json({ error: claimError?.message || "Solicitação já processada." }, 409);
-      return json(await executeAppmax(supabase, row, userEmail));
+      return json(await executeAppmax(supabase, row, userEmail, src.total));
     }
     const check = await checkPayment(supabase, src, Number(row.amount));
     if (!check.ok) {
