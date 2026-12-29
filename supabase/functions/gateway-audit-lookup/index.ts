@@ -14,6 +14,7 @@ import {
   type AuditPayment, dedupePayments, normalizeAppmaxOrder, normalizeAustpayTx,
   normalizeMpPayment, normalizePagarmeCharge, summarize,
 } from "./rules.ts";
+import { PayerSearchBody, payerSearch } from "./payer-search.ts";
 
 const TIMEOUT_MS = 8000;
 const MAX = 20;
@@ -54,7 +55,18 @@ Deno.serve(withAccessLog("gateway-audit-lookup", async (req) => {
   const denied = await requireAuth(req, ["estornos"]);
   if (denied) return denied;
 
-  const parsed = Body.safeParse(await req.json().catch(() => null));
+  const raw = await req.json().catch(() => null);
+  if (raw?.action === "payer_search") {
+    // Busca pela pagadora nas contas: só administração, só leitura.
+    const adminDenied = await requireAuth(req, [], true);
+    if (adminDenied) return adminDenied;
+    const ps = PayerSearchBody.safeParse(raw);
+    if (!ps.success) return json({ error: ps.error.flatten() }, 400);
+    const u = Deno.env.get("SUPABASE_URL"), k = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!u || !k) return json({ error: "Configuração indisponível" }, 503);
+    return json(await payerSearch(createClient(u, k), ps.data));
+  }
+  const parsed = Body.safeParse(raw);
   if (!parsed.success) return json({ error: parsed.error.flatten() }, 400);
   const input = parsed.data;
   const since = new Date(input.since ? Date.parse(input.since) : Date.now() - 45 * 86400000).toISOString();
