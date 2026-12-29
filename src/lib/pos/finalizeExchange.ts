@@ -22,6 +22,14 @@ import type { Database } from "@/integrations/supabase/types";
 type TdEstadoEstoque = Database["public"]["Enums"]["td_estado_estoque"];
 type TdTipo = Database["public"]["Enums"]["td_tipo"];
 
+/**
+ * Ao ABRIR uma troca/devolução: só devolução total tira a venda original das métricas.
+ * Em TROCA a venda original nunca é cancelada (o banco também neutraliza esse update).
+ */
+export function cancelsOriginalSaleOnOpen(tipo: "troca" | "devolucao", allItemsReturned: boolean): boolean {
+  return tipo === "devolucao" && allItemsReturned;
+}
+
 export interface ConferItemInput {
   itemId: string;
   produto_id?: string | null;

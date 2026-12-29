@@ -2,6 +2,7 @@
 // Fluxo: escolher loja -> buscar/selecionar venda -> puxar dados fiscais/itens/cliente
 //        -> selecionar itens devolvidos (parcial) -> troca/devolução -> motivo
 //        -> (se troca) reposição + reserva -> modo de expedição -> gerar registro + PDF.
+import { cancelsOriginalSaleOnOpen } from "@/lib/pos/finalizeExchange";
 import { useState, useEffect, useCallback } from "react";
 import { POSWhatsAppReverseDialog } from "./POSWhatsAppReverseDialog";
 import type { PosSendProvider } from "@/lib/pos/posWhatsappSend";
@@ -411,13 +412,14 @@ export function NewExchangePicker({ open, sellerId, initialSaleId, onCancel, onD
         if (lkErr || (lk as any)?.error) toast.warning("Troca criada, mas a nota da reversa não foi ligada a ela. Avise o fiscal.");
       }
 
-      // Devolução total: marca o pedido original como cancelado (fora das métricas).
-      if (devolucaoTotal) {
+      // Só DEVOLUÇÃO total marca o pedido original como cancelado (fora das métricas).
+      // Em TROCA a venda original nunca é cancelada: o faturamento fica com a vendedora.
+      if (cancelsOriginalSaleOnOpen(tipo, devolucaoTotal)) {
         await supabase
           .from("pos_sales")
           .update({
             status_cancelamento: "cancelado",
-            motivo_cancelamento: tipo === "troca" ? "troca" : "devolucao",
+            motivo_cancelamento: "devolucao",
           } as any)
           .eq("id", sale.id);
       }

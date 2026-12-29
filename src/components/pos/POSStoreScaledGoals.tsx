@@ -1,22 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { format, startOfDay, endOfDay, startOfMonth, endOfMonth } from "date-fns";
-import { Loader2, ChevronDown, ChevronRight } from "lucide-react";
-import { fetchCommissionSales, PAYROLL_SALE_SELECT } from "@/lib/pos/commissionSales";
+import { Loader2, ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { ScaledGoalTiers } from "./ScaledGoalTiers";
 import { PayrollLiveEventsDialog, type LiveEventInfo } from "./PayrollLiveEventsDialog";
 import { countBusinessDays, getBrazilianHolidays } from "@/lib/businessDays";
+import { CHANNEL_KEYS, CHANNEL_LABELS, type ChannelKey } from "@/lib/pos/payroll";
 import {
-  computePayroll, buildGoalTiers, commissionPctForAchievement, buildFixedGoalTiers, fixedTiersByPerson,
-  CHANNEL_KEYS, CHANNEL_LABELS,
-  type PayrollScaleRow, type PayrollSale, type PayrollSeller,
-  type PayrollStore, type PayrollPerson, type ChannelKey, type PayrollFixedTier,
-} from "@/lib/pos/payroll";
+  GOALS_LOAD_ERROR, fetchRevenueLog, loadStorePayroll, personGoalView, personIdsOfStore, revenueLogImpact,
+  type RevenueLogRow, type StorePayrollData,
+} from "@/lib/pos/storePayroll";
 
 const BRL = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const REVENUE_STATUSES = ["completed", "pending_sync", "paid"];
 
 type FilterMode = "day" | "month" | "period";
+type LogState = { loading: boolean; error: boolean; rows: RevenueLogRow[] };
 
 interface Props {
   storeId: string;
@@ -28,7 +26,7 @@ interface Props {
 /**
  * Espelho do painel de METAS ESCALONADAS da aba FOLHA, dentro do dashboard de
  * cada loja, mostrando apenas as vendedoras que pertencem àquela loja.
- * Reutiliza o mesmo cálculo (computePayroll) — não cria lógica nova.
+ * Reutiliza o mesmo cálculo (computePayroll via loadStorePayroll) — não cria lógica nova.
  *
  * Possui filtro próprio (Dia / Mês / Período) para não precisar mexer nas datas
  * de todo o dashboard. No modo DIA, a meta é a meta do mês dividida pelos dias
@@ -37,20 +35,12 @@ interface Props {
 export function POSStoreScaledGoals({ storeId, periodStart, periodEnd, periodLabel }: Props) {
   const [mode, setMode] = useState<FilterMode>("period");
   const [loading, setLoading] = useState(true);
-  const [stores, setStores] = useState<PayrollStore[]>([]);
-  const [sellers, setSellers] = useState<PayrollSeller[]>([]);
-  const [people, setPeople] = useState<PayrollPerson[]>([]);
-  const [peopleSellers, setPeopleSellers] = useState<{ person_id: string; seller_id: string }[]>([]);
-  const [liveParticipants, setLiveParticipants] = useState<{ person_id: string; store_id: string }[]>([]);
-  const [scale, setScale] = useState<PayrollScaleRow[]>([]);
-  const [fixedTiers, setFixedTiers] = useState<PayrollFixedTier[]>([]);
-  const fixedByPerson = useMemo(() => fixedTiersByPerson(fixedTiers), [fixedTiers]);
-  const [goals, setGoals] = useState<{ seller_id: string | null; goal_value: number | null }[]>([]);
-  const [sales, setSales] = useState<PayrollSale[]>([]);
+  const [loadError, setLoadError] = useState(false);
+  const [data, setData] = useState<StorePayrollData | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [eventOptOuts, setEventOptOuts] = useState<{ person_id: string; event_id: string }[]>([]);
   const [eventInfo, setEventInfo] = useState<Record<string, LiveEventInfo>>({});
   const [liveDialogPerson, setLiveDialogPerson] = useState<string | null>(null);
+  const [logs, setLogs] = useState<Record<string, LogState>>({});
 
   // Faixa efetiva de acordo com o filtro interno do painel.
   const { effStart, effEnd, effLabel } = useMemo(() => {
@@ -68,61 +58,26 @@ export function POSStoreScaledGoals({ storeId, periodStart, periodEnd, periodLab
     return { effStart: periodStart, effEnd: periodEnd, effLabel: periodLabel };
   }, [mode, periodStart, periodEnd, periodLabel]);
 
-  const startDate = format(effStart, "yyyy-MM-dd");
-  const endDate = format(effEnd, "yyyy-MM-dd");
+  // Datas chegam recriadas a cada render do dashboard: o efeito depende só do instante.
+  const startMs = effStart.getTime();
+  const endMs = effEnd.getTime();
 
   // Dias úteis do mês de referência (para calcular a meta diária no modo DIA).
   const businessDaysInMonth = useMemo(() => {
-    const ref = effStart;
+    const ref = new Date(startMs);
     const first = startOfMonth(ref);
     const last = endOfMonth(ref);
     return countBusinessDays(first, last, getBrazilianHolidays(ref.getFullYear())) || 1;
-  }, [effStart]);
+  }, [startMs]);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(false);
+    setLogs({});
     try {
-      const startIso = effStart.toISOString();
-      const endIso = effEnd.toISOString();
-      const [storesRes, sellersRes, peopleRes, psRes, lpRes, scaleRes, goalsRes, salesRes, optOutRes, fixedRes] = await Promise.all([
-        supabase.from("pos_stores").select("id, name").eq("is_active", true).eq("is_simulation", false).order("name"),
-        supabase.from("pos_sellers").select("id, name, store_id").eq("is_active", true),
-        supabase.from("pos_commission_people").select("id, name, is_active, receives_all_lives, manual_goal_value"),
-        supabase.from("pos_commission_people_sellers").select("person_id, seller_id"),
-        supabase.from("pos_commission_live_participants").select("person_id, store_id, period_start, period_end"),
-        supabase.from("pos_commission_scale").select("achievement_percent, commission_percent"),
-        supabase.from("pos_goals").select("seller_id, goal_value, period, period_start, period_end")
-          .eq("is_active", true).eq("goal_type", "seller_revenue").not("seller_id", "is", null),
-        // Live só conta com Expedição concluída (pela data de conclusão); valor sem frete via saleNet.
-        fetchCommissionSales({ startIso, endIso, select: PAYROLL_SALE_SELECT })
-          .then((data) => ({ data, error: null }), (error) => ({ data: [] as any[], error })),
-        supabase.from("pos_commission_live_event_optouts").select("person_id, event_id"),
-        supabase.from("pos_commission_person_fixed_tiers").select("person_id, achievement_percent, bonus_value"),
-      ]);
-      setFixedTiers((fixedRes.data || []).map((r) => ({
-        person_id: r.person_id,
-        achievement_percent: Number(r.achievement_percent),
-        bonus_value: Number(r.bonus_value),
-      })));
-      setStores((storesRes.data || []) as PayrollStore[]);
-      setSellers((sellersRes.data || []) as PayrollSeller[]);
-      setPeople((peopleRes.data || []) as PayrollPerson[]);
-      setPeopleSellers((psRes.data || []) as any);
-      const lp = (lpRes.data || []).filter((r: any) =>
-        r.period_start <= endDate && r.period_end >= startDate
-      ).map((r: any) => ({ person_id: r.person_id, store_id: r.store_id }));
-      setLiveParticipants(lp);
-      setScale((scaleRes.data || []) as PayrollScaleRow[]);
-      const g = (goalsRes.data || []).filter((r: any) => {
-        if (r.period === "monthly") return true;
-        if (r.period_start && r.period_end) return r.period_start <= endDate && r.period_end >= startDate;
-        return false;
-      }).map((r: any) => ({ seller_id: r.seller_id, goal_value: r.goal_value }));
-      setGoals(g);
-      const salesRows = (salesRes.data || []) as PayrollSale[];
-      setSales(salesRows);
-      setEventOptOuts((optOutRes.data || []) as any);
-      const eventIds = Array.from(new Set(salesRows.map((r: any) => r.event_id).filter(Boolean)));
+      const next = await loadStorePayroll(new Date(startMs), new Date(endMs));
+      setData(next);
+      const eventIds = Array.from(new Set(next.sales.map((r: any) => r.event_id).filter(Boolean)));
       if (eventIds.length > 0) {
         const { data: evs } = await supabase.from("events").select("id, name, start_date").in("id", eventIds as string[]);
         const map: Record<string, LiveEventInfo> = {};
@@ -131,60 +86,57 @@ export function POSStoreScaledGoals({ storeId, periodStart, periodEnd, periodLab
       } else {
         setEventInfo({});
       }
+    } catch (e) {
+      // Falha de leitura nunca vira faturamento zerado: some com os números e pede nova tentativa.
+      console.error("[POSStoreScaledGoals] load", e);
+      setData(null);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
-  }, [effStart, effEnd, startDate, endDate]);
+  }, [startMs, endMs]);
 
   useEffect(() => { load(); }, [load]);
-
-  const result = useMemo(() => computePayroll({
-    sales, sellers, stores, people, peopleSellers, liveParticipants, scale, goals, eventOptOuts, fixedTiers,
-  }), [sales, sellers, stores, people, peopleSellers, liveParticipants, scale, goals, eventOptOuts, fixedTiers]);
 
   // Pessoas que possuem algum registro de vendedora nesta loja, já ajustadas ao
   // filtro interno: no modo DIA a meta (e degraus) usam a meta diária.
   const storePeople = useMemo(() => {
-    const storeSellerIds = new Set(sellers.filter((s) => s.store_id === storeId).map((s) => s.id));
-    const personIds = new Set(
-      peopleSellers.filter((ps) => storeSellerIds.has(ps.seller_id)).map((ps) => ps.person_id)
-    );
-    return result.people
+    if (!data) return [];
+    const personIds = personIdsOfStore(data, storeId);
+    return data.result.people
       .filter((p) => personIds.has(p.personId) && p.goal > 0)
-      .map((p) => {
-        const goal = mode === "day" ? p.goal / businessDaysInMonth : p.goal;
-        const achievementPct = goal > 0 ? (p.total / goal) * 100 : 0;
-        if (p.fixedBonus) {
-          // Bônus fixo é apurado sobre a meta do mês: no modo DIA só mostra os alvos, sem valor a receber.
-          const daily = mode === "day";
-          return {
-            ...p,
-            goal,
-            achievementPct,
-            commissionPct: daily ? 0 : p.commissionPct,
-            commissionValue: daily ? 0 : p.commissionValue,
-            missing: Math.max(0, goal - p.total),
-            tiers: buildFixedGoalTiers(goal, p.total, fixedByPerson.get(p.personId) || []),
-          };
-        }
-        const commissionPct = goal > 0 ? commissionPctForAchievement(achievementPct, scale) : 0;
-        return {
-          ...p,
-          goal,
-          achievementPct,
-          commissionPct,
-          commissionValue: p.total * (commissionPct / 100),
-          missing: Math.max(0, goal - p.total),
-          tiers: buildGoalTiers(goal, p.total, scale),
-        };
-      });
-  }, [result.people, peopleSellers, sellers, storeId, mode, businessDaysInMonth, scale, fixedByPerson]);
+      .map((p) => personGoalView(p, { daily: mode === "day", businessDaysInMonth, scale: data.scale, fixedTiers: data.fixedTiers }));
+  }, [data, storeId, mode, businessDaysInMonth]);
 
-  const toggleExpanded = (id: string) => setExpanded((prev) => {
-    const next = new Set(prev);
-    next.has(id) ? next.delete(id) : next.add(id);
-    return next;
-  });
+  const sellerIdsOf = useCallback((personId: string) =>
+    (data?.peopleSellers || []).filter((ps) => ps.person_id === personId).map((ps) => ps.seller_id), [data]);
+
+  // "O que mudou no faturamento": uma leitura por vendedora, só quando ela é expandida.
+  const loadLog = useCallback(async (personId: string) => {
+    if (!data) return;
+    setLogs((prev) => ({ ...prev, [personId]: { loading: true, error: false, rows: [] } }));
+    try {
+      const rows = await fetchRevenueLog({
+        storeIds: data.stores.map((s) => s.id),
+        sellerIds: sellerIdsOf(personId),
+        startIso: new Date(startMs).toISOString(),
+        endIso: new Date(endMs).toISOString(),
+      });
+      setLogs((prev) => ({ ...prev, [personId]: { loading: false, error: false, rows } }));
+    } catch (e) {
+      console.error("[POSStoreScaledGoals] log", e);
+      setLogs((prev) => ({ ...prev, [personId]: { loading: false, error: true, rows: [] } }));
+    }
+  }, [data, sellerIdsOf, startMs, endMs]);
+
+  const toggleExpanded = (id: string) => {
+    if (!expanded.has(id) && !logs[id]) loadLog(id);
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  };
 
   const filterBtn = (m: FilterMode, label: string) => (
     <button
@@ -218,6 +170,16 @@ export function POSStoreScaledGoals({ storeId, periodStart, periodEnd, periodLab
       {loading ? (
         <div className="flex items-center justify-center py-6 text-black/40 text-sm">
           <Loader2 className="h-4 w-4 animate-spin mr-2" /> Carregando metas escalonadas...
+        </div>
+      ) : loadError ? (
+        <div className="flex flex-col items-center gap-2 py-6 text-center">
+          <p className="text-sm font-medium text-red-600">{GOALS_LOAD_ERROR}</p>
+          <button
+            onClick={load}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-orange-500 text-white hover:bg-orange-600 transition-colors"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Tentar de novo
+          </button>
         </div>
       ) : storePeople.length === 0 ? (
         <p className="text-xs text-black/40 py-2">
@@ -296,6 +258,45 @@ export function POSStoreScaledGoals({ storeId, periodStart, periodEnd, periodLab
                   </div>
                   {/* Degraus da meta escalonada */}
                   <ScaledGoalTiers goal={p.goal} total={p.total} tiers={p.tiers} variant="light" />
+                  {/* Histórico: vendas que saíram, voltaram ou mudaram */}
+                  <div>
+                    <p className="text-[10px] uppercase tracking-wide text-black/40 font-semibold mb-1.5">O que mudou no faturamento</p>
+                    {(() => {
+                      const log = logs[p.personId];
+                      if (!log || log.loading) {
+                        return <p className="text-[11px] text-black/40 flex items-center gap-1.5"><Loader2 className="h-3 w-3 animate-spin" /> Carregando...</p>;
+                      }
+                      if (log.error) {
+                        return (
+                          <p className="text-[11px] text-red-600">
+                            Não foi possível carregar as mudanças.{" "}
+                            <button className="underline font-semibold" onClick={() => loadLog(p.personId)}>Tentar de novo</button>
+                          </p>
+                        );
+                      }
+                      const ids = new Set(sellerIdsOf(p.personId));
+                      const rows = log.rows.map((r) => ({ r, impact: revenueLogImpact(r, ids) }));
+                      if (rows.length === 0) {
+                        return <p className="text-[11px] text-black/40">Nenhuma venda saiu ou mudou neste período.</p>;
+                      }
+                      return (
+                        <div className="space-y-1">
+                          {rows.map(({ r, impact }) => (
+                            <div key={r.id} className="flex items-start justify-between gap-3 rounded-lg bg-black/[0.03] px-2.5 py-1.5">
+                              <div className="min-w-0">
+                                <p className="text-xs font-medium text-black/75 truncate">{r.customer_name || "Cliente não informado"}</p>
+                                <p className="text-[11px] text-black/50">{r.reason}</p>
+                                <p className="text-[10px] text-black/35">{format(new Date(r.changed_at), "dd/MM/yyyy HH:mm")}</p>
+                              </div>
+                              <span className={`text-xs font-bold shrink-0 ${impact > 0 ? "text-emerald-600" : impact < 0 ? "text-red-600" : "text-black/50"}`}>
+                                {impact > 0 ? "+" : impact < 0 ? "−" : ""}{BRL(Math.abs(impact))}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                  </div>
                 </div>
               )}
             </div>
@@ -304,7 +305,7 @@ export function POSStoreScaledGoals({ storeId, periodStart, periodEnd, periodLab
       )}
 
       {liveDialogPerson && (() => {
-        const person = result.people.find((x) => x.personId === liveDialogPerson);
+        const person = data?.result.people.find((x) => x.personId === liveDialogPerson);
         if (!person) return null;
         return (
           <PayrollLiveEventsDialog

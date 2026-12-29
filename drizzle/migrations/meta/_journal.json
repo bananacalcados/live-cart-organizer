@@ -3697,6 +3697,20 @@
       "when": 1798487527548,
       "tag": "0527_ig_link_policy_initplan",
       "breakpoints": true
+    },
+    {
+      "idx": 528,
+      "version": "7",
+      "when": 1798562954862,
+      "tag": "0528_sale_revenue_guard_and_log",
+      "breakpoints": true
+    },
+    {
+      "idx": 529,
+      "version": "7",
+      "when": 1798563416189,
+      "tag": "0529_convert_return_to_exchange_restores_revenue",
+      "breakpoints": true
     }
   ]
 }

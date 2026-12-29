@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { CalendarDays, CalendarRange, CalendarClock, Loader2, ChevronDown, ChevronRight, CheckCircle2, Circle, TrendingUp, TrendingDown } from "lucide-react";
+import { CalendarDays, CalendarRange, CalendarClock, Loader2, ChevronDown, ChevronRight, CheckCircle2, Circle, TrendingUp, TrendingDown, RefreshCw } from "lucide-react";
 import { saleNet } from "@/lib/pos/payroll";
 import { fetchCommissionSales } from "@/lib/pos/commissionSales";
+import { GOALS_LOAD_ERROR } from "@/lib/pos/storePayroll";
 import { supabase } from "@/integrations/supabase/client";
 import { getBrazilianHolidays, countBusinessDays, parseLocalDate, formatDateKey } from "@/lib/businessDays";
 
@@ -75,11 +76,14 @@ export function POSStoreGoalCards({ storeId }: Props) {
   const [loading, setLoading] = useState(true);
   const [state, setState] = useState<StoreGoalState | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       setLoading(true);
+      setLoadError(false);
       try {
         const now = new Date();
         const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -96,8 +100,9 @@ export function POSStoreGoalCards({ storeId }: Props) {
           fetchCommissionSales({
             startIso: monthStart.toISOString(), endIso, storeId, requireReleased: true,
             select: "id, total, shipping_cost, payment_details, subtotal, discount",
-          }).then((data) => ({ data }), () => ({ data: [] as any[] })),
+          }).then((data) => ({ data })),
         ]);
+        if (goalsRes.error) throw goalsRes.error;
 
         // Meta mensal da loja: prioriza custom vigente, senão a monthly mais recente.
         const goals = (goalsRes.data || []) as any[];
@@ -159,13 +164,17 @@ export function POSStoreGoalCards({ storeId }: Props) {
             isTodayBusinessDay,
           });
         }
+      } catch (e) {
+        // Falha de leitura nunca vira meta zerada: some com os números e pede nova tentativa.
+        console.error("[POSStoreGoalCards] load", e);
+        if (!cancelled) { setState(null); setLoadError(true); }
       } finally {
         if (!cancelled) setLoading(false);
       }
     };
     load();
     return () => { cancelled = true; };
-  }, [storeId]);
+  }, [storeId, attempt]);
 
   const cards = useMemo(() => {
     if (!state) return [];
@@ -223,6 +232,20 @@ export function POSStoreGoalCards({ storeId }: Props) {
     return (
       <div className="flex items-center justify-center py-6 text-black/40 text-sm">
         <Loader2 className="h-4 w-4 animate-spin mr-2" /> Carregando metas da loja...
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="flex flex-col items-center gap-2 py-6 text-center">
+        <p className="text-sm font-medium text-red-600">{GOALS_LOAD_ERROR}</p>
+        <button
+          onClick={() => setAttempt((n) => n + 1)}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-orange-500 text-white hover:bg-orange-600 transition-colors"
+        >
+          <RefreshCw className="h-3.5 w-3.5" /> Tentar de novo
+        </button>
       </div>
     );
   }

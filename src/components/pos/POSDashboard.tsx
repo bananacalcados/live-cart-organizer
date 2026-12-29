@@ -14,7 +14,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { fetchCommissionSales, PAYROLL_SALE_SELECT } from "@/lib/pos/commissionSales";
+import { fetchCommissionSales } from "@/lib/pos/commissionSales";
+import { GOALS_LOAD_ERROR, loadStorePayroll, personIdsOfStore } from "@/lib/pos/storePayroll";
 import { supabase } from "@/integrations/supabase/client";
 
 import { POSSellerPrivatePanel } from "./POSSellerPrivatePanel";
@@ -25,7 +26,7 @@ import { POSStoreGoalCards } from "./POSStoreGoalCards";
 import { DeliveryCostsCard } from "./DeliveryCostsCard";
 
 import { POSChannelSalesModal, type ChannelSale } from "./POSChannelSalesModal";
-import { computePayroll, saleNet, type PayrollSale } from "@/lib/pos/payroll";
+import { saleNet, type PayrollSale } from "@/lib/pos/payroll";
 
 import type { DateRange } from "react-day-picker";
 
@@ -37,55 +38,20 @@ const PAYROLL_REVENUE_STATUSES = ["completed", "pending_sync", "paid"];
  * Restrito às pessoas com vínculo de vendedora na loja informada.
  */
 async function loadPayrollTotals(start: Date, end: Date, storeId: string) {
-  const startIso = start.toISOString();
-  const endIso = end.toISOString();
-  const startDate = format(start, "yyyy-MM-dd");
-  const endDate = format(end, "yyyy-MM-dd");
+  // Mesma carga de "Metas Escalonadas" e "Meus Dados"; qualquer falha de leitura sobe como erro.
+  const data = await loadStorePayroll(start, end);
+  if (data.peopleSellers.length === 0) return null;
 
-  const [storesRes, sellersRes, peopleRes, psRes, lpRes, scaleRes, salesRes, optOutRes] = await Promise.all([
-    supabase.from("pos_stores").select("id, name").eq("is_active", true).eq("is_simulation", false),
-    supabase.from("pos_sellers").select("id, name, store_id").eq("is_active", true),
-    supabase.from("pos_commission_people").select("id, name, is_active, receives_all_lives, manual_goal_value"),
-    supabase.from("pos_commission_people_sellers").select("person_id, seller_id"),
-    supabase.from("pos_commission_live_participants").select("person_id, store_id, period_start, period_end"),
-    supabase.from("pos_commission_scale").select("achievement_percent, commission_percent"),
-    fetchCommissionSales({ startIso, endIso, select: PAYROLL_SALE_SELECT })
-      .then((data) => ({ data }), () => ({ data: [] as any[] })),
-    supabase.from("pos_commission_live_event_optouts").select("person_id, event_id"),
-  ]);
-
-  const sellers = (sellersRes.data || []) as any[];
-  const peopleSellers = (psRes.data || []) as { person_id: string; seller_id: string }[];
-  if (peopleSellers.length === 0) return null;
-
-  const result = computePayroll({
-    sales: (salesRes.data || []) as PayrollSale[],
-    sellers: sellers as any,
-    stores: (storesRes.data || []) as any,
-    people: (peopleRes.data || []) as any,
-    peopleSellers,
-    liveParticipants: (lpRes.data || [])
-      .filter((r: any) => r.period_start <= endDate && r.period_end >= startDate)
-      .map((r: any) => ({ person_id: r.person_id, store_id: r.store_id })),
-    scale: (scaleRes.data || []) as any,
-    goals: [],
-    eventOptOuts: (optOutRes.data || []) as any,
-  });
-
-  const storeSellerIds = new Set(sellers.filter((s) => s.store_id === storeId).map((s) => s.id));
-  const personIdsOfStore = new Set(
-    peopleSellers.filter((ps) => storeSellerIds.has(ps.seller_id)).map((ps) => ps.person_id),
-  );
-
+  const personIds = personIdsOfStore(data, storeId);
   const totalByPerson = new Map<string, number>();
   const personName = new Map<string, string>();
-  for (const p of result.people) {
-    if (!personIdsOfStore.has(p.personId)) continue;
+  for (const p of data.result.people) {
+    if (!personIds.has(p.personId)) continue;
     totalByPerson.set(p.personId, p.total);
     personName.set(p.personId, p.name);
   }
   const personBySeller = new Map<string, string>();
-  for (const ps of peopleSellers) personBySeller.set(ps.seller_id, ps.person_id);
+  for (const ps of data.peopleSellers) personBySeller.set(ps.seller_id, ps.person_id);
 
   return { totalByPerson, personBySeller, personName };
 }
@@ -150,6 +116,9 @@ export function POSDashboard({ storeId, onNavigateToSection }: Props) {
   const [supportTickets, setSupportTickets] = useState(0);
   const [pendingRequests, setPendingRequests] = useState(0);
   const [showPrivatePanel, setShowPrivatePanel] = useState(false);
+  // Falha ao ler as vendas/metas: mostra aviso com botão em vez de número zerado ou menor.
+  const [salesLoadError, setSalesLoadError] = useState(false);
+  const [rankingLoadError, setRankingLoadError] = useState(false);
 
   const [influencedRevenue, setInfluencedRevenue] = useState(0);
   const [taskWhatsAppPhone, setTaskWhatsAppPhone] = useState<string | null>(null);
@@ -199,6 +168,8 @@ export function POSDashboard({ storeId, onNavigateToSection }: Props) {
 
   const loadSalesData = async () => {
     setLoading(true);
+    setSalesLoadError(false);
+    setRankingLoadError(false);
     try {
       const { start, end } = getPeriodRange(period, customRange);
       // Live só conta com Expedição concluída (pela data de conclusão). Valores sempre sem frete.
@@ -300,13 +271,14 @@ export function POSDashboard({ storeId, onNavigateToSection }: Props) {
           }
         } catch (err) {
           console.error("Ranking (folha) load error:", err);
-          setSellerMetrics(baseMetrics.sort((a, b) => b.totalSales - a.totalSales));
+          setSellerMetrics([]);
+          setRankingLoadError(true);
         }
       } else {
         setAvgItemsPerSale(0);
         setSellerMetrics([]);
       }
-    } catch (e) { console.error("Dashboard load error:", e); }
+    } catch (e) { console.error("Dashboard load error:", e); setSalesLoadError(true); }
     finally { setLoading(false); }
   };
 
@@ -405,12 +377,21 @@ export function POSDashboard({ storeId, onNavigateToSection }: Props) {
           <div className="p-6 space-y-6 max-w-[1400px] mx-auto w-full">
 
             {/* KPI Cards */}
+            {salesLoadError ? (
+              <div className="flex flex-col items-center gap-2 py-6 text-center rounded-2xl border border-red-500/20 bg-red-50/70">
+                <p className="text-sm font-medium text-red-600">{GOALS_LOAD_ERROR}</p>
+                <Button size="sm" className="gap-1.5 text-xs bg-orange-500 hover:bg-orange-600 text-white" onClick={loadSalesData}>
+                  <RefreshCw className="h-3.5 w-3.5" /> Tentar de novo
+                </Button>
+              </div>
+            ) : (
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <KPICard icon={DollarSign} label="Faturamento" value={`R$ ${totalRevenue.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`} sub={periodLabel} trend="up" />
               <KPICard icon={ShoppingCart} label="Vendas" value={String(salesCount)} sub={periodLabel} trend="bars" />
               <KPICard icon={TrendingUp} label="Ticket Médio" value={`R$ ${avgTicket.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`} sub={periodLabel} trend="line" />
               <KPICard icon={Package} label="Itens/Venda" value={avgItemsPerSale.toFixed(1)} sub={periodLabel} trend="wave" />
             </div>
+            )}
 
             <DeliveryCostsCard
               storeId={storeId}
@@ -485,6 +466,14 @@ export function POSDashboard({ storeId, onNavigateToSection }: Props) {
 
 
             {/* Seller Metrics */}
+            {rankingLoadError && !salesLoadError && (
+              <div className="flex flex-col items-center gap-2 py-6 text-center rounded-2xl border border-red-500/20 bg-red-50/70">
+                <p className="text-sm font-medium text-red-600">{GOALS_LOAD_ERROR}</p>
+                <Button size="sm" className="gap-1.5 text-xs bg-orange-500 hover:bg-orange-600 text-white" onClick={loadSalesData}>
+                  <RefreshCw className="h-3.5 w-3.5" /> Tentar de novo
+                </Button>
+              </div>
+            )}
             {sellerMetrics.length > 0 && (
               <div className="space-y-3">
                 <div className="flex items-center justify-between">

@@ -23312,6 +23312,55 @@ export type Database = {
           },
         ]
       }
+      pos_sale_revenue_log: {
+        Row: {
+          changed_at: string
+          changed_by: string | null
+          changed_fields: string[]
+          customer_name: string | null
+          difference: number
+          id: string
+          new_seller_id: string | null
+          old_seller_id: string | null
+          reason: string
+          sale_id: string
+          store_id: string | null
+          value_after: number
+          value_before: number
+        }
+        ComputedFields: never
+        Insert: {
+          changed_at?: string
+          changed_by?: string | null
+          changed_fields?: string[]
+          customer_name?: string | null
+          difference?: number
+          id?: string
+          new_seller_id?: string | null
+          old_seller_id?: string | null
+          reason: string
+          sale_id: string
+          store_id?: string | null
+          value_after?: number
+          value_before?: number
+        }
+        Update: {
+          changed_at?: string
+          changed_by?: string | null
+          changed_fields?: string[]
+          customer_name?: string | null
+          difference?: number
+          id?: string
+          new_seller_id?: string | null
+          old_seller_id?: string | null
+          reason?: string
+          sale_id?: string
+          store_id?: string | null
+          value_after?: number
+          value_before?: number
+        }
+        Relationships: []
+      }
       pos_sales: {
         Row: {
           appmax_order_id: string | null
@@ -23434,10 +23483,14 @@ export type Database = {
           vindi_transaction_id: string | null
           voucher_amount: number
           voucher_id: string | null
+          _pos_sale_revenue_value: number | null
           pickup_delivery_guard: Json | null
           pos_sale_has_payment: boolean | null
         }
-        ComputedFields: "pickup_delivery_guard" | "pos_sale_has_payment"
+        ComputedFields:
+          | "_pos_sale_revenue_value"
+          | "pickup_delivery_guard"
+          | "pos_sale_has_payment"
         Insert: {
           appmax_order_id?: string | null
           attribution_source?: string | null
@@ -35686,6 +35739,15 @@ export type Database = {
         Returns: string[]
       }
       _pos_orphan_twin: { Args: { p_id: string }; Returns: string }
+      _pos_sale_revenue_value: {
+        Args: {
+          s: Omit<
+            Database["public"]["Tables"]["pos_sales"]["Row"],
+            Database["public"]["Tables"]["pos_sales"]["ComputedFields"]
+          >
+        }
+        Returns: number
+      }
       _support_agency_actor_name: { Args: { p_uid: string }; Returns: string }
       _support_auto_customer_key: { Args: { p_phone: string }; Returns: string }
       _support_hold_to_team: {
