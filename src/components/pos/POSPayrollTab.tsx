@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { fetchCommissionSales, PAYROLL_SALE_SELECT } from "@/lib/pos/commissionSales";
+import { fetchGoalAdjustments, type GoalAdjustment } from "@/lib/pos/storePayroll";
 import { supabase } from "@/integrations/supabase/client";
 import { isAreaUnlocked, unlockArea } from "@/lib/areaPassword";
 import { toast } from "sonner";
@@ -73,6 +74,7 @@ export function POSPayrollTab({ periodRange }: Props) {
   const [liveDialogPerson, setLiveDialogPerson] = useState<string | null>(null);
   const [periodEntries, setPeriodEntries] = useState<PeriodEntry[]>([]);
   const [fixedTiers, setFixedTiers] = useState<PayrollFixedTier[]>([]);
+  const [adjustments, setAdjustments] = useState<GoalAdjustment[]>([]);
   const [newEmployeeName, setNewEmployeeName] = useState("");
   const [newEmployeeRole, setNewEmployeeRole] = useState("");
 
@@ -85,7 +87,7 @@ export function POSPayrollTab({ periodRange }: Props) {
     try {
       const startIso = periodRange.start.toISOString();
       const endIso = periodRange.end.toISOString();
-      const [storesRes, sellersRes, peopleRes, psRes, lpRes, scaleRes, goalsRes, salesRes, optOutRes, entriesRes, fixedRes] = await Promise.all([
+      const [storesRes, sellersRes, peopleRes, psRes, lpRes, scaleRes, goalsRes, salesRes, optOutRes, entriesRes, fixedRes, adjustmentRows] = await Promise.all([
         supabase.from("pos_stores").select("id, name").eq("is_active", true).eq("is_simulation", false).order("name"),
         supabase.from("pos_sellers").select("id, name, store_id").eq("is_active", true),
         supabase.from("pos_commission_people").select("id, name, is_active, receives_all_lives, manual_goal_value, base_salary, role_bonus_percent, role_title, is_employee_only, provision_13, provision_vacation, provision_notice, provision_charges_percent"),
@@ -103,6 +105,8 @@ export function POSPayrollTab({ periodRange }: Props) {
           .eq("period_start", format(periodRange.start, "yyyy-MM-dd"))
           .eq("period_end", format(periodRange.end, "yyyy-MM-dd")),
         supabase.from("pos_commission_person_fixed_tiers").select("person_id, achievement_percent, bonus_value"),
+        // Créditos de meta do período: falha aqui derruba a carga, para não mostrar total menor em silêncio.
+        fetchGoalAdjustments(format(periodRange.start, "yyyy-MM-dd"), format(periodRange.end, "yyyy-MM-dd")),
       ]);
       // Sem os degraus fixos a comissão sairia pela escala em %: não mostrar valor errado em silêncio.
       if (fixedRes.error) throw fixedRes.error;
@@ -111,6 +115,7 @@ export function POSPayrollTab({ periodRange }: Props) {
         achievement_percent: Number(r.achievement_percent),
         bonus_value: Number(r.bonus_value),
       })));
+      setAdjustments(adjustmentRows);
       setPeriodEntries((entriesRes.data || []) as PeriodEntry[]);
 
 
@@ -154,8 +159,8 @@ export function POSPayrollTab({ periodRange }: Props) {
   useEffect(() => { if (unlocked) load(); }, [unlocked, load]);
 
   const result = useMemo(() => computePayroll({
-    sales, sellers, stores, people, peopleSellers, liveParticipants, scale, goals, eventOptOuts, periodEntries, fixedTiers,
-  }), [sales, sellers, stores, people, peopleSellers, liveParticipants, scale, goals, eventOptOuts, periodEntries, fixedTiers]);
+    sales, sellers, stores, people, peopleSellers, liveParticipants, scale, goals, eventOptOuts, periodEntries, fixedTiers, adjustments,
+  }), [sales, sellers, stores, people, peopleSellers, liveParticipants, scale, goals, eventOptOuts, periodEntries, fixedTiers, adjustments]);
 
   const totals = useMemo(() => result.people.reduce(
     (acc, p) => ({

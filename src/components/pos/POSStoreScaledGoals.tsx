@@ -189,7 +189,8 @@ export function POSStoreScaledGoals({ storeId, periodStart, periodEnd, periodLab
         storePeople.map((p) => {
           const isOpen = expanded.has(p.personId);
           const t100 = p.tiers.find((t) => t.achievementPercent === 100);
-          const activeChannels = CHANNEL_KEYS.filter((k) => p.channels[k] > 0);
+          // Crédito de meta pode ser negativo: aparece sempre que for diferente de zero.
+          const activeChannels = CHANNEL_KEYS.filter((k) => (k === "ajuste" ? p.channels[k] !== 0 : p.channels[k] > 0));
           return (
             <div key={p.personId} className="rounded-xl border border-black/10 bg-white/70 overflow-hidden">
               <button
@@ -262,7 +263,29 @@ export function POSStoreScaledGoals({ storeId, periodStart, periodEnd, periodLab
                   <div>
                     <p className="text-[10px] uppercase tracking-wide text-black/40 font-semibold mb-1.5">O que mudou no faturamento</p>
                     {(() => {
+                      // Créditos de meta do período: já vieram na carga das metas, sem leitura extra.
+                      const credits = (data?.adjustments || []).filter((a) => a.person_id === p.personId);
+                      if (credits.length === 0) return null;
+                      return (
+                        <div className="space-y-1 mb-1">
+                          {credits.map((a) => (
+                            <div key={a.id} className="flex items-start justify-between gap-3 rounded-lg bg-emerald-500/[0.07] px-2.5 py-1.5">
+                              <div className="min-w-0">
+                                <p className="text-xs font-medium text-black/75">Crédito de meta</p>
+                                <p className="text-[11px] text-black/50">{a.reason}</p>
+                                <p className="text-[10px] text-black/35">{format(new Date(`${a.ref_date}T12:00:00`), "dd/MM/yyyy")}</p>
+                              </div>
+                              <span className={`text-xs font-bold shrink-0 ${a.amount > 0 ? "text-emerald-600" : "text-red-600"}`}>
+                                {a.amount > 0 ? "+" : "−"}{BRL(Math.abs(a.amount))}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                    {(() => {
                       const log = logs[p.personId];
+                      const hasCredits = (data?.adjustments || []).some((a) => a.person_id === p.personId);
                       if (!log || log.loading) {
                         return <p className="text-[11px] text-black/40 flex items-center gap-1.5"><Loader2 className="h-3 w-3 animate-spin" /> Carregando...</p>;
                       }
@@ -277,6 +300,7 @@ export function POSStoreScaledGoals({ storeId, periodStart, periodEnd, periodLab
                       const ids = new Set(sellerIdsOf(p.personId));
                       const rows = log.rows.map((r) => ({ r, impact: revenueLogImpact(r, ids) }));
                       if (rows.length === 0) {
+                        if (hasCredits) return null;
                         return <p className="text-[11px] text-black/40">Nenhuma venda saiu ou mudou neste período.</p>;
                       }
                       return (

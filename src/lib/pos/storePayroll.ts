@@ -10,6 +10,27 @@ import {
   type PayrollScaleRow, type PayrollSeller, type PayrollStore, type PersonRow,
 } from "@/lib/pos/payroll";
 
+/** Crédito de meta lançado para uma pessoa da folha (pos_commission_adjustments). */
+export interface GoalAdjustment {
+  id: string;
+  person_id: string;
+  amount: number;
+  ref_date: string; // yyyy-MM-dd
+  reason: string;
+  sale_id: string | null;
+}
+
+/** Créditos de meta com ref_date dentro do período (uma leitura). Erro sobe para quem chamou. */
+export async function fetchGoalAdjustments(startDate: string, endDate: string): Promise<GoalAdjustment[]> {
+  const { data, error } = await (supabase as any).from("pos_commission_adjustments")
+    .select("id, person_id, amount, ref_date, reason, sale_id")
+    .gte("ref_date", startDate).lte("ref_date", endDate)
+    .order("ref_date", { ascending: false }).order("id")
+    .limit(1000);
+  if (error) throw error;
+  return (data || []).map((r: any) => ({ ...r, amount: Number(r.amount) })) as GoalAdjustment[];
+}
+
 export const GOALS_LOAD_ERROR = "Não foi possível carregar as metas. Tente de novo";
 
 export interface StorePayrollData {
@@ -23,17 +44,19 @@ export interface StorePayrollData {
   sales: PayrollSale[];
   eventOptOuts: { person_id: string; event_id: string }[];
   fixedTiers: PayrollFixedTier[];
+  /** Créditos de meta com data dentro do período. */
+  adjustments: GoalAdjustment[];
   result: PayrollResult;
 }
 
 /**
- * Busca tudo que o cálculo da folha precisa para o período (10 leituras em paralelo, uma vez).
+ * Busca tudo que o cálculo da folha precisa para o período (11 leituras em paralelo, uma vez).
  * Qualquer leitura que falhe derruba a carga inteira: número incompleto nunca vira faturamento menor.
  */
 export async function loadStorePayroll(start: Date, end: Date): Promise<StorePayrollData> {
   const startDate = format(start, "yyyy-MM-dd");
   const endDate = format(end, "yyyy-MM-dd");
-  const [storesRes, sellersRes, peopleRes, psRes, lpRes, scaleRes, goalsRes, sales, optOutRes, fixedRes] = await Promise.all([
+  const [storesRes, sellersRes, peopleRes, psRes, lpRes, scaleRes, goalsRes, sales, optOutRes, fixedRes, adjustments] = await Promise.all([
     supabase.from("pos_stores").select("id, name").eq("is_active", true).eq("is_simulation", false).order("name"),
     supabase.from("pos_sellers").select("id, name, store_id").eq("is_active", true),
     supabase.from("pos_commission_people").select("id, name, is_active, receives_all_lives, manual_goal_value"),
@@ -46,6 +69,7 @@ export async function loadStorePayroll(start: Date, end: Date): Promise<StorePay
     fetchCommissionSales({ startIso: start.toISOString(), endIso: end.toISOString(), select: PAYROLL_SALE_SELECT }),
     supabase.from("pos_commission_live_event_optouts").select("person_id, event_id"),
     supabase.from("pos_commission_person_fixed_tiers").select("person_id, achievement_percent, bonus_value"),
+    fetchGoalAdjustments(startDate, endDate),
   ]);
   for (const r of [storesRes, sellersRes, peopleRes, psRes, lpRes, scaleRes, goalsRes, optOutRes, fixedRes]) {
     if (r.error) throw r.error;
@@ -71,6 +95,7 @@ export async function loadStorePayroll(start: Date, end: Date): Promise<StorePay
       achievement_percent: Number(r.achievement_percent),
       bonus_value: Number(r.bonus_value),
     })),
+    adjustments,
   };
   return { ...data, result: computePayroll(data) };
 }

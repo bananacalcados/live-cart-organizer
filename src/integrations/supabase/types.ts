@@ -20446,6 +20446,48 @@ export type Database = {
         }
         Relationships: []
       }
+      pos_commission_adjustments: {
+        Row: {
+          amount: number
+          created_at: string
+          created_by: string | null
+          id: string
+          person_id: string
+          reason: string
+          ref_date: string
+          sale_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          person_id: string
+          reason: string
+          ref_date: string
+          sale_id?: string | null
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          person_id?: string
+          reason?: string
+          ref_date?: string
+          sale_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pos_commission_adjustments_person_id_fkey"
+            columns: ["person_id"]
+            isOneToOne: false
+            referencedRelation: "pos_commission_people"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       pos_commission_live_event_optouts: {
         Row: {
           created_at: string

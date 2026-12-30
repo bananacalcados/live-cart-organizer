@@ -173,6 +173,7 @@ export const CHANNEL_KEYS = [
   "live_perola",
   "live_centro",
   "live_all",
+  "ajuste",
 ] as const;
 export type ChannelKey = (typeof CHANNEL_KEYS)[number];
 
@@ -185,6 +186,7 @@ export const CHANNEL_LABELS: Record<ChannelKey, string> = {
   live_perola: "Live Pérola (cota)",
   live_centro: "Live Centro (cota)",
   live_all: "Todas as Lives",
+  ajuste: "Crédito de meta",
 };
 
 /** Meta escalonada de uma pessoa (um degrau da escala aplicado sobre a meta base 100%). */
@@ -363,10 +365,20 @@ interface ComputeInput {
   periodEntries?: PayrollPeriodEntry[];
   /** Bônus fixo por degrau. Só afeta quem tem degraus; os demais seguem a escala global. */
   fixedTiers?: PayrollFixedTier[];
+  /**
+   * Créditos de meta do período (pos_commission_adjustments). Somam só no total da pessoa,
+   * no canal "ajuste": nunca entram em faturamento de loja, de live nem na cota das outras.
+   */
+  adjustments?: PayrollAdjustment[];
+}
+
+export interface PayrollAdjustment {
+  person_id: string;
+  amount: number;
 }
 
 export function computePayroll(input: ComputeInput): PayrollResult {
-  const { sales, sellers, stores, people, peopleSellers, liveParticipants, scale, goals, eventOptOuts, periodEntries, fixedTiers } = input;
+  const { sales, sellers, stores, people, peopleSellers, liveParticipants, scale, goals, eventOptOuts, periodEntries, fixedTiers, adjustments } = input;
   const fixedByPerson = fixedTiersByPerson(fixedTiers);
 
   const storeKeyById = new Map<string, StoreKey>();
@@ -615,6 +627,14 @@ export function computePayroll(input: ComputeInput): PayrollResult {
     }
   }
   void liveTotalNet;
+
+  // 3b) Crédito de meta: só no total da pessoa, depois de todo o rateio de loja e de live.
+  for (const a of adjustments || []) {
+    const amount = Number(a.amount);
+    const row = rows.get(a.person_id);
+    if (!row || !Number.isFinite(amount) || amount === 0) continue;
+    row.channels.ajuste += amount;
+  }
 
   // 4) Total, meta, atingimento, comissão
   const goalByPerson = new Map<string, number>();

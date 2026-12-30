@@ -463,3 +463,67 @@ describe("computePayroll — bônus fixo por degrau (por pessoa)", () => {
     expect(run(13000, 1, only).gerente.commissionValue).toBe(800);
   });
 });
+
+describe("computePayroll — crédito de meta", () => {
+  const scale = [
+    { achievement_percent: 80, commission_percent: 1 },
+    { achievement_percent: 100, commission_percent: 2 },
+  ];
+  const sale = (id: string, seller: string, type: string, total: number) =>
+    ({ id, store_id: "st", seller_id: seller, sale_type: type, total, shipping_cost: 0, payment_details: null, subtotal: total, discount: 0 }) as any;
+  const base = {
+    sales: [sale("s1", "v1", "fisica", 9000), sale("s2", "v2", "fisica", 5000), sale("l1", "live", "live", 3000)],
+    sellers: [
+      { id: "v1", name: "Ana", store_id: "st" },
+      { id: "v2", name: "Bia", store_id: "st" },
+      { id: "live", name: "Live Shopping", store_id: "st" },
+    ],
+    stores: [{ id: "st", name: "Loja Pérola" }],
+    people: [
+      { id: "p1", name: "Ana", is_active: true, receives_all_lives: false, manual_goal_value: null },
+      { id: "p2", name: "Bia", is_active: true, receives_all_lives: false, manual_goal_value: null },
+    ],
+    peopleSellers: [{ person_id: "p1", seller_id: "v1" }, { person_id: "p2", seller_id: "v2" }],
+    liveParticipants: [{ person_id: "p1", store_id: "st" }, { person_id: "p2", store_id: "st" }],
+    scale,
+    goals: [{ seller_id: "v1", goal_value: 11000 }, { seller_id: "v2", goal_value: 11000 }],
+    eventOptOuts: [],
+  };
+  const person = (r: ReturnType<typeof computePayroll>, id: string) => r.people.find((p) => p.personId === id)!;
+
+  it("sem ajuste nada muda", () => {
+    const before = computePayroll(base);
+    expect(computePayroll({ ...base, adjustments: [] })).toEqual(before);
+    expect(person(before, "p1").channels.ajuste).toBe(0);
+    expect(person(before, "p1").total).toBe(10500); // 9000 + cota de live 1500
+    expect(person(before, "p1").commissionPct).toBe(1);
+  });
+
+  it("ajuste soma no total, no atingimento e pode mudar o degrau", () => {
+    const r = computePayroll({ ...base, adjustments: [{ person_id: "p1", amount: 500 }] });
+    const ana = person(r, "p1");
+    expect(ana.channels.ajuste).toBe(500);
+    expect(ana.total).toBe(11000);
+    expect(ana.achievementPct).toBe(100);
+    expect(ana.commissionPct).toBe(2);
+    expect(ana.commissionValue).toBe(220);
+    expect(ana.tiers.find((t) => t.achievementPercent === 100)!.reached).toBe(true);
+  });
+
+  it("não altera a cota de live das outras nem os totais de loja e de live", () => {
+    const before = computePayroll(base);
+    const r = computePayroll({ ...base, adjustments: [{ person_id: "p1", amount: 500 }] });
+    expect(person(r, "p2")).toEqual(person(before, "p2"));
+    expect(person(r, "p1").channels.live_perola).toBe(person(before, "p1").channels.live_perola);
+    expect(r.liveByStore).toEqual(before.liveByStore);
+    expect(r.liveTotalNet).toBe(before.liveTotalNet);
+  });
+
+  it("vários créditos da mesma pessoa somam; pessoa desconhecida é ignorada", () => {
+    const r = computePayroll({ ...base, adjustments: [
+      { person_id: "p1", amount: 153.33 }, { person_id: "p1", amount: 100 }, { person_id: "x", amount: 999 },
+    ] });
+    expect(person(r, "p1").channels.ajuste).toBeCloseTo(253.33, 2);
+    expect(r.people).toHaveLength(2);
+  });
+});
