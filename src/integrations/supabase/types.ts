@@ -24367,6 +24367,7 @@ export type Database = {
           linked_user_id: string | null
           name: string
           pin_code: string | null
+          same_as_id: string | null
           store_id: string | null
           tiny_seller_id: string | null
           updated_at: string
@@ -24382,6 +24383,7 @@ export type Database = {
           linked_user_id?: string | null
           name: string
           pin_code?: string | null
+          same_as_id?: string | null
           store_id?: string | null
           tiny_seller_id?: string | null
           updated_at?: string
@@ -24396,12 +24398,20 @@ export type Database = {
           linked_user_id?: string | null
           name?: string
           pin_code?: string | null
+          same_as_id?: string | null
           store_id?: string | null
           tiny_seller_id?: string | null
           updated_at?: string
           whatsapp_phone?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "pos_sellers_same_as_id_fkey"
+            columns: ["same_as_id"]
+            isOneToOne: false
+            referencedRelation: "pos_sellers"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "pos_sellers_store_id_fkey"
             columns: ["store_id"]

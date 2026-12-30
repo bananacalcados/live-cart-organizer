@@ -85,10 +85,16 @@ export function ExpOrderEditDialog({ order, storeId, open, onOpenChange, onSaved
         .eq("store_id", sellerStoreId)
         .eq("is_active", true)
         .order("name");
-      if (!cancelled) setSellers((data as any) || []);
+      let list = ((data as any) || []) as { id: string; name: string }[];
+      // A venda pode estar na ficha principal da vendedora, que é de outra loja: mostra o nome em vez de campo vazio.
+      if (order.seller_id && !list.some((x) => x.id === order.seller_id)) {
+        const { data: current } = await supabase.from("pos_sellers").select("id, name").eq("id", order.seller_id).maybeSingle();
+        if (current) list = [...list, current as any];
+      }
+      if (!cancelled) setSellers(list);
     })();
     return () => { cancelled = true; };
-  }, [open, storeId, (order as any).store_id]);
+  }, [open, storeId, (order as any).store_id, order.seller_id]);
 
 
   useEffect(() => {
