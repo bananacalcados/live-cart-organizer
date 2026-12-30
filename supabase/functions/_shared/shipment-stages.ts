@@ -9,6 +9,10 @@ export type PublicEvent = {
   detail?: string;
   city?: string;
   state?: string;
+  /** Observação da loja em texto puro (só em atualização manual). */
+  note?: string;
+  /** Linha lançada pela equipe: a página mostra "Atualizado pela loja". */
+  manual?: boolean;
   at: string;
 };
 
@@ -181,6 +185,20 @@ export function sanitize(text: string): string {
   let out = String(text || '');
   for (const w of CARRIER_WORDS) {
     out = out.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '');
+  }
+  return out.replace(/\s{2,}/g, ' ').replace(/\s+([,.])/g, '$1').trim();
+}
+
+/**
+ * Mesmo filtro, para texto digitado pela equipe (observação e cidade das atualizações manuais):
+ * tira o nome da transportadora só quando é a palavra inteira, para não estragar "pacote",
+ * "Pacajus" ou "tênis azul". A tradução dos eventos reais continua usando `sanitize`.
+ */
+export function sanitizeTyped(text: string): string {
+  let out = String(text || '');
+  for (const w of CARRIER_WORDS) {
+    const word = w === 'azul' ? 'azul (?:cargo|express)' : w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, 'giu'), '');
   }
   return out.replace(/\s{2,}/g, ' ').replace(/\s+([,.])/g, '$1').trim();
 }

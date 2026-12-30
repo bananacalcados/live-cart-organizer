@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 
-type Ev = { title: string; detail?: string; city: string; state: string; at: string };
+type Ev = { title: string; detail?: string; city?: string; state?: string; at: string; note?: string; manual?: boolean };
 type DeliveryEstimate = {
   kind: 'estimated' | 'confirmed';
   start: string;
@@ -230,9 +230,13 @@ export default function PublicTracking() {
                 <div className="min-w-0">
                   <p className={`text-sm font-semibold ${i === 0 ? 'text-primary' : 'text-foreground'}`}>{e.title}</p>
                   {e.detail && <p className="text-sm text-muted-foreground">{e.detail}</p>}
+                  {e.note && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-foreground">{e.note}</p>}
                   <p className="text-xs text-muted-foreground mt-1">
-                    {e.city}/{e.state} — {fmt(e.at)}
+                    {[e.city ? (e.state ? `${e.city}/${e.state}` : e.city) : '', fmt(e.at)].filter(Boolean).join(' — ')}
                   </p>
+                  {e.manual && (
+                    <span className="mt-1 inline-block rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">Atualizado pela loja</span>
+                  )}
                 </div>
               </li>
             ))}

@@ -2,8 +2,6 @@ import { withAccessLog } from "../_shared/withAccessLog.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
 import {
   DEFAULT_STAGE_CONFIG,
-  INCIDENT_LABEL,
-  IncidentType,
   POST_SHIPPED_STEPS,
   PICKUP_LABEL,
   PublicEvent,
@@ -16,9 +14,10 @@ import {
   autoStage,
   clampStageConfig,
   naturalTime,
-  sanitize,
+  sanitizeTyped,
   stageTimes,
 } from '../_shared/shipment-stages.ts';
+import { manualUpdatePublic, manualUpdatesOf } from '../_shared/shipment-manual-updates.ts';
 import { publicRealTrackingEvents } from '../_shared/shipment-origin-event.ts';
 import {
   fetchFrenetEvents,
@@ -337,20 +336,11 @@ Deno.serve(withAccessLog("shipment-tracking-public", async (req) => {
       // Entra na data em que foi marcado; se depois disso chegou movimentação
       // real, ela fica por cima e o aviso permanece no histórico.
       // Pode haver vários avisos; o formato antigo (aviso único) segue aceito.
-      const listed = Array.isArray(sim.incidents) ? (sim.incidents as any[]) : [];
-      const manual = listed.length
-        ? listed
-        : sim.incident_type ? [{ type: sim.incident_type, at: sim.incident_at }] : [];
-      for (const item of manual) {
-        const incident = INCIDENT_LABEL[String(item?.type || '') as IncidentType];
-        if (!incident) continue;
-        const when = new Date((item?.at as string) || now);
-        const t = Number.isNaN(when.getTime()) ? now.getTime() : when.getTime();
-        events.push({
-          title: incident.title,
-          detail: incident.detail,
-          at: new Date(Math.min(t, now.getTime())).toISOString(),
-        });
+      // Cada atualização vira uma linha "Atualizado pela loja", com cidade/UF e observação quando houver.
+      // Só tipo, data, lugar, motivo e observação saem daqui: autor e histórico ficam com a equipe.
+      for (const item of manualUpdatesOf(sim)) {
+        const line = manualUpdatePublic(item, now, sanitizeTyped);
+        if (line) events.push(line);
       }
 
       // Nunca mostramos entrega por conta própria: só quando o evento real diz.

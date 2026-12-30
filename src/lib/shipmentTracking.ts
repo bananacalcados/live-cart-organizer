@@ -1,4 +1,22 @@
 import { supabase } from '@/integrations/supabase/client';
+import {
+  MANUAL_UPDATE_TYPES,
+  manualUpdatePublic,
+  type DeliveryAttemptReason,
+  type ManualPublicEvent,
+  type ManualUpdateType,
+} from '../../supabase/functions/_shared/shipment-manual-updates';
+import { sanitizeTyped } from '../../supabase/functions/_shared/shipment-stages';
+
+export {
+  BR_STATES,
+  DELIVERY_ATTEMPT_REASONS,
+  MANUAL_NOTE_MAX,
+  MANUAL_UPDATE_TYPES,
+  SHIPPED_METHODS,
+  manualPlace,
+} from '../../supabase/functions/_shared/shipment-manual-updates';
+export type { DeliveryAttemptReason, ManualPublicEvent, ManualUpdateType };
 
 /** Etapas públicas mostradas ao cliente. */
 export type ShipmentStage = 'em_separacao' | 'separado' | 'embalado' | 'enviado' | 'entregue';
@@ -48,13 +66,9 @@ export async function getPublicTrackingCode(saleId: string): Promise<string | nu
 }
 
 /** Avisos manuais que a equipe pode exibir no acompanhamento do cliente. */
-export type IncidentType =
-  | 'extraviado'
-  | 'atraso_rota'
-  | 'cancelado'
-  | 'greve_correios'
-  | 'conferencia_endereco';
+export type IncidentType = ManualUpdateType;
 
+/** Os cinco avisos antigos (a tela nova usa MANUAL_UPDATE_TYPES). */
 export const INCIDENT_OPTIONS: { value: IncidentType; label: string }[] = [
   { value: 'extraviado', label: 'Extraviado' },
   { value: 'atraso_rota', label: 'Atraso na rota' },
@@ -63,16 +77,21 @@ export const INCIDENT_OPTIONS: { value: IncidentType; label: string }[] = [
   { value: 'conferencia_endereco', label: 'Conferência de endereço' },
 ];
 
-export type ShipmentIncident = { id: string; type: IncidentType; at: string };
+export type ShipmentIncident = { id: string; type: IncidentType; at: string; city?: string; state?: string | null; note?: string; reason?: string };
 
-const VALID_INCIDENTS = new Set(INCIDENT_OPTIONS.map((o) => o.value));
+const VALID_INCIDENTS = new Set<string>(Object.keys(MANUAL_UPDATE_TYPES));
 
 /** Lista de avisos do registro, aceitando o formato antigo de aviso único. */
 export function normalizeIncidents(row: { incidents?: unknown; incident_type?: string | null; incident_at?: string | null }): ShipmentIncident[] {
   const list = Array.isArray(row.incidents) ? (row.incidents as any[]) : [];
   const out = list
     .filter((i) => i && VALID_INCIDENTS.has(i.type) && i.at)
-    .map((i) => ({ id: String(i.id || `${i.type}-${i.at}`), type: i.type as IncidentType, at: String(i.at) }));
+    .map((i) => ({
+      id: String(i.id || `${i.type}-${i.at}`), type: i.type as IncidentType, at: String(i.at),
+      ...(i.city ? { city: String(i.city), state: i.state ? String(i.state) : null } : {}),
+      ...(i.note ? { note: String(i.note) } : {}),
+      ...(i.reason ? { reason: String(i.reason) } : {}),
+    }));
   if (!out.length && row.incident_type && VALID_INCIDENTS.has(row.incident_type as IncidentType)) {
     out.push({ id: `legacy-${row.incident_type}`, type: row.incident_type as IncidentType, at: row.incident_at || new Date().toISOString() });
   }
@@ -87,16 +106,6 @@ export function buildShipmentIncidentsPatch(incidents: ShipmentIncident[]) {
   const sorted = [...incidents].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
   const last = sorted[sorted.length - 1];
   return { incidents: sorted, incident_type: last?.type ?? null, incident_at: last?.at ?? null };
-}
-
-/** Substitui a lista de avisos do acompanhamento sem alterar o rastreio. */
-export async function saveShipmentIncidents(saleId: string, incidents: ShipmentIncident[]): Promise<ShipmentIncident[]> {
-  const row = await resolveShipmentRow(saleId);
-  if (!row?.id) throw new Error('Acompanhamento não encontrado');
-  const patch = buildShipmentIncidentsPatch(incidents);
-  const { error } = await supabase.from('shipment_simulations').update(patch as any).eq('id', row.id);
-  if (error) throw new Error(error.message);
-  return patch.incidents;
 }
 
 export type ShipmentTrackingInfo = {
@@ -153,21 +162,6 @@ export async function getShipmentTracking(saleId: string): Promise<ShipmentTrack
   };
 }
 
-/** Marca, remove ou muda a data do aviso sem alterar nenhum dado do rastreio. */
-export async function setShipmentIncident(
-  saleId: string,
-  type: IncidentType | null,
-  incidentAt?: string,
-): Promise<void> {
-  const row = await resolveShipmentRow(saleId);
-  if (!row?.id) return;
-  const { error } = await supabase
-    .from('shipment_simulations')
-    .update(buildShipmentIncidentPatch(type, incidentAt) as any)
-    .eq('id', row.id);
-  if (error) throw new Error(error.message);
-}
-
 /**
  * Registra o código real da transportadora no acompanhamento do pedido.
  * Ao fazer isso, todas as etapas anteriores são dadas como concluídas e o
@@ -216,4 +210,119 @@ export async function attachRealTracking(params: {
       } as any)
       .eq('id', row.id);
   }
+}
+
+/* ───────── Atualizações manuais do acompanhamento (chat do PDV) ───────── */
+
+/** Uma atualização lançada pela equipe. Autor e horários só existem para a equipe. */
+export type ManualUpdate = {
+  id: string;
+  type: ManualUpdateType;
+  at: string;
+  city?: string | null;
+  state?: string | null;
+  reason?: DeliveryAttemptReason | null;
+  note?: string | null;
+  created_by_name?: string | null;
+  created_at?: string | null;
+  updated_by_name?: string | null;
+  updated_at?: string | null;
+};
+
+export type ManualUpdateLog = {
+  id: string;
+  item_id: string | null;
+  action: 'criou' | 'editou' | 'apagou' | 'confirmou_saida';
+  actor_name: string;
+  at: string;
+  type: string | null;
+  city: string | null;
+  method: string | null;
+};
+
+export type ShipmentManualState = {
+  shipment_id: string;
+  tracking_code: string | null;
+  real_tracking_code: string | null;
+  fulfillment: string | null;
+  has_code: boolean;
+  cancelled: boolean;
+  confirmed: boolean;
+  /** Pedido saiu da loja: tem código real de rastreio ou a equipe confirmou a saída. */
+  released: boolean;
+  block_reason: 'cancelada' | 'sem_saida' | null;
+  shipped_confirmation: { method: string; by_name: string; at: string } | null;
+  updates: ManualUpdate[];
+  cities: { city: string; state: string | null }[];
+  log: ManualUpdateLog[];
+};
+
+export type ManualUpdateForm = {
+  id?: string;
+  type: ManualUpdateType;
+  at: string;
+  city?: string;
+  state?: string;
+  reason?: DeliveryAttemptReason | '';
+  note?: string;
+};
+
+type ManualAction = 'get' | 'add' | 'edit' | 'delete' | 'confirm_shipped';
+
+/**
+ * Única porta de leitura e gravação das atualizações: o servidor confere login, tipo, data,
+ * textos e a regra de saída, e mexe em UM item por vez (ninguém apaga o lançamento do outro).
+ */
+export async function shipmentManualAction(
+  saleId: string,
+  action: ManualAction,
+  payload: Record<string, unknown> = {},
+): Promise<ShipmentManualState | null> {
+  const { data, error } = await supabase.rpc('shipment_manual_update' as any, {
+    p_sale_id: saleId,
+    p_action: action,
+    p_payload: payload,
+  } as any);
+  if (error) throw new Error(error.message || 'Não foi possível salvar a atualização');
+  const state = (data as unknown as ShipmentManualState | null) ?? null;
+  if (state) state.updates = (state.updates || []).filter((u) => u && MANUAL_UPDATE_TYPES[u.type]);
+  return state;
+}
+
+/** Tipos que a pessoa pode escolher agora: os de "pedido já saiu" só com a saída comprovada. */
+export function availableManualTypes(released: boolean, keepType?: ManualUpdateType | null): ManualUpdateType[] {
+  return (Object.keys(MANUAL_UPDATE_TYPES) as ManualUpdateType[]).filter(
+    (type) => MANUAL_UPDATE_TYPES[type].group === 'geral' || released || type === keepType,
+  );
+}
+
+/** O que impede salvar, na ordem em que a pessoa preenche; `null` quando está tudo certo. */
+export function manualFormProblem(form: ManualUpdateForm, released: boolean, now = new Date(), keepType?: ManualUpdateType | null): string | null {
+  const def = MANUAL_UPDATE_TYPES[form.type];
+  if (!def) return 'Escolha o tipo da atualização';
+  if (def.group === 'saiu' && !released && form.type !== keepType) return 'Esse tipo só vale para pedido que já saiu da loja';
+  if (form.type === 'tentativa_entrega' && !form.reason) return 'Escolha o motivo da tentativa sem sucesso';
+  if (def.cityRequired && !String(form.city || '').trim()) return 'Informe a cidade por onde o pedido passou';
+  const date = new Date(form.at);
+  if (!form.at || Number.isNaN(date.getTime())) return 'Informe a data e a hora';
+  if (date.getTime() > now.getTime()) return 'A data não pode estar no futuro';
+  if (String(form.note || '').trim().length > 300) return 'A observação pode ter no máximo 300 letras';
+  return null;
+}
+
+/** Como a cliente vai ver: mesmo texto e mesmo filtro que a página pública usa. */
+export function manualUpdatePreview(form: ManualUpdateForm, released: boolean, now = new Date()): ManualPublicEvent | null {
+  const date = new Date(form.at);
+  return manualUpdatePublic(
+    {
+      type: form.type,
+      at: Number.isNaN(date.getTime()) ? now.toISOString() : date.toISOString(),
+      city: released ? form.city : '',
+      state: released ? form.state : '',
+      reason: form.reason,
+      note: form.note,
+    },
+    now,
+    sanitizeTyped,
+  );
 }

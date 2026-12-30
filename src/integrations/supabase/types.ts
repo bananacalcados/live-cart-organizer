@@ -28748,6 +28748,51 @@ export type Database = {
         }
         Relationships: []
       }
+      shipment_manual_update_log: {
+        Row: {
+          action: string
+          actor_id: string | null
+          actor_name: string
+          after: Json | null
+          at: string
+          before: Json | null
+          id: string
+          item_id: string | null
+          shipment_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor_id?: string | null
+          actor_name: string
+          after?: Json | null
+          at?: string
+          before?: Json | null
+          id?: string
+          item_id?: string | null
+          shipment_id: string
+        }
+        Update: {
+          action?: string
+          actor_id?: string | null
+          actor_name?: string
+          after?: Json | null
+          at?: string
+          before?: Json | null
+          id?: string
+          item_id?: string | null
+          shipment_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shipment_manual_update_log_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
+            referencedRelation: "shipment_simulations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       shipment_simulations: {
         Row: {
           created_at: string
@@ -28780,6 +28825,7 @@ export type Database = {
           real_service_code: string | null
           real_tracking_code: string | null
           sale_id: string | null
+          shipped_confirmation: Json | null
           stage: string
           stage_days: Json | null
           stage_history: NonNullable<Json>
@@ -28822,6 +28868,7 @@ export type Database = {
           real_service_code?: string | null
           real_tracking_code?: string | null
           sale_id?: string | null
+          shipped_confirmation?: Json | null
           stage?: string
           stage_days?: Json | null
           stage_history?: NonNullable<Json>
@@ -28863,6 +28910,7 @@ export type Database = {
           real_service_code?: string | null
           real_tracking_code?: string | null
           sale_id?: string | null
+          shipped_confirmation?: Json | null
           stage?: string
           stage_days?: Json | null
           stage_history?: NonNullable<Json>
@@ -35919,6 +35967,16 @@ export type Database = {
         }
         Returns: number
       }
+      _shipment_incidents_sorted: { Args: { p: Json }; Returns: Json }
+      _shipment_manual_gate: {
+        Args: { p_sale_id: string; p_shipment_id: string }
+        Returns: Json
+      }
+      _shipment_manual_state: {
+        Args: { p_sale_id: string; p_shipment_id: string }
+        Returns: Json
+      }
+      _shipment_ts: { Args: { p: string }; Returns: string }
       _support_agency_actor_name: { Args: { p_uid: string }; Returns: string }
       _support_auto_customer_key: { Args: { p_phone: string }; Returns: string }
       _support_hold_to_team: {
@@ -41321,6 +41379,10 @@ export type Database = {
       }
       shipment_delivery_range: {
         Args: { p_base: string; p_days: string }
+        Returns: Json
+      }
+      shipment_manual_update: {
+        Args: { p_action: string; p_payload?: Json; p_sale_id: string }
         Returns: Json
       }
       shipment_normalize_tracking: {

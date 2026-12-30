@@ -3739,6 +3739,20 @@
       "when": 1798649146021,
       "tag": "0533_campanha_tamanho_ajustes_da_revisao",
       "breakpoints": true
+    },
+    {
+      "idx": 534,
+      "version": "7",
+      "when": 1798649520460,
+      "tag": "0534_shipment_manual_updates",
+      "breakpoints": true
+    },
+    {
+      "idx": 535,
+      "version": "7",
+      "when": 1798649846967,
+      "tag": "0535_shipment_manual_updates_team_access",
+      "breakpoints": true
     }
   ]
 }
