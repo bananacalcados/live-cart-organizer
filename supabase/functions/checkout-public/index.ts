@@ -10,6 +10,7 @@ import { guardPurchaseRequest } from '../_shared/purchase-ban.ts';
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { saveMetaAttribution } from "../_shared/meta-attribution-memory.ts";
+import { checkoutCustomerFromSale, checkoutCustomerSalePatch, loadPosSaleProgression, posSaleTotalWithShipping } from "../_shared/pos-checkout-customer.ts";
 
 const ALLOWED_ORIGINS = [
   "https://www.bananacalcados.com.br",
@@ -217,16 +218,27 @@ serve(withAccessLog("checkout-public", async (req) => {
           clean.payment_details = { ...prev, ...(clean.payment_details as Record<string, unknown>) };
         }
         // Fase 4: venda paga não muda; total/status nunca vêm do navegador.
-        const { data: cur } = await supabase.from("pos_sales").select("status, subtotal, discount_amount, payment_details").eq("id", saleId).maybeSingle();
+        // A coluna real é `discount`; `discount_amount` não existe e fazia toda
+        // gravação progressiva responder 404 antes de salvar os dados da cliente.
+        const { data: cur, error: curError } = await loadPosSaleProgression(supabase, saleId);
+        if (curError) return json({ error: curError.message }, 500);
         if (!cur) return json({ error: "not found" }, 404);
         if (["paid", "completed", "cancelled"].includes(String(cur.status))) return json({ error: "sale locked" }, 409);
         const shipChanged = clean.payment_details && (clean.payment_details as any).shipping_amount !== undefined
           && Number((clean.payment_details as any).shipping_amount) !== Number(((cur.payment_details || {}) as any).shipping_amount);
         if (shipChanged) {
-          const { data: its } = await supabase.from("pos_sale_items").select("unit_price, quantity").eq("sale_id", saleId);
-          const sub = (its || []).reduce((a: number, i: any) => a + Number(i.unit_price) * Number(i.quantity), 0);
-          const ship = Math.max(0, Number((clean.payment_details as any).shipping_amount) || 0);
-          clean.total = Math.round((sub - Number(cur.discount_amount || 0) + ship) * 100) / 100;
+          const { data: its, error: itemsError } = await supabase.from("pos_sale_items").select("unit_price, quantity").eq("sale_id", saleId);
+          if (itemsError) return json({ error: itemsError.message }, 500);
+          clean.total = posSaleTotalWithShipping(cur, its || [], (clean.payment_details as any).shipping_amount);
+        }
+        if (clean.payment_details && typeof clean.payment_details === "object") {
+          const customer = checkoutCustomerFromSale({
+            customer_name: clean.customer_name,
+            customer_phone: clean.customer_phone,
+            payment_details: clean.payment_details,
+            shipping_address: clean.shipping_address,
+          });
+          Object.assign(clean, checkoutCustomerSalePatch(customer));
         }
         let q = supabase.from("pos_sales").update(clean).eq("id", saleId).not("status", "in", "(paid,completed,cancelled)");
         if (isUuid(storeId)) q = q.eq("store_id", storeId);

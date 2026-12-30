@@ -9,6 +9,7 @@ import { isChargebackNotification, rawDataId, syncMpChargeback } from "../_share
 import { type Decision, exactAmountOk, posAmountOk, expectedOrderAmounts, flagReview, isStrictMode, logVerification, observeSignature, orderAmountOk, requestIp, securityEvent } from "../_shared/webhook-verification.ts";
 import { applyMercadoPagoOrderPayment } from "../_shared/mercadopago-order-payment.ts";
 import { processDeletedMercadoPagoPayment } from "../_shared/orphan-payment.ts";
+import { persistPosCheckoutCustomer } from "../_shared/pos-checkout-customer.ts";
 
 // REGRA DE NEGÓCIO (NÃO REATIVAR SEM AUTORIZAÇÃO DO USUÁRIO):
 // Criação automática de pedidos na Shopify está DESABILITADA em TODAS as situações.
@@ -500,7 +501,7 @@ async function handleMercadoPago(req: Request, supabase: any, supabaseUrl: strin
     // Try pos_sales — same .filter() approach
     const { data: sales, error: saleSearchErr } = await supabase
       .from("pos_sales")
-        .select("id, status, store_id, total, customer_name, customer_phone, payment_details, payment_method")
+        .select("id, status, store_id, total, customer_id, customer_name, customer_phone, customer_cpf, customer_email, customer_cep, customer_city, customer_state, shipping_address, payment_details, payment_method")
       .filter("mercadopago_payment_id", "eq", mpIdStr)
       .limit(1);
     if (saleSearchErr) console.error("[mercadopago] sale search error:", saleSearchErr);
@@ -565,6 +566,13 @@ async function handleMercadoPago(req: Request, supabase: any, supabaseUrl: strin
       } else {
         console.log(`[mercadopago] pos_sale ${sale.id} marked as paid via webhook`);
         updated = true;
+        // A cliente pode fechar a página logo após pagar. O webhook espelha os
+        // dados já salvos no checkout para a ficha, sem alterar valor ou status.
+        try {
+          await persistPosCheckoutCustomer(supabase, sale);
+        } catch (customerError) {
+          console.error(`[mercadopago] pos_sale ${sale.id} paga; falha ao espelhar cadastro:`, customerError);
+        }
         // Tiny order creation is now MANUAL ONLY (via the "Enviar/Reenviar ao Tiny" button).
       }
     } else {
