@@ -131,3 +131,16 @@ describe("ofertas por tamanho — fotos no WhatsApp", () => {
     expect(offerWindowOpen(null, now)).toBe(false);
   });
 });
+
+import { isExplicitOfferOptOut } from "../../supabase/functions/_shared/size-offer";
+
+describe("botão negativo da campanha", () => {
+  it("só pedido explícito de sair descadastra; 'não, obrigado' é só não querer desta vez", () => {
+    expect(isExplicitOfferOptOut("PARAR")).toBe(true);
+    expect(isExplicitOfferOptOut("Não quero mais receber")).toBe(true);
+    expect(isExplicitOfferOptOut("Parar de receber")).toBe(true);
+    expect(isExplicitOfferOptOut("Nao, obrigado")).toBe(false);
+    expect(isExplicitOfferOptOut("Não quero receber")).toBe(false);
+    expect(isExplicitOfferOptOut("")).toBe(false);
+  });
+});

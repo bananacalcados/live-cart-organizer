@@ -24,6 +24,8 @@ import { isRevenuePaid, orderNetValue } from "@/lib/eventRevenue";
 import { LiveLaneSection } from "@/components/events/LiveLaneSection";
 import { LiveOrderIntentCards, useLiveOrderIntents } from "@/components/events/LiveOrderIntentLane";
 import { isPresenterMessage } from "@/lib/presenterAlerts";
+import { LivePaceBanner } from "@/components/events/LivePaceBanner";
+import { useLivePace } from "@/hooks/useLivePace";
 import { cleanPresenterHandle, selectPresenterCurrentOrder, type PresenterCommentOrder } from "@/lib/presenterCommentSummaries";
 
 const PRESENTER_ORDER_COLUMNS =
@@ -104,6 +106,8 @@ export default function PresenterDashboard() {
     [orders],
   );
   const orderIntents = useLiveOrderIntents(eventId, orderHandles, { keepWithOrder: true, paidHandles });
+  // Aviso de troca de produto: usa os comentários e pedidos que o painel já recebe; sem consulta repetida.
+  const pace = useLivePace(eventId, orderIntents.comments, orders);
 
   const suffix8 = (p?: string | null) => {
     const d = (p || "").replace(/\D/g, "");
@@ -667,6 +671,8 @@ export default function PresenterDashboard() {
         </div>
       )}
 
+      {eventId && <LivePaceBanner eventId={eventId} pace={pace} />}
+
       {/* Produtos em exibição — acima dos comentários */}
       {eventId && (
         <Card className="mb-6 bg-muted-foreground/5 border-muted-foreground/15">
@@ -674,7 +680,7 @@ export default function PresenterDashboard() {
             <h2 className="text-lg font-bold mb-3 flex items-center gap-2">
               <Package className="h-5 w-5 text-primary" /> Produtos da live
             </h2>
-            <LiveShownProductsPanel eventId={eventId} showAvailablePairs />
+            <LiveShownProductsPanel eventId={eventId} showAvailablePairs onCurrentChange={pace.onCurrentChange} />
           </CardContent>
         </Card>
       )}

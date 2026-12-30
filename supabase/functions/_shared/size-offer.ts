@@ -127,6 +127,12 @@ export function classifyOfferButton(text: unknown, payload: unknown): "quero" | 
   return null;
 }
 
+/** Pedido explícito de sair da lista: descadastra mesmo quando o botão negativo da campanha é só "pular esta vez". */
+export function isExplicitOfferOptOut(text: unknown): boolean {
+  const v = norm(text);
+  return v === "parar" || v === "parar de receber" || v === "nao quero mais receber" || v === "sair" || v === "descadastrar";
+}
+
 /** Link da vitrine do número da cliente, com o código de rastreio do disparo quando houver. */
 export function offerVitrineUrl(slug: string, size: string | null, code?: string | null): string {
   const q = new URLSearchParams();

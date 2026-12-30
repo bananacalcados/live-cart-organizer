@@ -3753,6 +3753,20 @@
       "when": 1798649846967,
       "tag": "0535_shipment_manual_updates_team_access",
       "breakpoints": true
+    },
+    {
+      "idx": 536,
+      "version": "7",
+      "when": 1798650913225,
+      "tag": "0536_live_pace_model_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 537,
+      "version": "7",
+      "when": 1798651294049,
+      "tag": "0537_campanha_tamanho_decisoes_tarde",
+      "breakpoints": true
     }
   ]
 }

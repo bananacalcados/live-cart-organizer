@@ -1,4 +1,5 @@
 import { LiveShownProductsPanel } from "@/components/events/LiveShownProductsPanel";
+import { LivePaceSummary } from "@/components/events/LivePaceSummary";
 import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card } from "@/components/ui/card";
@@ -129,7 +130,11 @@ export function EventInnerDashboard({ eventId }: Props) {
         <TabsTrigger value="dashboard">Resumo do evento</TabsTrigger>
         <TabsTrigger value="overlay">Overlay da Live</TabsTrigger>
         <TabsTrigger value="shown">Produtos em exibição</TabsTrigger>
+        <TabsTrigger value="pace">Ritmo da apresentação</TabsTrigger>
       </TabsList>
+      <TabsContent value="pace">
+        <LivePaceSummary key={eventId} eventId={eventId} />
+      </TabsContent>
       <TabsContent value="overlay">
         <LiveOverlayControl key={eventId} eventId={eventId} />
       </TabsContent>

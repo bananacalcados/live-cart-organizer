@@ -10,7 +10,7 @@ import { requireStaffOrInternal } from "../_shared/staff-or-internal.ts";
 import { internalCallHeaders } from "../_shared/requireAuth.ts";
 import { phoneKey } from "../_shared/blocked-guard.ts";
 import { registerOptOut } from "../_shared/opt-out.ts";
-import { classifyOfferButton, classifyOfferText, launchPhotosClosing, offerLinkMessage, offerPhotoCaption, offerPhotosClosing, offerVitrineUrl, offerWindowOpen } from "../_shared/size-offer.ts";
+import { classifyOfferButton, classifyOfferText, isExplicitOfferOptOut, launchPhotosClosing, offerLinkMessage, offerPhotoCaption, offerPhotosClosing, offerVitrineUrl, offerWindowOpen } from "../_shared/size-offer.ts";
 
 const Body = z.object({
   phone: z.string().min(8).max(30),
@@ -79,7 +79,11 @@ Deno.serve(withAccessLog("campanha-oferta-botao", async (req) => {
     const { data: claim, error } = await sb.rpc("campanha_oferta_botao_claim", { p_phone: phone, p_kind: kind, p_message_id: message_id });
     if (error) throw error;
     const c = (claim || {}) as any;
-    if (c.action !== "send_link" && c.action !== "opt_out") return json({ ok: true, handled: false, reason: c.reason || "sem_acao" });
+    if (c.action !== "send_link" && c.action !== "opt_out" && c.action !== "skip") return json({ ok: true, handled: false, reason: c.reason || "sem_acao" });
+    // "Não quis desta vez": só fica registrado (o servidor já marcou). Ela segue no rodízio normal e nenhuma mensagem sai.
+    // Pedido explícito de sair continua descadastrando, como o PARAR.
+    if (c.action === "skip" && !isExplicitOfferOptOut(text)) return json({ ok: true, handled: true, action: "skip", is_test: !!c.is_test });
+    if (c.action === "skip") c.action = "opt_out";
 
     const headers = { ...(await internalCallHeaders()), "Content-Type": "application/json" };
     const send = async (body: Record<string, unknown>) => {

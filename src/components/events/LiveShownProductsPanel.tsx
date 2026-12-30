@@ -118,7 +118,11 @@ async function currentUserName(): Promise<string> {
   return (u?.user_metadata?.full_name || u?.user_metadata?.name || u?.email || "Equipe") as string;
 }
 
-export function LiveShownProductsPanel({ eventId, compact = false, showAvailablePairs = false }: { eventId: string; compact?: boolean; showAvailablePairs?: boolean }) {
+export function LiveShownProductsPanel({ eventId, compact = false, showAvailablePairs = false, onCurrentChange }: {
+  eventId: string; compact?: boolean; showAvailablePairs?: boolean;
+  /** Painel da apresentadora: recebe o código no ar a cada mudança (alimenta o relógio por modelo). */
+  onCurrentChange?: (code: string | null) => void;
+}) {
   const pairRows = usePresenterAvailablePairs(eventId, showAvailablePairs);
   const pairsByCode = useMemo(() => new Map(pairRows.map((row) => [row.code,
     new Map(row.sizes.map((item) => [item.size.trim().toLocaleUpperCase("pt-BR"), item.available_pairs]))])), [pairRows]);
@@ -146,6 +150,15 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
   const imageCache = useRef(new Map<string, string | null>());
   const { promos } = useEventPromotions(eventId);
   const activePromos = promos.filter((promo) => promo.is_active);
+
+  const currentCode = loading ? undefined : rows.find((row) => row.is_current)?.code ?? null;
+  useEffect(() => {
+    if (currentCode !== undefined) onCurrentChange?.(currentCode);
+  }, [currentCode, onCurrentChange]);
+  // Marcado fora do painel da apresentadora: registra o período do modelo assim mesmo (nunca atrapalha a marcação).
+  const trackPace = () => {
+    if (!onCurrentChange) void db.rpc("live_pace_sync", { p_event_id: eventId }).then(() => undefined, () => undefined);
+  };
 
   const source = useLiveProductSource();
   const erpMode = source === "erp";
@@ -335,6 +348,7 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
     setBusy(null);
     if (error) { toast.error("Não foi possível apresentar: " + error.message); return; }
     toast.success(`${row.code} no overlay`);
+    trackPace();
     load();
   };
 
@@ -344,6 +358,7 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
     setBusy(null);
     if (error) { toast.error("Não foi possível parar: " + error.message); return; }
     toast.success(`${row.code} saiu do overlay e continua na lista`);
+    trackPace();
     load();
   };
 

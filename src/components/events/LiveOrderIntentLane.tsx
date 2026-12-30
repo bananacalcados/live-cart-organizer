@@ -205,7 +205,7 @@ export function useLiveOrderIntents(
     [eventId, load],
   );
 
-  return { cards, loading, reload: load, dismiss };
+  return { cards, loading, reload: load, dismiss, comments };
 }
 
 interface Props {

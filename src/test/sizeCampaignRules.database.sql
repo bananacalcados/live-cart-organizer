@@ -12,6 +12,9 @@ CREATE TABLE meta_template_category_alerts(id uuid DEFAULT gen_random_uuid(), te
 DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role; END IF; END $$;
 \ir sizeCampaignRules.migration.sql
 \ir sizeCampaignRulesReview.migration.sql
+ALTER TABLE campanha_oferta_snapshot ADD COLUMN IF NOT EXISTS entradas_balanco_30d numeric, ADD COLUMN IF NOT EXISTS entradas_internas_30d numeric;
+CREATE TABLE IF NOT EXISTS pos_stock_adjustments(id uuid DEFAULT gen_random_uuid(), product_id uuid, created_at timestamptz DEFAULT now());
+\ir sizeCampaignDecisions.migration.sql
 
 DO $$ DECLARE adm text := 'aaaaaaaa-1111-4000-8000-000000000001'; inst uuid := '99999999-0000-4000-8000-000000000001';
  loja uuid := '1c08a9d8-fc12-4657-8ecf-d442f0c0e9f2'; hoje date := current_date; dow integer := extract(dow FROM current_date)::integer;
@@ -63,9 +66,26 @@ BEGIN
    (hoje, now(), 'f0f0f0f0-0000-4000-8000-000000000015', loja, 120, NULL, NULL, 0, true, '36', 'VELHO', 'Preto', now() - interval '40 days', 5),
    (hoje, now(), 'f0f0f0f0-0000-4000-8000-000000000016', loja, 90, NULL, NULL, 0, true, '36', 'INT', 'Azul', now() - interval '3 days', 0);
  IF EXISTS (SELECT 1 FROM campanha_tamanho_execucoes) THEN RAISE EXCEPTION 'com tudo desligado a foto do dia executou alguma coisa'; END IF;
+ -- Entrada lançada como BALANÇO: BAL é a primeira entrada do produto (vira lançamento); BALV já tinha movimento antigo em outra loja
+ -- (só foi recontado); BALI veio junto com movimentação interna. Número 38 para não mexer nos outros casos.
+ INSERT INTO products_master(id, sku_root) VALUES ('dddddddd-0000-4000-8000-0000000000b1', 'BAL'), ('dddddddd-0000-4000-8000-0000000000b2', 'BALV'), ('dddddddd-0000-4000-8000-0000000000b3', 'BALI');
+ INSERT INTO product_color_photos SELECT m.id, 'geral', 'https://fotos.servidorbanana.com/' || m.sku_root || '.webp', 'https://fotos.servidorbanana.com/' || m.sku_root || '.jpg', NULL, 1, now()
+   FROM products_master m WHERE m.sku_root IN ('BAL', 'BALV', 'BALI');
+ INSERT INTO pos_products(id, store_id, name, sku, barcode, parent_sku, color, size, price, cost_price, stock, is_active) VALUES
+   ('f0f0f0f0-0000-4000-8000-0000000000b1', loja, 'Bota BAL', 'BAL38', 'BAL38', 'BAL', 'Preto', '38', 210, 90, 2, true),
+   ('f0f0f0f0-0000-4000-8000-0000000000b2', loja, 'Bota BALV', 'BALV38', 'BALV38', 'BALV', 'Preto', '38', 210, 90, 2, true),
+   ('f0f0f0f0-0000-4000-8000-0000000000b3', loja, 'Bota BALI', 'BALI38', 'BALI38', 'BALI', 'Preto', '38', 210, 90, 2, true),
+   ('f0f0f0f0-0000-4000-8000-0000000000b4', gen_random_uuid(), 'Bota BALV', 'BALV38c', 'BALV38c', 'BALV', ' preto ', '38', 210, 90, 0, true);
+ INSERT INTO pos_stock_adjustments(product_id, created_at) VALUES ('f0f0f0f0-0000-4000-8000-0000000000b4', now() - interval '80 days'),
+   ('f0f0f0f0-0000-4000-8000-0000000000b1', now() - interval '6 days');
+ INSERT INTO campanha_oferta_snapshot(snapshot_date, lido_em, product_id, store_id, preco_cheio, regra_aplicada, pares_em_oferta, tem_foto, tamanho,
+   parent_sku, cor, primeira_evidencia_em, entradas_reposicao_30d, entradas_balanco_30d, entradas_internas_30d) VALUES
+   (hoje, now(), 'f0f0f0f0-0000-4000-8000-0000000000b1', loja, 210, NULL, 0, true, '38', 'BAL', 'Preto', now() - interval '6 days', 0, 2, 0),
+   (hoje, now(), 'f0f0f0f0-0000-4000-8000-0000000000b2', loja, 210, NULL, 0, true, '38', 'BALV', 'Preto', now() - interval '6 days', 0, 2, 0),
+   (hoje, now(), 'f0f0f0f0-0000-4000-8000-0000000000b3', loja, 210, NULL, 0, true, '38', 'BALI', 'Preto', now() - interval '6 days', 0, 2, 1);
 
  -- Lançamento = primeira chegada REAL nos últimos 15 dias: LA, LB, LC. Modelo velho e chegada só interna ficam fora.
- IF (SELECT array_agg(DISTINCT l.modelo ORDER BY l.modelo) FROM campanha_lancamento_itens(NULL, 15) l) <> ARRAY['LA','LB','LC'] THEN
+ IF (SELECT array_agg(DISTINCT l.modelo ORDER BY l.modelo) FROM campanha_lancamento_itens(NULL, 15) l) <> ARRAY['BAL','LA','LB','LC'] THEN
    RAISE EXCEPTION 'lançamentos errados: %', (SELECT array_agg(DISTINCT l.modelo) FROM campanha_lancamento_itens(NULL, 15) l); END IF;
  IF (SELECT count(*) FROM campanha_lancamento_itens('36', 7)) <> 1 OR (SELECT preco FROM campanha_lancamento_itens('37', 15)) <> 200 THEN RAISE EXCEPTION 'janela ou preço cheio do lançamento'; END IF;
 
@@ -244,7 +264,13 @@ BEGIN
  IF NOT campanha_oferta_foto_quero('wamid.foto1', 'wamid.resp1') OR campanha_oferta_foto_quero('wamid.foto1', 'wamid.resp2') OR campanha_oferta_foto_quero('wamid.nada', 'x') THEN RAISE EXCEPTION 'EU QUERO na foto'; END IF;
  -- "não quero" configurado vira descadastro (a função de borda grava o descadastro real)
  j := campanha_oferta_botao_claim('5533977770005', 'nao_quero', 'wamid.n1');
- IF j->>'action' <> 'opt_out' THEN RAISE EXCEPTION 'recusa: %', j; END IF;
+ -- Padrão novo: o botão negativo só registra "não quis desta vez" (não descadastra) e a cliente segue no rodízio.
+ IF j->>'action' <> 'skip' OR (SELECT nao_quero_at FROM campanha_oferta_publico WHERE id = (j->>'member_id')::uuid) IS NULL
+    OR (SELECT DISTINCT botao_recusa_efeito FROM campanha_tamanho_rotinas) <> 'pular' THEN RAISE EXCEPTION 'recusa devia pular esta vez: %', j; END IF;
+ -- Campanha que escolher "descadastrar" continua descadastrando.
+ UPDATE campanha_tamanho_rotinas SET botao_recusa_efeito = 'descadastrar';
+ IF campanha_oferta_botao_claim('5533977770005', 'nao_quero', 'wamid.n2')->>'action' <> 'opt_out' THEN RAISE EXCEPTION 'recusa com descadastro escolhido'; END IF;
+ UPDATE campanha_tamanho_rotinas SET botao_recusa_efeito = 'pular';
 
  -- 9) Fotos de oferta: só aprovado, não repete em 60 dias e o que ela nunca viu vem primeiro.
  PERFORM campanha_tamanho_op('aprovar', '{"assunto":"oferta","modelos":["MB"]}', 'claude');
@@ -294,8 +320,9 @@ BEGIN
  -- 12) Revisão: barrar no meio do envio preserva quem já recebeu; morna não fica presa na alternância; teste de lançamento funciona.
  DELETE FROM campanha_tamanho_execucoes; DELETE FROM campanha_oferta_fotos; DELETE FROM campanha_oferta_publico; DELETE FROM dispatch_recipients;
  PERFORM campanha_tamanho_op('salvar', jsonb_build_object('nome', 'Ofertas B', 'calendario', jsonb_build_object(dow::text, '["36","37"]'::jsonb), 'whatsapp_number_id', inst,
-   'template_name', 'outro_modelo', 'template_category', 'UTILITY', 'template_components', comps, 'variables_config', vars_num, 'ao_aceitar', 'fotos'), 'claude');
+   'template_name', 'outro_modelo', 'template_category', 'UTILITY', 'template_components', comps, 'variables_config', vars_num, 'ao_aceitar', 'fotos', 'botao_recusa_efeito', 'descadastrar'), 'claude');
  SELECT id INTO ro FROM campanha_tamanho_rotinas WHERE nome = 'Ofertas B';
+ IF (SELECT botao_recusa_efeito FROM campanha_tamanho_rotinas WHERE id = ro) <> 'descadastrar' THEN RAISE EXCEPTION 'salvar não guardou o efeito do botão negativo'; END IF;
  UPDATE campanha_tamanho_rotinas SET ativa = true, controle = false, proxima_data = hoje WHERE id = ro;
  UPDATE campanha_tamanho_rotinas SET ativa = false WHERE id NOT IN (ro, rl);
  -- Cli 4 quente e Cli 6 morna receberam OFERTA há 20 dias; lançamento ligado no 36; morna não pode receber lançamento.

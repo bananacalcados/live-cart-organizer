@@ -32,18 +32,18 @@ interface Campaign {
   intervalo_dias: number; hora: number; minuto: number; dias_semana: number[]; max_clientes: number; acumula: "ate_10" | "nao"; controle: boolean;
   ativa: boolean; proxima_execucao: string | null; historico: Run[];
   ao_aceitar?: "link" | "fotos"; fotos_qtd?: number; fotos_repetir_dias?: number;
-  assunto?: "oferta" | "lancamento"; calendario?: SizeCalendar | null; intervalo_cliente_dias?: number; botao_aceita?: string | null; botao_recusa?: string | null;
+  assunto?: "oferta" | "lancamento"; calendario?: SizeCalendar | null; intervalo_cliente_dias?: number; botao_aceita?: string | null; botao_recusa?: string | null; botao_recusa_efeito?: "pular" | "descadastrar" | null;
   bloqueio_motivo?: string | null; link_ver_todos?: string | null;
 }
 interface Form {
   id: string | null; nome: string; tamanhos: string[]; whatsapp_number_id: string; template_name: string; intervalo_dias: string; horario: string;
   dias_semana: number[]; max_clientes: string; acumula: "ate_10" | "nao"; controle: boolean; header_media_url: string;
   ao_aceitar: "link" | "fotos"; fotos_qtd: string; fotos_repetir_dias: string;
-  assunto: "oferta" | "lancamento"; calendario: SizeCalendar; intervalo_cliente_dias: string; botao_aceita: string; botao_recusa: string; link_ver_todos: string;
+  assunto: "oferta" | "lancamento"; calendario: SizeCalendar; intervalo_cliente_dias: string; botao_aceita: string; botao_recusa: string; botao_recusa_efeito: "pular" | "descadastrar"; link_ver_todos: string;
 }
 // Padrões das campanhas novas (30/12): 8h, 1 mensagem por cliente a cada 15 dias, grupo de comparação ligado, produto não repete por 60 dias.
 const EMPTY: Form = { id: null, nome: "", tamanhos: [], whatsapp_number_id: "", template_name: "", intervalo_dias: "7", horario: "08:00", dias_semana: [1, 2, 3, 4, 5], max_clientes: "200", acumula: "ate_10", controle: true, header_media_url: "", ao_aceitar: "link", fotos_qtd: "6", fotos_repetir_dias: "60",
-  assunto: "oferta", calendario: {}, intervalo_cliente_dias: "15", botao_aceita: "", botao_recusa: "", link_ver_todos: "" };
+  assunto: "oferta", calendario: {}, intervalo_cliente_dias: "15", botao_aceita: "", botao_recusa: "", botao_recusa_efeito: "pular", link_ver_todos: "" };
 // Rascunho pronto da primeira campanha (pedido do Matthews em 17/12): só preenche o formulário; nada é salvo nem enviado sem ele clicar.
 const DRAFT_34 = {
   nome: "Ofertas número 34", tamanho: "34", instancia: "Meta Centro", template: "confirma_liv",
@@ -137,7 +137,7 @@ export function SizeCampaignPanel() {
       assunto: c.assunto === "lancamento" ? "lancamento" : "oferta",
       // Campanha antiga (um bloco de números): aparece na grade com os mesmos números em todos os dias dela.
       calendario: cleanCalendar(c.calendario && Object.keys(c.calendario).length ? c.calendario : calendarFromLegacy(c.dias_semana, c.tamanhos)),
-      intervalo_cliente_dias: String(c.intervalo_cliente_dias ?? 15), botao_aceita: c.botao_aceita || "", botao_recusa: c.botao_recusa || "", link_ver_todos: c.link_ver_todos || "",
+      intervalo_cliente_dias: String(c.intervalo_cliente_dias ?? 15), botao_aceita: c.botao_aceita || "", botao_recusa: c.botao_recusa || "", botao_recusa_efeito: c.botao_recusa_efeito === "descadastrar" ? "descadastrar" : "pular", link_ver_todos: c.link_ver_todos || "",
     });
     setChoices(choicesFromConfig(templateSlots(c.template_components), c.variables_config, c.slug));
   };
@@ -166,7 +166,7 @@ export function SizeCampaignPanel() {
     const fotosQtd = Number(form.fotos_qtd), fotosDias = Number(form.fotos_repetir_dias), cliDias = Number(form.intervalo_cliente_dias);
     if (fotos && (!(fotosQtd >= 1 && fotosQtd <= 10) || !(fotosDias >= 1 && fotosDias <= 365))) { toast.error("Fotos: de 1 a 10 por cliente, e de 1 a 365 dias para repetir um produto."); return; }
     if (!(cliDias >= 1 && cliDias <= 90)) { toast.error("O intervalo por cliente fica entre 1 e 90 dias."); return; }
-    if (slots.quickReplies.length >= 2 && form.botao_aceita && form.botao_aceita === form.botao_recusa) { toast.error("O botão que aceita e o que descadastra precisam ser diferentes."); return; }
+    if (slots.quickReplies.length >= 2 && form.botao_aceita && form.botao_aceita === form.botao_recusa) { toast.error("O botão que aceita e o botão negativo precisam ser diferentes."); return; }
     const [h, m] = form.horario.split(":").map(Number);
     setBusy(true);
     const { error } = await db.rpc("campanha_tamanho_salvar", { p: {
@@ -175,8 +175,9 @@ export function SizeCampaignPanel() {
       variables_config: buildVariablesConfig(slots, choices), header_media_url: form.header_media_url.trim() || null,
       intervalo_cliente_dias: cliDias, hora: h, minuto: m || 0, max_clientes: Number(form.max_clientes),
       acumula: form.acumula, controle: form.controle,
-      // Sem escolha na tela vale a ordem da mensagem: 1º botão aceita, 2º descadastra.
+      // Sem escolha na tela vale a ordem da mensagem: 1º botão aceita, 2º é o negativo (por padrão só pula esta vez).
       botao_aceita: form.botao_aceita || slots.quickReplies[0] || null, botao_recusa: form.botao_recusa || slots.quickReplies[1] || null,
+      botao_recusa_efeito: form.botao_recusa_efeito,
       ao_aceitar: fotos ? "fotos" : "link", ...(fotos ? { fotos_qtd: fotosQtd, fotos_repetir_dias: fotosDias } : {}),
       ...(form.assunto === "lancamento" ? { link_ver_todos: form.link_ver_todos.trim() || null } : {}),
     } });
@@ -465,11 +466,22 @@ export function SizeCampaignPanel() {
                         </Select>
                       </div>
                       <div className="space-y-1">
-                        <Label>Botão que descadastra (igual a responder PARAR)</Label>
+                        <Label>Botão negativo</Label>
                         <Select value={form.botao_recusa || slots.quickReplies[1]} onValueChange={(v) => set({ botao_recusa: v })}>
-                          <SelectTrigger aria-label="Botão que descadastra"><SelectValue /></SelectTrigger>
+                          <SelectTrigger aria-label="Botão negativo"><SelectValue /></SelectTrigger>
                           <SelectContent>{slots.quickReplies.map((b) => <SelectItem key={b} value={b}>{b}</SelectItem>)}</SelectContent>
                         </Select>
+                      </div>
+                      <div className="space-y-1 sm:col-span-2">
+                        <Label>O que o botão negativo faz</Label>
+                        <Select value={form.botao_recusa_efeito} onValueChange={(v) => set({ botao_recusa_efeito: v as "pular" | "descadastrar" })}>
+                          <SelectTrigger aria-label="O que o botão negativo faz"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="pular">Pula só esta vez (ela continua no rodízio)</SelectItem>
+                            <SelectItem value="descadastrar">Descadastra (igual a responder PARAR)</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <p className="text-muted-foreground">Quem responder PARAR é descadastrada de qualquer forma.</p>
                       </div>
                     </div>
                   )}

@@ -3780,6 +3780,7 @@ export type Database = {
           bloqueio_motivo: string | null
           botao_aceita: string | null
           botao_recusa: string | null
+          botao_recusa_efeito: string
           calendario: Json | null
           controle: boolean
           created_at: string
@@ -3821,6 +3822,7 @@ export type Database = {
           bloqueio_motivo?: string | null
           botao_aceita?: string | null
           botao_recusa?: string | null
+          botao_recusa_efeito?: string
           calendario?: Json | null
           controle?: boolean
           created_at?: string
@@ -3861,6 +3863,7 @@ export type Database = {
           bloqueio_motivo?: string | null
           botao_aceita?: string | null
           botao_recusa?: string | null
+          botao_recusa_efeito?: string
           calendario?: Json | null
           controle?: boolean
           created_at?: string
@@ -15824,6 +15827,43 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      live_model_sessions: {
+        Row: {
+          alerts: NonNullable<Json>
+          codes: string[]
+          created_at: string
+          ended_at: string | null
+          event_id: string
+          id: string
+          master_id: string
+          model_name: string | null
+          started_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          alerts?: NonNullable<Json>
+          codes?: string[]
+          created_at?: string
+          ended_at?: string | null
+          event_id: string
+          id?: string
+          master_id: string
+          model_name?: string | null
+          started_at: string
+        }
+        Update: {
+          alerts?: NonNullable<Json>
+          codes?: string[]
+          created_at?: string
+          ended_at?: string | null
+          event_id?: string
+          id?: string
+          master_id?: string
+          model_name?: string | null
+          started_at?: string
+        }
+        Relationships: []
       }
       live_order_intent_dismissals: {
         Row: {
@@ -35889,6 +35929,22 @@ export type Database = {
       _live_exc_same: { Args: { p_new: Json; p_old: Json }; Returns: boolean }
       _live_item_key: { Args: { p_item: Json }; Returns: string }
       _live_item_qty: { Args: { p_item: Json }; Returns: number }
+      _live_model_info: {
+        Args: { p_event_id: string; p_master: string }
+        Returns: Json
+      }
+      _live_model_signals: {
+        Args: {
+          p_event_id: string
+          p_from: string
+          p_master: string
+          p_to: string
+        }
+        Returns: {
+          at: string
+          kind: string
+        }[]
+      }
       _live_no_restock_codes: {
         Args: { p_codes: string[]; p_event_id: string }
         Returns: {
@@ -35900,6 +35956,8 @@ export type Database = {
         Args: { p_list: Json; p_phone: string; p_source: string }
         Returns: Json
       }
+      _live_pace_config: { Args: Record<PropertyKey, never>; Returns: Json }
+      _live_pace_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
       _live_presenter_pairs: {
         Args: {
           p_codes: string[]
@@ -39609,10 +39667,26 @@ export type Database = {
         Args: { _key: string; _limit: number; _window_seconds: number }
         Returns: boolean
       }
+      live_model_lookup: {
+        Args: { p_event_id: string; p_query: string }
+        Returns: Json
+      }
       live_order_product_quantity: {
         Args: { p_products: Json }
         Returns: number
       }
+      live_pace_alert: {
+        Args: {
+          p_kind: string
+          p_level: string
+          p_minutes: number
+          p_ref?: string
+          p_session_id: string
+        }
+        Returns: boolean
+      }
+      live_pace_summary: { Args: { p_event_id: string }; Returns: Json }
+      live_pace_sync: { Args: { p_event_id: string }; Returns: Json }
       live_presenter_available_pairs: {
         Args: { p_event_id: string; p_limit?: number; p_offset?: number }
         Returns: {
