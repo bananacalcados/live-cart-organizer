@@ -68,14 +68,27 @@ export function ExpOrderEditDialog({ order, storeId, open, onOpenChange, onSaved
       .eq("id", storeId)
       .maybeSingle()
       .then(({ data }) => setOnlineOnlyStore(isOnlineOnlyStore((data as any)?.name)));
-    supabase
-      .from("pos_sellers")
-      .select("id, name")
-      .eq("store_id", storeId)
-      .eq("is_active", true)
-      .order("name")
-      .then(({ data }) => setSellers((data as any) || []));
-  }, [open, storeId]);
+    // A vendedora tem de ser da loja DA VENDA, não da loja de quem está com a Expedição aberta:
+    // com "todas as lojas", uma venda da Pérola recebia a homônima do Centro e sumia da tela de pedidos.
+    // Venda da loja Site/Live não tem equipe própria e segue com a lista da loja aberta, como sempre.
+    let cancelled = false;
+    (async () => {
+      let sellerStoreId = storeId;
+      const saleStoreId = (order as any).store_id as string | undefined;
+      if (saleStoreId && saleStoreId !== storeId) {
+        const { data: saleStore } = await supabase.from("pos_stores").select("name").eq("id", saleStoreId).maybeSingle();
+        if (saleStore && !isOnlineOnlyStore((saleStore as any).name)) sellerStoreId = saleStoreId;
+      }
+      const { data } = await supabase
+        .from("pos_sellers")
+        .select("id, name")
+        .eq("store_id", sellerStoreId)
+        .eq("is_active", true)
+        .order("name");
+      if (!cancelled) setSellers((data as any) || []);
+    })();
+    return () => { cancelled = true; };
+  }, [open, storeId, (order as any).store_id]);
 
 
   useEffect(() => {

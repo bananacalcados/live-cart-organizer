@@ -642,10 +642,11 @@ export function POSSaleDetailDialog({ sale, onClose, customer, items, sellerName
     if (!selectedSellerId || !sale) return;
     setSavingSeller(true);
     try {
-      await supabase
+      const { error } = await supabase
         .from('pos_sales')
         .update({ seller_id: selectedSellerId } as any)
         .eq('id', sale.id);
+      if (error) throw error;
       const newName = sellers?.find(s => s.id === selectedSellerId)?.name;
       toast.success(`Vendedora alterada para ${newName}`);
       setEditingSeller(false);

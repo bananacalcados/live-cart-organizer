@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   DollarSign, ShoppingCart, Tag, Users, TrendingUp,
   Package, Loader2, RefreshCw, BarChart3, Send, RotateCcw,
@@ -116,6 +116,10 @@ export function POSDailySales({ storeId }: Props) {
   const [sales, setSales] = useState<SaleSummary[]>([]);
   const [saleItems, setSaleItems] = useState<SaleItem[]>([]);
   const [sellers, setSellers] = useState<{ id: string; name: string }[]>([]);
+  // Vendedoras de outra loja que aparecem nas vendas desta tela (ex.: venda da Pérola no nome de alguém do Centro):
+  // só o nome, para a venda nunca aparecer "sem vendedora" quando tem uma. A lista de escolha continua sendo a da loja.
+  const [otherSellers, setOtherSellers] = useState<{ id: string; name: string }[]>([]);
+  const askedSellerIds = useRef<Set<string>>(new Set());
   const [customers, setCustomers] = useState<Map<string, CustomerInfo>>(new Map());
   const [goals, setGoals] = useState<GoalInfo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -213,6 +217,24 @@ export function POSDailySales({ storeId }: Props) {
       console.error("Error enriching sales with phone:", e);
     }
   };
+
+  const sellerNameOf = (id: string | null | undefined) =>
+    id ? (sellers.find((x) => x.id === id) || otherSellers.find((x) => x.id === id))?.name : undefined;
+
+  useEffect(() => {
+    const known = new Set(sellers.map((x) => x.id));
+    const missing = [...new Set([...sales, ...globalResults].map((x) => x.seller_id).filter(Boolean) as string[])]
+      .filter((id) => !known.has(id) && !askedSellerIds.current.has(id));
+    if (missing.length === 0) return;
+    missing.forEach((id) => askedSellerIds.current.add(id));
+    let cancelled = false;
+    supabase.from("pos_sellers").select("id, name").in("id", missing.slice(0, 200)).then(({ data, error }) => {
+      if (error) { missing.forEach((id) => askedSellerIds.current.delete(id)); return; }
+      if (cancelled || !data?.length) return;
+      setOtherSellers((prev) => [...prev, ...data.filter((d) => !prev.some((x) => x.id === d.id))]);
+    });
+    return () => { cancelled = true; };
+  }, [sales, globalResults, sellers]);
 
   const loadData = async () => {
     setLoading(true);
@@ -575,7 +597,7 @@ export function POSDailySales({ storeId }: Props) {
   const sellerStatsMap = new Map<string, SellerStats>();
   for (const sale of completedSales) {
     const sellerId = sale.seller_id || "sem-vendedor";
-    const sellerName = sellers.find((s) => s.id === sellerId)?.name || "Sem vendedor";
+    const sellerName = sellerNameOf(sellerId) || "Sem vendedor";
     const existing = sellerStatsMap.get(sellerId) || { name: sellerName, count: 0, total: 0, totalItems: 0, avgItemsPerSale: 0, sellerId };
     existing.count += 1;
     existing.total += sale.total || 0;
@@ -715,7 +737,7 @@ export function POSDailySales({ storeId }: Props) {
   }
 
   const renderSaleCard = (sale: SaleSummary, itemsSource: SaleItem[] = saleItems, customerSource: Map<string, CustomerInfo> = customers) => {
-    const sellerName = sellers.find((s) => s.id === sale.seller_id)?.name;
+    const sellerName = sellerNameOf(sale.seller_id);
     const time = new Date(sale.created_at);
     const custName = sale.customer_name || (sale.customer_id ? customerSource.get(sale.customer_id)?.name : null);
     const checkoutStep = sale.checkout_step;
@@ -1176,7 +1198,7 @@ export function POSDailySales({ storeId }: Props) {
             {(() => {
               const sourceSales = showGlobalResults ? globalResults : salesForStatusFilter;
               const presentIds = new Set(sourceSales.map(s => s.seller_id || 'sem-vendedor'));
-              const options = sellers.filter(s => presentIds.has(s.id));
+              const options = [...sellers, ...otherSellers].filter(s => presentIds.has(s.id));
               const hasNoSeller = presentIds.has('sem-vendedor');
               if (options.length === 0 && !hasNoSeller) return null;
               return (
@@ -1323,7 +1345,7 @@ export function POSDailySales({ storeId }: Props) {
         showLabelOnOpen={labelOnOpen}
         customer={detailCustomer}
         items={detailItems}
-        sellerName={isTinyOnlyDetail && tinySellerName ? tinySellerName : (selectedSale ? sellers.find(s => s.id === selectedSale.seller_id)?.name || null : null)}
+        sellerName={isTinyOnlyDetail && tinySellerName ? tinySellerName : (selectedSale ? sellerNameOf(selectedSale.seller_id) || null : null)}
         sellers={sellers}
         onResend={!isTinyOnlyDetail ? resendToTiny : undefined}
         resending={resending === selectedSale?.id}
