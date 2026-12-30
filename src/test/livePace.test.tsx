@@ -1,14 +1,16 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  DEFAULT_PACE_CONFIG, colorsForSize, commentOrdersModel, fewSizesWarning, modelSizes, normalizePaceConfig, orderHasModel, paceModelName, paceStatus,
-  type PaceModel,
+  DEFAULT_PACE_CONFIG, activeMismatch, colorsForSize, commentMentionsOtherCode, commentOrdersModel, countPaceOrders, fewSizesWarning, mismatchMessage, modelSizes,
+  normalizePaceConfig, orderHasModel, paceModelName, paceStatus,
+  type PaceMismatch, type PaceModel,
 } from "@/lib/livePace";
 import { LivePaceBanner } from "@/components/events/LivePaceBanner";
 import type { LivePace } from "@/hooks/useLivePace";
 
 const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...args: unknown[]) => rpc(...args) } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const MIN = 60_000;
 const t0 = Date.parse("2026-12-30T20:00:00.000Z");
@@ -56,7 +58,8 @@ describe("aviso de troca de produto (relógio por modelo)", () => {
     expect(status(30, [], normalizePaceConfig({ enabled: false })).level).toBe("none");
   });
   it("ligado por padrão, sem som, e o vermelho nunca vem antes do amarelo", () => {
-    expect(normalizePaceConfig(null)).toEqual({ enabled: true, no_order_yellow: 4, no_order_red: 6, stalled_yellow: 6, stalled_red: 10, min_sizes: 4, sound: false });
+    expect(normalizePaceConfig(null)).toEqual({ enabled: true, no_order_yellow: 4, no_order_red: 6, stalled_yellow: 6, stalled_red: 10, min_sizes: 4, sound: false, grace_after_switch: 3, mismatch_window: 3, mismatch_min: 2 });
+    expect(normalizePaceConfig({ grace_after_switch: 0, mismatch_min: 99 })).toMatchObject({ grace_after_switch: 0, mismatch_min: 2 });
     expect(normalizePaceConfig({ no_order_yellow: 8, no_order_red: 5, stalled_yellow: "x" })).toMatchObject({ no_order_yellow: 8, no_order_red: 8, stalled_yellow: 6 });
   });
 });
@@ -81,6 +84,38 @@ describe("sinal de pedido do modelo", () => {
     expect(orderHasModel([{ id: "gid://shopify/Product/1112-gid://shopify/ProductVariant/9" }], model)).toBe(false);
     expect(orderHasModel([{ id: "x", erp_master_id: "m2" }], model)).toBe(false);
     expect(orderHasModel(null, model)).toBe(false);
+  });
+  it("produto sem numeração (bolsa, acessório): só o código já vale; calçado continua exigindo número", () => {
+    expect(commentOrdersModel("B165 7898", ["B165", "B166"], false)).toBe(true);
+    expect(commentOrdersModel("quero a b 166", ["B165", "B166"], false)).toBe(true);
+    expect(commentOrdersModel("que bolsa linda", ["B165", "B166"], false)).toBe(false);
+    expect(commentOrdersModel("B165 7898", ["B165", "B166"])).toBe(false);
+  });
+  it("comentário + carrinho da mesma cliente contam um pedido; clientes diferentes e sinais sem cliente contam cada um", () => {
+    expect(countPaceOrders([{ at: 1, who: "ana" }, { at: 2, who: "ana" }, { at: 3, who: "bia" }, { at: 4, who: "" }, { at: 5 }])).toBe(4);
+    expect(status(3, [t0 + MIN, t0 + 2 * MIN]).orders).toBe(2);
+    expect(paceStatus({ startedAt: t0, signals: [t0 + MIN, t0 + 2 * MIN], now: t0 + 3 * MIN, config: DEFAULT_PACE_CONFIG, modelName: "x", orders: 1 }).orders).toBe(1);
+  });
+});
+
+describe("aviso de marcação errada", () => {
+  const mm: PaceMismatch = { master_id: "m9", name: "TENIS SAMBA ADIDAS LISO 02", code: "T233", count: 2, last_at: new Date(t0).toISOString(),
+    expires_at: new Date(t0 + 3 * MIN).toISOString(), can_mark: true, marked_name: "BG50666 Bolsa Yves Saint Laurent Grande" };
+  it("comentário com código que não é do modelo no ar pede conferência; código do modelo ou comentário comum não", () => {
+    expect(commentMentionsOtherCode("T233 35 7622", ["B165", "B166"])).toBe(true);
+    expect(commentMentionsOtherCode("B165 7898", ["B165", "B166"])).toBe(false);
+    expect(commentMentionsOtherCode("mostra samba", ["B165"])).toBe(false);
+    expect(commentMentionsOtherCode("T233 35", [])).toBe(true); // nada marcado
+  });
+  it("vale enquanto os pedidos são recentes e some ao marcar o modelo pedido", () => {
+    expect(activeMismatch(mm, t0 + MIN, "m1")).toBe(mm);
+    expect(activeMismatch(mm, t0 + 3 * MIN, "m1")).toBeNull();
+    expect(activeMismatch(mm, t0 + MIN, "m9")).toBeNull();
+    expect(activeMismatch(null, t0, "m1")).toBeNull();
+  });
+  it("texto diz o que estão pedindo e o que está marcado", () => {
+    expect(mismatchMessage(mm)).toBe("Estão pedindo o T233 (TENIS SAMBA ADIDAS LISO 02) e o marcado é Bolsa Yves Saint Laurent Grande. Marque o produto certo.");
+    expect(mismatchMessage({ ...mm, marked_name: null })).toBe("Estão pedindo o T233 (TENIS SAMBA ADIDAS LISO 02) e não há produto marcado. Marque o produto certo.");
   });
 });
 
@@ -109,6 +144,7 @@ describe("faixa no painel da apresentadora", () => {
   const pace = (minutesIn: number, signals: number[] = [], current = model.codes[1]): LivePace => ({
     config: DEFAULT_PACE_CONFIG, session: { id: "s1", master_id: "m1", started_at: new Date(t0).toISOString(), codes: ["T280", "T281"] },
     model, modelName: "Tênis 530", currentColor: current, status: status(minutesIn, signals), onCurrentChange: () => undefined,
+    mismatch: null, markOnAir: async () => null, reloadKey: 0,
   });
   beforeEach(() => rpc.mockReset());
 
@@ -147,6 +183,21 @@ describe("faixa no painel da apresentadora", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Número 36: 1 cor" }));
     expect(screen.getByRole("list", { name: "Cores no número 36" })).toHaveTextContent("S100");
     expect(screen.getByRole("button", { name: /Voltar para o modelo no ar/ })).toBeInTheDocument();
+  });
+  it("marcação errada: mostra o aviso com botão para marcar o código pedido e esconde o amarelo/vermelho", async () => {
+    const markOnAir = vi.fn(async () => null);
+    const mismatch: PaceMismatch = { master_id: "m9", name: "Samba Liso", code: "T233", count: 3, last_at: "", expires_at: "", can_mark: true, marked_name: "Tênis 530" };
+    const view = render(<LivePaceBanner eventId="e1" pace={{ ...pace(7), status: { ...status(7), level: "none", message: null }, mismatch, markOnAir }} />);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Estão pedindo o T233 (Samba Liso) e o marcado é Tênis 530. Marque o produto certo.");
+    expect(alert).toHaveTextContent("3 pedidos");
+    expect(screen.queryByText(/sem pedido/)).not.toBeInTheDocument();
+    fireEvent.click(within(alert).getByRole("button", { name: "Marcar T233 no ar" }));
+    await waitFor(() => expect(markOnAir).toHaveBeenCalledWith("T233"));
+    // produto que a marcação manual não aceita: aviso sem botão
+    view.rerender(<LivePaceBanner eventId="e1" pace={{ ...pace(7), mismatch: { ...mismatch, can_mark: false, marked_name: null }, markOnAir }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("não há produto marcado");
+    expect(screen.queryByRole("button", { name: /Marcar T233/ })).not.toBeInTheDocument();
   });
   it("sem produto no ar a faixa fica quieta e o botão continua disponível", () => {
     render(<LivePaceBanner eventId="e1" pace={{ ...pace(1), session: null, model: null, status: null, currentColor: null }} />);

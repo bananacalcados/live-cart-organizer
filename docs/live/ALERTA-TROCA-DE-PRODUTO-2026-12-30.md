@@ -36,7 +36,7 @@ Aba **"Ritmo da apresentação"** na tela do evento (só leitura, uma consulta a
 
 ## Testes
 - Banco descartável: `nix shell nixpkgs#postgresql_16 -c bash src/test/runLiveShownReappear.sh livePace.database.sql`.
-- Vitest: `src/test/livePace.test.tsx` (17) e `src/test/useLivePace.test.tsx` (4).
+- Vitest: `src/test/livePace.test.tsx` (23) e `src/test/useLivePace.test.tsx` (8).
 - Conferido com dados reais só em leitura: grade do modelo T279/T280.
 - **Não testado:** o painel aberto no navegador durante uma live. Nenhum pedido ou comentário de teste foi criado.
 
@@ -51,6 +51,24 @@ Aba **"Ritmo da apresentação"** na tela do evento (só leitura, uma consulta a
 ## Limites conhecidos
 - O comentário é reconhecido na tela pela mesma regra do servidor (letra + 3 dígitos e número de 33 a 44); um comentário que o servidor aceitaria por outro caminho pode não zerar o aviso na hora, mas o pedido criado zera.
 - Números com par vêm do estoque da loja de onde a live vende; não descontam carrinho ainda não pago.
+
+## Correção de 30/12 à noite (aprovada pelo Matthews)
+Medido na live de 30/12: 25 carrinhos criados desde a primeira marcação e o painel mostrava 4, porque só contava pedido do modelo marcado e a marcação ficou errada ou vazia boa parte da live.
+
+1. **Total = todos os pedidos da live**, separados em "do produto no ar" e "de outros produtos / sem produto marcado". A tabela ganhou a coluna "Fora da marcação" e uma linha para cada modelo que recebeu pedido sem ter sido marcado (tempo no ar "—", etiqueta "não foi marcado"). Um pedido = uma cliente pedindo um modelo: comentário e carrinho da mesma cliente contam uma vez. O cartão mostra também quantos carrinhos foram criados.
+   - Na live de 30/12, com a regra nova: 34 pedidos (cliente + modelo), 9 do produto no ar e 25 de outros / sem marcação, 25 carrinhos.
+2. **Tolerância de troca:** pedido do modelo que chega até 3 min depois de ela trocar ainda conta para o período anterior. Ajustável em "Tempos dos avisos" (`grace_after_switch`).
+3. **Produto sem numeração** (bolsa, acessório, tamanho único — modelo sem nenhuma variação com número): comentário que virou pedido só com o CÓDIGO já vale. Calçado continua exigindo código + número.
+4. **Aviso "marcação errada"** (faixa escura no topo do painel da apresentadora): com 2 ou mais pedidos em 3 min de um modelo que não é o marcado, ou 1 pedido sem nada marcado — "Estão pedindo o T233 (Samba Liso) e o marcado é Bolsa YSL. Marque o produto certo.", com o botão **Marcar T233 no ar** (mesma marcação manual do painel). Enquanto aparece, o amarelo/vermelho de "sem pedido" fica escondido. Some sozinho quando ela marca o certo ou quando os pedidos param. Fica registrado em "Avisos mostrados" como "Marcação errada", com o tempo até ela marcar o certo. Pedidos atrasados do modelo anterior (dentro da tolerância) não disparam o aviso.
+5. **Item sem cadastro do ERP** casa pelo produto da Shopify (os 3 carrinhos do Samba "Importado 02" agora entram) e, quando o item trouxer o código da cor, também pelo código.
+6. **Pedido das 15:38 "HB50664 Bolsa Yves Saint Laurent":** não era falha de casamento. Ele veio do comentário "B134", que é outro modelo (HB50664, códigos B134/B135/B136); o marcado era o BG50666 "Grande" (B140/B165/B166). Agora aparece em "de outros produtos".
+
+Consultas: continua sem leitura por tempo. Além da leitura por marcação, o painel faz **uma leitura quando chega pedido de produto que não é o marcado**, 3 s depois do comentário e no máximo uma a cada 15 s.
+
+Onde: migração `0539_live_pace_all_orders_and_wrong_mark` (só funções; nenhuma tabela, gatilho ou trava nova) e os mesmos arquivos da tela. Testes: banco descartável (os 10 casos de antes + tolerância, sem numeração, marcação errada, sem contar em dobro) e Vitest 31 testes.
+**Não testado:** o aviso de marcação errada com o painel aberto numa live de verdade.
+
+**Já vale sem publicar:** o resumo novo no servidor (a aba atual já mostra o total certo e as linhas dos modelos não marcados; a coluna "Fora da marcação" e os textos novos entram com a tela). **Só depois de publicar:** aviso de marcação errada com o botão, bolsa valendo só com o código na hora (sem esperar o carrinho) e o campo da tolerância.
 
 # Campanha por tamanho — decisões da tarde (30/12)
 - **Balanço conta como lançamento** só quando é a primeira entrada daquele produto e cor (nenhum movimento de estoque mais antigo em nenhuma loja, sem movimentação interna). Regra de chegada das ofertas não mudou. Migração `0537_campanha_tamanho_decisoes_tarde`.

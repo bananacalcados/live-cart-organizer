@@ -118,10 +118,12 @@ async function currentUserName(): Promise<string> {
   return (u?.user_metadata?.full_name || u?.user_metadata?.name || u?.email || "Equipe") as string;
 }
 
-export function LiveShownProductsPanel({ eventId, compact = false, showAvailablePairs = false, onCurrentChange }: {
+export function LiveShownProductsPanel({ eventId, compact = false, showAvailablePairs = false, onCurrentChange, reloadKey = 0 }: {
   eventId: string; compact?: boolean; showAvailablePairs?: boolean;
   /** Painel da apresentadora: recebe o código no ar a cada mudança (alimenta o relógio por modelo). */
   onCurrentChange?: (code: string | null) => void;
+  /** Muda quando o aviso de marcação errada marca um produto: recarrega a lista (não altera a marcação). */
+  reloadKey?: number;
 }) {
   const pairRows = usePresenterAvailablePairs(eventId, showAvailablePairs);
   const pairsByCode = useMemo(() => new Map(pairRows.map((row) => [row.code,
@@ -290,6 +292,7 @@ export function LiveShownProductsPanel({ eventId, compact = false, showAvailable
     const timer = setInterval(() => { if (!document.hidden) load(); }, 60000);
     return () => { clearInterval(timer); supabase.removeChannel(channel); };
   }, [load]);
+  useEffect(() => { if (reloadKey) load(); }, [reloadKey, load]);
 
   useEffect(() => {
     const term = q.trim();

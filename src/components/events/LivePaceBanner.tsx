@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Clock, Loader2, Palette, Search } from "lucide-react";
+import { AlertTriangle, Clock, Loader2, Palette, Search, Target } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import type { LivePace } from "@/hooks/useLivePace";
-import { colorSizesWithPair, colorsForSize, fewSizesWarning, modelSizes, paceModelName, type PaceModel } from "@/lib/livePace";
+import { colorSizesWithPair, colorsForSize, fewSizesWarning, mismatchMessage, modelSizes, paceModelName, type PaceModel } from "@/lib/livePace";
 
 /**
  * Faixa fina no topo do painel da apresentadora: modelo no ar, há quanto tempo, cores, pedidos, números da cor marcada
@@ -14,7 +15,16 @@ import { colorSizesWithPair, colorsForSize, fewSizesWarning, modelSizes, paceMod
  */
 export function LivePaceBanner({ eventId, pace }: { eventId: string; pace: LivePace }) {
   const [open, setOpen] = useState(false);
-  const { status, session, model, currentColor, config } = pace;
+  const [marking, setMarking] = useState(false);
+  const { status, session, model, currentColor, config, mismatch } = pace;
+  const markWanted = async () => {
+    if (!mismatch || marking) return;
+    setMarking(true);
+    const error = await pace.markOnAir(mismatch.code);
+    setMarking(false);
+    if (error) toast.error("Não foi possível marcar: " + error);
+    else toast.success(`${mismatch.code} no ar`);
+  };
   const level = status?.level || "none";
   const few = fewSizesWarning(currentColor, config.min_sizes);
   const sizes = colorSizesWithPair(currentColor);
@@ -22,7 +32,20 @@ export function LivePaceBanner({ eventId, pace }: { eventId: string; pace: LiveP
   return (
     <>
       {/* Aviso flutuante: fica à vista mesmo com a tela rolada nos comentários, sem cobrir a leitura (faixa fina no topo). */}
-      {status?.message && (
+      {/* Marcação errada: estão pedindo outro produto. Enquanto aparece, o amarelo/vermelho do modelo marcado fica escondido. */}
+      {mismatch && (
+        <div role="alert" className="fixed left-1/2 top-2 z-40 flex w-[min(96vw,56rem)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-md border border-foreground bg-foreground px-3 py-2 text-background shadow-lg">
+          <Target className="h-5 w-5 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 text-base font-extrabold md:text-lg">{mismatchMessage(mismatch)}</span>
+          <span className="shrink-0 text-sm">{mismatch.count} {mismatch.count === 1 ? "pedido" : "pedidos"}</span>
+          {mismatch.can_mark && (
+            <Button type="button" size="sm" variant="secondary" className="h-9 shrink-0 font-bold" disabled={marking} onClick={markWanted}>
+              {marking && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Marcar {mismatch.code} no ar
+            </Button>
+          )}
+        </div>
+      )}
+      {!mismatch && status?.message && (
         <div role="alert" className={cn("pointer-events-none fixed left-1/2 top-2 z-40 flex w-[min(96vw,56rem)] -translate-x-1/2 items-center gap-2 rounded-md border px-3 py-2 shadow-lg",
           level === "vermelho" ? "border-destructive bg-destructive text-destructive-foreground" : "border-amber-500 bg-amber-400 text-black")}>
           <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden />

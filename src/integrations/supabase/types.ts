@@ -35936,9 +35936,21 @@ export type Database = {
       _group_draft_signature: { Args: { p_id: string }; Returns: string }
       _ig_handle_clean: { Args: { p: string }; Returns: string }
       _is_group_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
+      _live_event_signals: {
+        Args: { p_event_id: string; p_from: string; p_to: string }
+        Returns: {
+          at: string
+          code: string
+          kind: string
+          master_id: string
+          ref: string
+          who: string
+        }[]
+      }
       _live_exc_same: { Args: { p_new: Json; p_old: Json }; Returns: boolean }
       _live_item_key: { Args: { p_item: Json }; Returns: string }
       _live_item_qty: { Args: { p_item: Json }; Returns: number }
+      _live_master_sized: { Args: { p_master: string }; Returns: boolean }
       _live_model_info: {
         Args: { p_event_id: string; p_master: string }
         Returns: Json
@@ -35967,6 +35979,10 @@ export type Database = {
         Returns: Json
       }
       _live_pace_config: { Args: Record<PropertyKey, never>; Returns: Json }
+      _live_pace_minutes: {
+        Args: { p_default: number; p_key: string; p_max: number; p_min: number }
+        Returns: number
+      }
       _live_pace_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
       _live_presenter_pairs: {
         Args: {
@@ -39693,6 +39709,10 @@ export type Database = {
           p_ref?: string
           p_session_id: string
         }
+        Returns: boolean
+      }
+      live_pace_mismatch_alert: {
+        Args: { p_code: string; p_count?: number; p_event_id: string }
         Returns: boolean
       }
       live_pace_summary: { Args: { p_event_id: string }; Returns: Json }
