@@ -3725,6 +3725,13 @@
       "when": 1798643433246,
       "tag": "0531_pos_commission_adjustments",
       "breakpoints": true
+    },
+    {
+      "idx": 532,
+      "version": "7",
+      "when": 1798647923235,
+      "tag": "0532_campanha_tamanho_regras_de_disparo",
+      "breakpoints": true
     }
   ]
 }

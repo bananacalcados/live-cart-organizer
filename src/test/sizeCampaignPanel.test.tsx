@@ -42,16 +42,23 @@ describe("tela Campanha por tamanho", () => {
   it("nova campanha mostra clientes e produtos por número e não salva sem nome, número e mensagem", async () => {
     render(<SizeCampaignPanel />);
     fireEvent.click(await screen.findByRole("button", { name: /Nova campanha/ }));
-    expect(screen.getByText("1132 clientes")).toBeTruthy();
-    expect(screen.getByText("14 produtos · 20 pares")).toBeTruthy();
+    expect(screen.getByText("1132 clientes · 14 produtos · 20 pares")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
     expect(h.toast.error).toHaveBeenCalledWith("Dê um nome para a campanha.");
     fireEvent.change(screen.getByLabelText("Nome da campanha"), { target: { value: "Teste" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
     expect(h.toast.error).toHaveBeenCalledWith("Marque pelo menos um número.");
-    fireEvent.click(screen.getByText("1132 clientes"));
+    // grade "dia × número": segunda e quarta para o 36, terça para o 37
+    fireEvent.click(screen.getByRole("button", { name: "Seg 36" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ter 37" }));
+    expect(screen.getByRole("button", { name: "Seg 36" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText(/Marcado: cerca de 2273 clientes e 14 produtos em oferta hoje/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
     expect(h.toast.error).toHaveBeenCalledWith("Escolha o WhatsApp e a mensagem aprovada.");
+    // padrões das campanhas novas: grupo de comparação ligado, 1 mensagem por cliente a cada 15 dias, 8h
+    expect(screen.getByRole("switch", { name: /Deixar 10% sem receber/ }).getAttribute("aria-checked")).toBe("true");
+    expect((screen.getByLabelText("Cada cliente recebe 1 mensagem a cada (dias)") as HTMLInputElement).value).toBe("15");
+    expect((screen.getByLabelText("Horário") as HTMLInputElement).value).toBe("08:00");
     expect(h.rpc).not.toHaveBeenCalledWith("campanha_tamanho_salvar", expect.anything());
     expect(screen.getByText(/Salvar não envia nada/)).toBeTruthy();
   });
@@ -61,7 +68,8 @@ describe("tela Campanha por tamanho", () => {
     render(<SizeCampaignPanel />);
     fireEvent.click(await screen.findByRole("button", { name: /Usar rascunho/ }));
     expect((screen.getByLabelText("Nome da campanha") as HTMLInputElement).value).toBe("Ofertas número 34");
-    expect(screen.getAllByRole("button", { pressed: true }).some((b) => b.textContent?.includes("313 clientes"))).toBe(true);
+    expect(screen.getByRole("button", { name: "Seg 34" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Sáb 34" }).getAttribute("aria-pressed")).toBe("false");
     expect((screen.getByLabelText("Fotos por cliente (até 10)") as HTMLInputElement).value).toBe("6");
     expect(h.rpc).not.toHaveBeenCalledWith("campanha_tamanho_salvar", expect.anything());
     expect(h.rpc).not.toHaveBeenCalledWith("campanha_tamanho_aceite", expect.anything());
@@ -89,5 +97,41 @@ describe("tela Campanha por tamanho", () => {
     expect(document.body.textContent).not.toContain("&p=11111111");
     expect(screen.getByText(/Ver todos: https:\/\/checkout\.bananacalcados\.com\.br\/pedido\/ofertas-abc123\/vitrine\?n=34/)).toBeTruthy();
     for (const name of ["campanha_tamanho_salvar", "campanha_tamanho_ligar", "campanha_tamanho_teste"]) expect(h.rpc).not.toHaveBeenCalledWith(name, expect.anything());
+  });
+
+  it("campanha com modelo que não é de utilidade aparece barrada, em destaque", async () => {
+    render(<SizeCampaignPanel />);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Campanha barrada: a mensagem “ofertas” não é de utilidade na Meta \(agora: MARKETING\)/);
+  });
+
+  it("prévia mostra o número da cliente no texto de cada número e avisa do que aguarda aprovação", async () => {
+    const c = { ...campaign, tamanhos: ["34", "37"], template_category: "UTILITY", ao_aceitar: "fotos",
+      template_components: [{ type: "BODY", text: "Oii {{1}}, separamos pares do número {{2}}" }],
+      variables_config: { body_1: { mode: "__first_name__", staticValue: "" }, body_2: { mode: "__shoe_size__", staticValue: "" } } };
+    h.rpc.mockImplementation((name: string, args: any) => Promise.resolve(
+      name === "campanha_tamanho_painel" ? { data: [c], error: null }
+        : name === "campanha_tamanho_previa" ? { data: { tamanho: args.p_size, slug: "ofertas-abc123", ao_aceitar: "fotos", fotos_qtd: 6, produtos_com_foto: 0, fotos: [], modelos_aguardando: 3 }, error: null }
+        : { data: { tamanhos: [] }, error: null }));
+    render(<SizeCampaignPanel />);
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: /Ver prévia/ }));
+    expect(await screen.findByText("Oii Maria, separamos pares do número 34")).toBeTruthy();
+    expect(await screen.findByText(/3 modelo\(s\) deste número aguardam aprovação/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "37" }));
+    expect(await screen.findByText("Oii Maria, separamos pares do número 37")).toBeTruthy();
+  });
+
+  it("aprovar produtos: lista o que aguarda aprovação e grava a decisão pelo servidor", async () => {
+    const lista = { assunto: "oferta", totais: { pendente: 1, aprovado: 0, vetado: 0 }, modelos: [{ modelo: "MA", situacao: "pendente", produto: "Tenis MA", tipo: "tenis", cores: ["Preto"], tamanhos: ["36"], pares: 3, preco_de: 80, preco_cheio: 100, desconto_max: 20, imagem: null, foto_ok: true }] };
+    h.rpc.mockImplementation((name: string) => Promise.resolve(
+      name === "campanha_tamanho_painel" ? { data: [campaign], error: null }
+        : name === "campanha_tamanho_aprovacao_lista" ? { data: lista, error: null }
+        : { data: { tamanhos: [] }, error: null }));
+    render(<SizeCampaignPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: /Aprovar produtos/ }));
+    expect(await screen.findByText("Tenis MA")).toBeTruthy();
+    expect(h.rpc).toHaveBeenCalledWith("campanha_tamanho_aprovacao_lista", { p_rotina: "c1", p_size: null, p_status: "pendente", p_limit: 100, p_offset: 0 });
+    fireEvent.click(screen.getByRole("button", { name: "Vetar" }));
+    await waitFor(() => expect(h.rpc).toHaveBeenCalledWith("campanha_tamanho_aprovar", { p_assunto: "oferta", p_modelos: ["MA"], p_status: "vetado" }));
   });
 });

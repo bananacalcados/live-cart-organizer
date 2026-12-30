@@ -3126,6 +3126,8 @@ export type Database = {
           preco_cheio: number | null
           preco_oferta: number | null
           product_id: string
+          quero_at: string | null
+          quero_message_id: string | null
           sent_at: string | null
           status: string
         }
@@ -3143,6 +3145,8 @@ export type Database = {
           preco_cheio?: number | null
           preco_oferta?: number | null
           product_id: string
+          quero_at?: string | null
+          quero_message_id?: string | null
           sent_at?: string | null
           status?: string
         }
@@ -3159,6 +3163,8 @@ export type Database = {
           preco_cheio?: number | null
           preco_oferta?: number | null
           product_id?: string
+          quero_at?: string | null
+          quero_message_id?: string | null
           sent_at?: string | null
           status?: string
         }
@@ -3298,6 +3304,7 @@ export type Database = {
       campanha_oferta_publico: {
         Row: {
           aceite_tipo: string | null
+          assunto: string
           campanha: string
           classificacao: string | null
           created_at: string
@@ -3316,11 +3323,13 @@ export type Database = {
           phone_key: string
           quero_at: string | null
           quero_message_id: string | null
+          rotina_id: string | null
           tamanho: string
         }
         ComputedFields: never
         Insert: {
           aceite_tipo?: string | null
+          assunto?: string
           campanha: string
           classificacao?: string | null
           created_at?: string
@@ -3339,10 +3348,12 @@ export type Database = {
           phone_key: string
           quero_at?: string | null
           quero_message_id?: string | null
+          rotina_id?: string | null
           tamanho: string
         }
         Update: {
           aceite_tipo?: string | null
+          assunto?: string
           campanha?: string
           classificacao?: string | null
           created_at?: string
@@ -3361,6 +3372,7 @@ export type Database = {
           phone_key?: string
           quero_at?: string | null
           quero_message_id?: string | null
+          rotina_id?: string | null
           tamanho?: string
         }
         Relationships: [
@@ -3645,9 +3657,63 @@ export type Database = {
         }
         Relationships: []
       }
+      campanha_tamanho_aprovacoes: {
+        Row: {
+          assunto: string
+          decidido_em: string
+          decidido_por: string
+          modelo: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          assunto: string
+          decidido_em?: string
+          decidido_por: string
+          modelo: string
+          status: string
+        }
+        Update: {
+          assunto?: string
+          decidido_em?: string
+          decidido_por?: string
+          modelo?: string
+          status?: string
+        }
+        Relationships: []
+      }
+      campanha_tamanho_auditoria: {
+        Row: {
+          acao: string
+          ator: string
+          created_at: string
+          detalhes: Json | null
+          id: number
+          rotina_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          acao: string
+          ator: string
+          created_at?: string
+          detalhes?: Json | null
+          id?: never
+          rotina_id?: string | null
+        }
+        Update: {
+          acao?: string
+          ator?: string
+          created_at?: string
+          detalhes?: Json | null
+          id?: never
+          rotina_id?: string | null
+        }
+        Relationships: []
+      }
       campanha_tamanho_execucoes: {
         Row: {
           adiamentos: number
+          assunto: string | null
           campanha: string | null
           controle: number
           created_at: string
@@ -3658,11 +3724,13 @@ export type Database = {
           publico: number
           rotina_id: string
           status: string
+          tamanhos: string[] | null
           updated_at: string
         }
         ComputedFields: never
         Insert: {
           adiamentos?: number
+          assunto?: string | null
           campanha?: string | null
           controle?: number
           created_at?: string
@@ -3673,10 +3741,12 @@ export type Database = {
           publico?: number
           rotina_id: string
           status: string
+          tamanhos?: string[] | null
           updated_at?: string
         }
         Update: {
           adiamentos?: number
+          assunto?: string | null
           campanha?: string | null
           controle?: number
           created_at?: string
@@ -3687,6 +3757,7 @@ export type Database = {
           publico?: number
           rotina_id?: string
           status?: string
+          tamanhos?: string[] | null
           updated_at?: string
         }
         Relationships: [
@@ -3703,19 +3774,29 @@ export type Database = {
         Row: {
           acumula: string
           ao_aceitar: string
+          assunto: string
           ativa: boolean
+          bloqueio_em: string | null
+          bloqueio_motivo: string | null
+          botao_aceita: string | null
+          botao_recusa: string | null
+          calendario: Json | null
           controle: boolean
           created_at: string
           created_by: string | null
           dias_semana: number[]
           event_id: string
+          fotos_min: number
           fotos_qtd: number
           fotos_repetir_dias: number
           has_dynamic_vars: boolean
           header_media_url: string | null
           hora: number
           id: string
+          intervalo_cliente_dias: number
           intervalo_dias: number
+          lancamento_dias: number
+          link_ver_todos: string | null
           max_clientes: number
           minuto: number
           nome: string
@@ -3734,19 +3815,29 @@ export type Database = {
         Insert: {
           acumula?: string
           ao_aceitar?: string
+          assunto?: string
           ativa?: boolean
+          bloqueio_em?: string | null
+          bloqueio_motivo?: string | null
+          botao_aceita?: string | null
+          botao_recusa?: string | null
+          calendario?: Json | null
           controle?: boolean
           created_at?: string
           created_by?: string | null
           dias_semana?: number[]
           event_id: string
+          fotos_min?: number
           fotos_qtd?: number
           fotos_repetir_dias?: number
           has_dynamic_vars?: boolean
           header_media_url?: string | null
           hora?: number
           id?: string
+          intervalo_cliente_dias?: number
           intervalo_dias?: number
+          lancamento_dias?: number
+          link_ver_todos?: string | null
           max_clientes?: number
           minuto?: number
           nome: string
@@ -3764,19 +3855,29 @@ export type Database = {
         Update: {
           acumula?: string
           ao_aceitar?: string
+          assunto?: string
           ativa?: boolean
+          bloqueio_em?: string | null
+          bloqueio_motivo?: string | null
+          botao_aceita?: string | null
+          botao_recusa?: string | null
+          calendario?: Json | null
           controle?: boolean
           created_at?: string
           created_by?: string | null
           dias_semana?: number[]
           event_id?: string
+          fotos_min?: number
           fotos_qtd?: number
           fotos_repetir_dias?: number
           has_dynamic_vars?: boolean
           header_media_url?: string | null
           hora?: number
           id?: string
+          intervalo_cliente_dias?: number
           intervalo_dias?: number
+          lancamento_dias?: number
+          link_ver_todos?: string | null
           max_clientes?: number
           minuto?: number
           nome?: string
@@ -35593,6 +35694,30 @@ export type Database = {
           touch_wa: string
         }[]
       }
+      _campanha_botao_norm: { Args: { p: string }; Returns: string }
+      _campanha_tamanho_ator: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      _campanha_tamanho_avisar: {
+        Args: {
+          p_bloquear: boolean
+          p_categoria: string
+          p_detalhe: string
+          p_rotina: string
+        }
+        Returns: undefined
+      }
+      _campanha_tamanho_calendario: { Args: { p: Json }; Returns: Json }
+      _campanha_tamanho_log: {
+        Args: { p_acao: string; p_detalhes: Json; p_rotina: string }
+        Returns: undefined
+      }
+      _campanha_tamanho_pode: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      _campanha_texto_cita_numero: { Args: { p: string }; Returns: boolean }
       _can_review_group_drafts: {
         Args: Record<PropertyKey, never>
         Returns: boolean
@@ -36139,6 +36264,21 @@ export type Database = {
         Args: { p_end: string; p_start: string }
         Returns: Json
       }
+      campanha_lancamento_itens: {
+        Args: { p_dias?: number; p_ids?: string[]; p_size?: string }
+        Returns: {
+          chegada: string
+          cor: string
+          imagem: string
+          master_id: string
+          modelo: string
+          pares: number
+          preco: number
+          product_id: string
+          produto: string
+          tamanho: string
+        }[]
+      }
       campanha_lote_parado: {
         Args: { p_now?: string; p_retorno_reposicao?: boolean }
         Returns: {
@@ -36174,6 +36314,10 @@ export type Database = {
         Args: { p_kind: string; p_message_id: string; p_phone: string }
         Returns: Json
       }
+      campanha_oferta_botao_tipo: {
+        Args: { p_phone: string; p_text: string; p_whatsapp_number_id: string }
+        Returns: string
+      }
       campanha_oferta_cart_sync: { Args: { p_order_id: string }; Returns: Json }
       campanha_oferta_cart_write: {
         Args: {
@@ -36202,6 +36346,10 @@ export type Database = {
       campanha_oferta_foto_jpg: {
         Args: { p_product_id: string }
         Returns: string
+      }
+      campanha_oferta_foto_quero: {
+        Args: { p_foto_message_id: string; p_message_id: string }
+        Returns: boolean
       }
       campanha_oferta_foto_webp: {
         Args: { p_product_id: string }
@@ -36423,7 +36571,64 @@ export type Database = {
         Args: { p_dias?: number; p_id: string; p_modo: string; p_qtd?: number }
         Returns: Json
       }
+      campanha_tamanho_aprovacao_lista: {
+        Args: {
+          p_limit?: number
+          p_offset?: number
+          p_rotina: string
+          p_size?: string
+          p_status?: string
+        }
+        Returns: Json
+      }
+      campanha_tamanho_aprovar: {
+        Args: { p_assunto: string; p_modelos: string[]; p_status: string }
+        Returns: Json
+      }
+      campanha_tamanho_barrar: {
+        Args: {
+          p_categoria: string
+          p_consulta_falhou?: boolean
+          p_detalhe: string
+          p_dispatch_id: string
+        }
+        Returns: Json
+      }
+      campanha_tamanho_categoria: {
+        Args: { p_categoria: string; p_detalhe?: string; p_rotina: string }
+        Returns: Json
+      }
+      campanha_tamanho_categoria_evento: {
+        Args: {
+          p_categoria: string
+          p_language: string
+          p_template: string
+          p_waba?: string
+        }
+        Returns: number
+      }
       campanha_tamanho_executar: { Args: { p_rotina: string }; Returns: string }
+      campanha_tamanho_itens: {
+        Args: { p_rotina: string; p_size: string }
+        Returns: {
+          cor: string
+          desconto_pct: number
+          jpg: string
+          master_id: string
+          modelo: string
+          pares: number
+          pode: boolean
+          posicao: number
+          preco_cheio: number
+          preco_oferta: number
+          product_id: string
+          produto: string
+          situacao: string
+          tamanho: string
+          tipo: string
+          webp: string
+        }[]
+      }
       campanha_tamanho_ligar: {
         Args: { p_id: string; p_on: boolean }
         Returns: Json
@@ -36431,6 +36636,17 @@ export type Database = {
       campanha_tamanho_limpar_envio: {
         Args: { p_dispatch_id: string; p_motivo: string }
         Returns: undefined
+      }
+      campanha_tamanho_numeros: {
+        Args: { p_rotina: string; p_sizes: string[] }
+        Returns: {
+          itens: number
+          tamanho: string
+        }[]
+      }
+      campanha_tamanho_op: {
+        Args: { p?: Json; p_acao: string; p_ator?: string }
+        Returns: Json
       }
       campanha_tamanho_painel: {
         Args: Record<PropertyKey, never>
@@ -36444,11 +36660,19 @@ export type Database = {
         Args: { p_dias: number[]; p_from: string }
         Returns: string
       }
+      campanha_tamanho_resultado: {
+        Args: { p_execucao: string }
+        Returns: Json
+      }
       campanha_tamanho_resumo: { Args: { p_event_id?: string }; Returns: Json }
       campanha_tamanho_salvar: { Args: { p: Json }; Returns: Json }
       campanha_tamanho_teste: {
         Args: { p_id: string; p_phone: string; p_size: string }
         Returns: Json
+      }
+      campanha_tamanho_troca_muito: {
+        Args: { p_customer: string }
+        Returns: boolean
       }
       campanha_vitrine_itens: {
         Args: {

@@ -284,6 +284,26 @@ serve(withAccessLog("meta-whatsapp-webhook", async (req) => {
           continue;
         }
 
+        // A Meta avisou que um modelo mudou (ou vai mudar) de categoria: a campanha por tamanho que usa esse modelo
+        // é barrada já, antes do próximo envio. Só registra; nunca envia nada.
+        if (change.field === 'template_category_update') {
+          const v = change.value || {};
+          const tplName = String(v.message_template_name ?? '').trim();
+          const newCategory = String(v.new_category ?? v.correct_category ?? '').trim().toUpperCase();
+          if (tplName && newCategory) {
+            try {
+              const { error: catErr } = await supabase.rpc('campanha_tamanho_categoria_evento', {
+                p_template: tplName, p_language: v.message_template_language ?? null, p_categoria: newCategory, p_waba: entry.id ? String(entry.id) : null,
+              });
+              if (catErr) console.error('[meta-wa] template_category_update:', catErr.message);
+            } catch (e) {
+              console.error('[meta-wa] template_category_update falhou:', (e as Error).message);
+            }
+          }
+          await markSkip(`template_category_update:${tplName || 'unknown'}:${newCategory || 'unknown'}`);
+          continue;
+        }
+
         if (change.field !== 'messages') continue;
         const value = change.value;
 
@@ -297,6 +317,12 @@ serve(withAccessLog("meta-whatsapp-webhook", async (req) => {
         // Process incoming messages
         if (value.messages) {
           for (const msg of value.messages) {
+            // Mensagem sem telefone de quem enviou: não há conversa onde gravar. Antes isso derrubava o recebimento
+            // inteiro (erro 500 e a Meta reenviando o mesmo aviso). Fica registrada e as outras mensagens seguem.
+            if (!msg?.from) {
+              await markSkip(`mensagem_sem_remetente:${msg?.type ?? 'unknown'}:${msg?.id ?? ''}`);
+              continue;
+            }
             // Diagnostic: record how this incoming message was routed
             await logRouting(supabase, {
               provider: 'meta',
@@ -505,7 +531,8 @@ serve(withAccessLog("meta-whatsapp-webhook", async (req) => {
             }
 
             // Capture quoted message context (reply)
-            const quotedMessageId = msg.context?.message_id || null;
+            // A Meta manda o id da mensagem respondida em context.id (context.message_id nunca veio preenchido).
+            const quotedMessageId = msg.context?.id || msg.context?.message_id || null;
 
             const { error } = await supabase.from('whatsapp_messages').insert({
               phone,
@@ -547,7 +574,20 @@ serve(withAccessLog("meta-whatsapp-webhook", async (req) => {
 
               // Ofertas por tamanho: botões "quero receber / não quero" do template. Só chama para esses
               // textos/payloads; a função confere a chave do evento e não faz nada com ela desligada.
-              const offerButton = msg.type === 'button' && !!classifyOfferButton(messageText, buttonPayload);
+              let offerButton = msg.type === 'button' && !!classifyOfferButton(messageText, buttonPayload);
+              // Botões configurados na campanha (qual aceita, qual descadastra), sem depender do texto exato.
+              // Só para toque em botão de modelo; uma busca pequena por índice. Sem campanha recente = nada acontece.
+              if (!offerButton && msg.type === 'button' && whatsappNumberDbId) {
+                try {
+                  const { data: offerKind } = await supabase.rpc('campanha_oferta_botao_tipo', { p_phone: phone, p_whatsapp_number_id: whatsappNumberDbId, p_text: messageText });
+                  offerButton = offerKind === 'quero' || offerKind === 'nao_quero';
+                } catch (_) { /* nunca atrapalha o recebimento */ }
+              }
+              // "EU QUERO" respondido em cima de uma foto da campanha: só marca a foto (medição); o atendimento segue com a equipe.
+              if (msg.type === 'text' && quotedMessageId && /\beu\s+quero\b/i.test(String(messageText || ''))) {
+                supabase.rpc('campanha_oferta_foto_quero', { p_foto_message_id: quotedMessageId, p_message_id: messageId })
+                  .then(() => {}, () => {});
+              }
               // Resposta escrita positiva ("sim", "quero", 👍): só segue se o banco confirmar que esta cliente
               // recebeu há pouco uma campanha com "enviar fotos" nesta instância (uma busca pequena; sem campanha = nada).
               let offerText = false;

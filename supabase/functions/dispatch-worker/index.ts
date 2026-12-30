@@ -9,10 +9,11 @@ import { withAccessLog } from "../_shared/withAccessLog.ts";
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { loadBlockedSuffixes, isBlocked } from "../_shared/blocked-guard.ts";
+import { loadBlockedSuffixes, isBlocked, phoneKey } from "../_shared/blocked-guard.ts";
 import { classifySendError, extractMetaErrorCode } from "../_shared/meta-send-error.ts";
 import { tagTrackedComponents } from "../_shared/tracked-links.ts";
 import { hasTrackableLink, tagDispatchComponents } from "../_shared/dispatch-tracking.ts";
+import { checkTemplateUtility } from "../_shared/template-utility.ts";
 import { resolveMetaMediaId } from "../_shared/meta-media-cache.ts";
 import { sendTextFallback } from "../_shared/meta-fallback.ts";
 
@@ -43,7 +44,7 @@ interface VariableConfig { mode: string; staticValue: string; externalValue?: st
 const COMPOSE_TOKENS: Array<[string, string]> = [
   ['{{primeiro_nome}}', '__first_name__'], ['{{nome_completo}}', '__full_name__'],
   ['{{telefone}}', '__phone__'], ['{{cidade}}', '__city__'], ['{{estado}}', '__state__'],
-  ['{{segmento}}', '__segment__'], ['{{email}}', '__email__'],
+  ['{{segmento}}', '__segment__'], ['{{email}}', '__email__'], ['{{numero_calcado}}', '__shoe_size__'],
   ['{{cashback_valor}}', '__cashback_value__'], ['{{cashback_validade}}', '__cashback_expiry__'],
   ['{{cashback_minimo}}', '__cashback_min__'], ['{{cashback_codigo}}', '__cashback_code__'],
   ['{{cashback_dias}}', '__cashback_days__'],
@@ -63,6 +64,8 @@ function resolveVariable(vc: VariableConfig, recipient: any): string {
     case '__state__': return recipient.state || 'N/A';
     case '__segment__': return recipient.segment || 'N/A';
     case '__email__': return recipient.email || 'N/A';
+    // Número que a cliente calça (campanha por tamanho): vem do público dela; sem número o envio é barrado antes de chegar aqui.
+    case '__shoe_size__': return recipient.shoe_size || '';
     case '__cashback_value__': return brl(cb?.total || 0);
     case '__cashback_expiry__': return cb?.expiresAt ? new Date(cb.expiresAt).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '-';
     case '__cashback_min__': return brl(cb?.minPurchase || 0);
@@ -95,6 +98,10 @@ async function attachCashback(supabase: any, rows: any[]) {
     const row = map.get(r.phone);
     if (row) r.cashback = { total: Number(row.total_available) || 0, minPurchase: Number(row.min_purchase) || 0, expiresAt: row.expires_at, code: row.coupon_code };
   }
+}
+
+function usesShoeSize(cfg: Record<string, VariableConfig>): boolean {
+  return Object.values(cfg || {}).some((v) => v?.mode === '__shoe_size__' || (v?.mode === '__composed__' && (v.staticValue || '').includes('{{numero_calcado}}')));
 }
 
 function usesCashback(cfg: Record<string, VariableConfig>): boolean {
@@ -359,7 +366,7 @@ serve(withAccessLog("dispatch-worker", async (req) => {
     // Load dispatch metadata once
     const { data: dispatch, error: dispErr } = await supabase
       .from('dispatch_history')
-      .select('id,status,template_name,template_language,template_components,variables_config,has_dynamic_vars,header_media_url,whatsapp_number_id,track_clicks')
+      .select('id,status,template_name,template_language,template_components,variables_config,has_dynamic_vars,header_media_url,whatsapp_number_id,track_clicks,audience_source')
       .eq('id', dispatchId)
       .single();
 
@@ -376,27 +383,48 @@ serve(withAccessLog("dispatch-worker", async (req) => {
     }
 
     // Resolve WhatsApp credentials
-    let phoneNumberId = '', accessToken = '';
+    let phoneNumberId = '', accessToken = '', businessAccountId = '';
     if (dispatch.whatsapp_number_id) {
       const { data } = await supabase
         .from('whatsapp_numbers')
-        .select('phone_number_id, access_token')
+        .select('phone_number_id, access_token, business_account_id')
         .eq('id', dispatch.whatsapp_number_id)
         .eq('is_active', true)
         .maybeSingle();
-      if (data) { phoneNumberId = data.phone_number_id; accessToken = data.access_token; }
+      if (data) { phoneNumberId = data.phone_number_id; accessToken = data.access_token; businessAccountId = data.business_account_id || ''; }
     }
     if (!accessToken) {
       const { data } = await supabase
         .from('whatsapp_numbers')
-        .select('phone_number_id, access_token')
+        .select('phone_number_id, access_token, business_account_id')
         .eq('is_default', true).eq('is_active', true).maybeSingle();
-      if (data) { phoneNumberId = data.phone_number_id; accessToken = data.access_token; }
+      if (data) { phoneNumberId = data.phone_number_id; accessToken = data.access_token; businessAccountId = data.business_account_id || ''; }
     }
     if (!accessToken || !phoneNumberId) {
       return new Response(JSON.stringify({ error: 'No WhatsApp credentials' }), {
         status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
+    }
+
+    // Campanha por tamanho (só esses disparos): imediatamente antes de enviar, a Meta precisa confirmar que o modelo
+    // é de UTILIDADE agora. Outra categoria, troca pendente ou consulta que falha = não envia nada, as clientes são
+    // liberadas (sem cota, sem "já recebeu") e a execução fica marcada como barrada com aviso para o dono.
+    const isSizeCampaign = dispatch.audience_source === 'oferta_tamanho';
+    if (isSizeCampaign) {
+      const chk = await checkTemplateUtility({ accessToken, businessAccountId }, dispatch.template_name, dispatch.template_language || 'pt_BR');
+      if (!chk.ok) {
+        console.warn(`[${workerId}] campanha por tamanho barrada: ${chk.reason}`);
+        if (!isTest) {
+          const { error: barErr } = await supabase.rpc('campanha_tamanho_barrar', {
+            p_dispatch_id: dispatchId, p_categoria: chk.category, p_detalhe: chk.reason, p_consulta_falhou: chk.failed,
+          });
+          if (barErr) console.error(`[${workerId}] campanha_tamanho_barrar`, barErr.message);
+        }
+        return new Response(JSON.stringify({ skipped: true, blocked: 'modelo_nao_utilidade', reason: chk.reason, test: isTest || undefined, success: false,
+          error: isTest ? 'Envio barrado: a Meta não confirmou que este modelo é de utilidade.' : undefined }), {
+          status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
     }
 
     const graphUrl = `https://graph.facebook.com/v21.0/${phoneNumberId}/messages`;
@@ -562,6 +590,31 @@ serve(withAccessLog("dispatch-worker", async (req) => {
       }
 
       if (hasDynamicVars && usesCashback(variablesConfig)) await attachCashback(supabase, claimed);
+
+      // "Número que ela calça": o número usado para montar o público dela nesta campanha. Sem número conhecido a
+      // mensagem não sai (nunca um texto com número errado ou vazio).
+      if (usesShoeSize(variablesConfig)) {
+        const sizes = new Map<string, string>();
+        if (isSizeCampaign) {
+          const { data: members, error: sizeErr } = await supabase.from('campanha_oferta_publico')
+            .select('phone_key, tamanho').eq('dispatch_id', dispatchId).eq('is_test', false)
+            .in('phone_key', claimed.map((c: any) => phoneKey(c.phone)));
+          if (sizeErr) console.error(`[${workerId}] número da cliente`, sizeErr.message);
+          for (const m of members || []) if (/^\d{2}$/.test(String(m.tamanho || ''))) sizes.set(m.phone_key, m.tamanho);
+        }
+        const noSize: string[] = [];
+        for (let i = claimed.length - 1; i >= 0; i--) {
+          const size = sizes.get(phoneKey(claimed[i].phone));
+          if (size) (claimed[i] as any).shoe_size = size;
+          else { noSize.push(claimed[i].id); claimed.splice(i, 1); }
+        }
+        if (noSize.length > 0) {
+          await supabase.from('dispatch_recipients')
+            .update({ status: 'blocked', last_error: 'sem número de calçado para preencher a mensagem', lease_until: null })
+            .in('id', noSize);
+        }
+        if (claimed.length === 0) continue;
+      }
 
       // Rastreamento por pessoa: só quando o disparo tem link do nosso domínio de live.
       const trackCodes = new Map<string, string>();

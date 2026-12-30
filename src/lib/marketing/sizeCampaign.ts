@@ -1,11 +1,14 @@
 // Campanha por tamanho: leitura da mensagem aprovada (modelo da Meta) e montagem das variáveis.
 // O endereço da vitrine é preenchido pelo servidor ao salvar; aqui só se decide o que cada variável leva.
 
-export { offerLinkMessage, offerPhotoCaption, offerPhotosClosing, offerProductUrl, offerVitrineUrl } from "../../../supabase/functions/_shared/size-offer";
+import { mentionsShoeSize } from "../../../supabase/functions/_shared/size-offer";
+export { launchPhotosClosing, mentionsShoeSize, offerLinkMessage, offerPhotoCaption, offerPhotosClosing, offerProductUrl, offerVitrineUrl } from "../../../supabase/functions/_shared/size-offer";
 
 export const VITRINE_TOKEN = "{{link_vitrine}}";
 export const SITE = "https://checkout.bananacalcados.com.br";
-export type VarChoice = { kind: "nome" | "link" | "texto"; text?: string };
+/** "numero" = o número que a cliente calça (o mesmo usado para montar o público dela). */
+export type VarChoice = { kind: "nome" | "link" | "numero" | "texto"; text?: string };
+export const SHOE_SIZE_MODE = "__shoe_size__";
 export interface TemplateSlots {
   bodyVars: number[];
   headerVars: number[];
@@ -35,7 +38,9 @@ export function templateSlots(components: any[]): TemplateSlots {
 }
 
 /** A mensagem serve para a campanha? Precisa dos botões "quero/não quero" ou de um botão de link que o sistema saiba preencher. */
-export function templateProblem(slots: TemplateSlots): string | null {
+export function templateProblem(slots: TemplateSlots, assunto: "oferta" | "lancamento" = "oferta"): string | null {
+  // Lançamento é a preço cheio, sem vitrine de oferta: precisa só dos botões de resposta.
+  if (assunto === "lancamento") return slots.quickReplies.length ? null : "Lançamentos precisam de uma mensagem com botões de resposta (aceito / não quero).";
   if (slots.urlButtons.some((b) => !b.auto)) return "O botão de link dessa mensagem não aponta para a vitrine (precisa terminar em /pedido/{{1}}).";
   if (!slots.quickReplies.length && !slots.urlButtons.length) return "Essa mensagem não tem os botões “Quero receber / Não quero receber” nem botão de link.";
   return null;
@@ -50,6 +55,7 @@ export function buildVariablesConfig(slots: TemplateSlots, choices: Record<strin
     const c = choices[key] || defaultChoice(n);
     out[key] = c.kind === "nome" ? { mode: "__first_name__", staticValue: "" }
       : c.kind === "link" ? { mode: "__static__", staticValue: VITRINE_TOKEN }
+      : c.kind === "numero" ? { mode: SHOE_SIZE_MODE, staticValue: "" }
       : { mode: "__static__", staticValue: String(c.text || "").trim() };
   };
   for (const n of slots.bodyVars) put(`body_${n}`, n);
@@ -64,6 +70,7 @@ export function choicesFromConfig(slots: TemplateSlots, cfg: Record<string, any>
     const v = cfg?.[key];
     if (!v) { out[key] = defaultChoice(n); return; }
     out[key] = v.mode === "__first_name__" ? { kind: "nome" }
+      : v.mode === SHOE_SIZE_MODE ? { kind: "numero" }
       : v.staticValue === VITRINE_TOKEN || (link && v.staticValue === link) ? { kind: "link" }
       : { kind: "texto", text: String(v.staticValue || "") };
   };
@@ -87,6 +94,7 @@ export function buildTestComponents(slots: TemplateSlots, cfg: Record<string, an
     const v = cfg?.[key];
     if (!v) return "";
     if (v.mode === "__first_name__") return t.firstName || "Cliente";
+    if (v.mode === SHOE_SIZE_MODE) return t.size;
     const s = String(v.staticValue || "");
     return s === VITRINE_TOKEN || s === `${SITE}/pedido/${t.slug}/vitrine` ? testLink : s || "Cliente";
   };
@@ -105,13 +113,13 @@ export function buildTestComponents(slots: TemplateSlots, cfg: Record<string, an
 }
 
 /** Texto da mensagem aprovada já preenchido, como a cliente verá (só para a prévia; nada é enviado). */
-export function previewTemplate(components: any[], cfg: Record<string, any> | null | undefined, firstName: string) {
+export function previewTemplate(components: any[], cfg: Record<string, any> | null | undefined, firstName: string, size?: string | null) {
   const list = Array.isArray(components) ? components : [];
   const find = (t: string) => list.find((c) => String(c?.type || "").toUpperCase() === t);
   const fill = (text: unknown, prefix: string) => String(text || "").replace(/\{\{(\d+)\}\}/g, (_m, n) => {
     const v = cfg?.[`${prefix}_${n}`];
     if (!v) return `{{${n}}}`;
-    return v.mode === "__first_name__" ? firstName : String(v.staticValue || "");
+    return v.mode === "__first_name__" ? firstName : v.mode === SHOE_SIZE_MODE ? String(size || "(número dela)") : String(v.staticValue || "");
   });
   const header = find("HEADER");
   return {
@@ -122,15 +130,40 @@ export function previewTemplate(components: any[], cfg: Record<string, any> | nu
   };
 }
 
+/** Texto fixo que cita um número de calçado numa campanha com mais de um número: cada cliente leria o número de outra. */
+export function fixedSizeProblem(slots: TemplateSlots, choices: Record<string, VarChoice>, sizes: string[]): string | null {
+  if (new Set(sizes).size <= 1) return null;
+  for (const key of [...slots.bodyVars.map((n) => `body_${n}`), ...slots.headerVars.map((n) => `header_${n}`)]) {
+    const c = choices[key];
+    if (c?.kind === "texto" && mentionsShoeSize(c.text)) return "A mensagem cita um número de calçado fixo, mas a campanha tem mais de um número. Troque por “Número que ela calça”.";
+  }
+  return null;
+}
+
+/** Calendário "dia da semana × números": { "1": ["34","37"], "2": ["35","38"] } (0 = domingo). */
+export type SizeCalendar = Record<string, string[]>;
+export const CAL_SIZES = ["33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44"];
+export const calendarSizes = (cal: SizeCalendar | null | undefined) => [...new Set(Object.values(cal || {}).flat())].sort();
+export const cleanCalendar = (cal: SizeCalendar | null | undefined): SizeCalendar =>
+  Object.fromEntries(Object.entries(cal || {}).filter(([d, v]) => /^[0-6]$/.test(d) && Array.isArray(v) && v.length > 0).map(([d, v]) => [d, [...new Set(v)].sort()]));
+/** Campanha antiga (um bloco de números em vários dias) vista como calendário, para editar na grade. */
+export const calendarFromLegacy = (dias: number[] | null | undefined, tamanhos: string[] | null | undefined): SizeCalendar =>
+  Object.fromEntries((dias || []).map((d) => [String(d), [...(tamanhos || [])]]));
+export function toggleCalendar(cal: SizeCalendar, day: number, size: string): SizeCalendar {
+  const cur = cal[String(day)] || [];
+  return cleanCalendar({ ...cal, [String(day)]: cur.includes(size) ? cur.filter((x) => x !== size) : [...cur, size] });
+}
+
 export const WEEK_DAYS = [
   { n: 1, label: "Seg" }, { n: 2, label: "Ter" }, { n: 3, label: "Qua" }, { n: 4, label: "Qui" }, { n: 5, label: "Sex" }, { n: 6, label: "Sáb" }, { n: 0, label: "Dom" },
 ];
 
 export const RUN_STATUS: Record<string, string> = {
-  agendado: "Agendado", adiado: "Adiado", enviando: "Enviando", completed: "Enviado", failed: "Falhou", pulou: "Não enviou", cancelado: "Cancelado",
+  agendado: "Agendado", adiado: "Adiado", enviando: "Enviando", completed: "Enviado", failed: "Falhou", pulou: "Não enviou", cancelado: "Cancelado", barrado: "Barrada",
 };
 export const RUN_REASON: Record<string, string> = {
   live_no_ar: "tinha live no ar", disparo_saindo: "outro disparo estava saindo", envio_da_live: "a live estava enviando mensagens",
-  sem_oferta_nos_numeros: "nenhum produto em oferta nesses números", sem_clientes: "nenhuma cliente podia receber", rotina_desligada: "campanha desligada",
+  sem_oferta_nos_numeros: "nenhum produto aprovado em oferta nesses números", sem_lancamento_nos_numeros: "nenhum lançamento aprovado nesses números",
+  modelo_nao_utilidade: "a mensagem não é de utilidade na Meta", consulta_meta_falhou: "não foi possível conferir a mensagem na Meta", sem_clientes: "nenhuma cliente podia receber", rotina_desligada: "campanha desligada",
   vitrine_ou_instancia_desligada: "vitrine ou WhatsApp desligado", fora_do_horario: "passou do horário",
 };

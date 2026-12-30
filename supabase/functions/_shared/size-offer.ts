@@ -227,3 +227,17 @@ export const offerPhotosClosing = (size: string | null, allUrl: string) =>
 /** Mensagem só com o link (sem fotos); a prévia da tela usa o mesmo texto. */
 export const offerLinkMessage = (size: string | null, allUrl: string) =>
   `Oba! 😍 Separei as ofertas do seu número (${size}):\n${allUrl}\n\nSe você calça outro número, é só trocar lá na página.`;
+
+// ---- Lançamentos (campanha por tamanho, assunto "lançamento") ------------------------------------
+
+/** Mensagem que fecha as fotos de lançamento. Preço cheio, sem vitrine de oferta; o link "ver todos" só aparece se a campanha tiver um. */
+export const launchPhotosClosing = (size: string | null, allUrl?: string | null) =>
+  `Esses são os lançamentos que chegaram no seu número (${size}) 😍\n\nGostou de algum? Responde *EU QUERO* na foto que a gente te atende.`
+  + (allUrl && /^https:\/\/\S+$/.test(allUrl) ? `\n\nVer todos: ${allUrl}` : "");
+
+/** O texto fixo cita um número de calçado (33 a 44)? Preço ("39,90") e link não contam. Mesma regra do servidor ao salvar. */
+export function mentionsShoeSize(text: unknown): boolean {
+  const s = String(text ?? "");
+  if (/https?:\/\//i.test(s) || s === "{{link_vitrine}}") return false;
+  return /(^|[^0-9])(3[3-9]|4[0-4])([^0-9]|$)/.test(s.replace(/[0-9]+[.,][0-9]+/g, " "));
+}

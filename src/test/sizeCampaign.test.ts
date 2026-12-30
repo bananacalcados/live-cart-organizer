@@ -85,3 +85,51 @@ describe("reserva de par e descontos acumulados", () => {
     expect(frete?.freeShipping).toBe(true);
   });
 });
+
+import { buildTestComponents as btc, buildVariablesConfig as bvc, calendarFromLegacy, calendarSizes, choicesFromConfig as cfc, cleanCalendar, fixedSizeProblem, mentionsShoeSize, previewTemplate, templateProblem as tp, templateSlots as ts, toggleCalendar } from "@/lib/marketing/sizeCampaign";
+import { launchPhotosClosing } from "../../supabase/functions/_shared/size-offer";
+
+describe("regras de 30/12: número da cliente, calendário e lançamentos", () => {
+  const comps = [{ type: "BODY", text: "Oii {{1}} seu cadastro foi confirmado {{2}}" }, { type: "BUTTONS", buttons: [{ type: "QUICK_REPLY", text: "Sim, Quero" }, { type: "QUICK_REPLY", text: "Nao, Obrigado" }] }];
+  const slots = ts(comps);
+
+  it("variável “Número que ela calça” vai para o disparo e volta na edição, no teste e na prévia", () => {
+    const cfg = bvc(slots, { body_1: { kind: "nome" }, body_2: { kind: "numero" } });
+    expect(cfg.body_2).toEqual({ mode: "__shoe_size__", staticValue: "" });
+    expect(cfc(slots, cfg).body_2).toEqual({ kind: "numero" });
+    const test = btc(slots, cfg, { firstName: "Teste", slug: "ofertas-abc123", size: "37", token: "t" });
+    expect(test.find((c: any) => c.type === "body").parameters[1]).toEqual({ type: "text", text: "37" });
+    expect(previewTemplate(comps, cfg, "Maria", "34").body).toBe("Oii Maria seu cadastro foi confirmado 34");
+    expect(previewTemplate(comps, cfg, "Maria", "37").body).toBe("Oii Maria seu cadastro foi confirmado 37");
+  });
+
+  it("texto fixo com número de calçado é barrado quando a campanha tem mais de um número (erro de 23/12)", () => {
+    const fixo = { body_1: { kind: "nome" as const }, body_2: { kind: "texto" as const, text: "com o número 34. Separei alguns pares" } };
+    expect(fixedSizeProblem(slots, fixo, ["34", "37"])).toMatch(/cita um número de calçado fixo/);
+    expect(fixedSizeProblem(slots, fixo, ["34"])).toBeNull();
+    expect(fixedSizeProblem(slots, { ...fixo, body_2: { kind: "texto", text: "com o seu número" } }, ["34", "37"])).toBeNull();
+    expect(fixedSizeProblem(slots, { ...fixo, body_2: { kind: "numero" } }, ["34", "37"])).toBeNull();
+    expect([mentionsShoeSize("calça 37"), mentionsShoeSize("por R$ 39,90"), mentionsShoeSize("https://x.com/a37b"), mentionsShoeSize("pedido 123456"), mentionsShoeSize("em 2026")])
+      .toEqual([true, false, false, false, false]);
+  });
+
+  it("calendário dia × números", () => {
+    let cal = toggleCalendar({}, 1, "37");
+    cal = toggleCalendar(cal, 1, "34");
+    cal = toggleCalendar(cal, 2, "35");
+    expect(cal).toEqual({ "1": ["34", "37"], "2": ["35"] });
+    expect(toggleCalendar(cal, 2, "35")).toEqual({ "1": ["34", "37"] });
+    expect(calendarSizes(cal)).toEqual(["34", "35", "37"]);
+    expect(calendarFromLegacy([1, 3], ["34", "37"])).toEqual({ "1": ["34", "37"], "3": ["34", "37"] });
+    expect(cleanCalendar({ "9": ["34"], "2": [] })).toEqual({});
+  });
+
+  it("lançamento: mensagem só precisa dos botões de resposta e o fecho não tem vitrine de oferta", () => {
+    expect(tp(slots, "lancamento")).toBeNull();
+    expect(tp(ts([{ type: "BODY", text: "Oi" }]), "lancamento")).toMatch(/botões de resposta/);
+    expect(launchPhotosClosing("36")).not.toMatch(/Ver todos|desconto|vitrine/);
+    expect(launchPhotosClosing("36")).toMatch(/lançamentos que chegaram no seu número \(36\)/);
+    expect(launchPhotosClosing("36", "https://bananacalcados.com.br/novidades")).toMatch(/Ver todos: https:\/\/bananacalcados\.com\.br\/novidades$/);
+    expect(launchPhotosClosing("36", "javascript:alert(1)")).not.toMatch(/Ver todos/);
+  });
+});

@@ -10,7 +10,7 @@ import { requireStaffOrInternal } from "../_shared/staff-or-internal.ts";
 import { internalCallHeaders } from "../_shared/requireAuth.ts";
 import { phoneKey } from "../_shared/blocked-guard.ts";
 import { registerOptOut } from "../_shared/opt-out.ts";
-import { classifyOfferButton, classifyOfferText, offerLinkMessage, offerPhotoCaption, offerPhotosClosing, offerVitrineUrl, offerWindowOpen } from "../_shared/size-offer.ts";
+import { classifyOfferButton, classifyOfferText, launchPhotosClosing, offerLinkMessage, offerPhotoCaption, offerPhotosClosing, offerVitrineUrl, offerWindowOpen } from "../_shared/size-offer.ts";
 
 const Body = z.object({
   phone: z.string().min(8).max(30),
@@ -33,18 +33,26 @@ Deno.serve(withAccessLog("campanha-oferta-botao", async (req) => {
   const { phone, text, payload, whatsapp_number_id, message_id } = parsed.data;
   const isText = parsed.data.source === "text";
 
-  const kind = isText ? classifyOfferText(text) : classifyOfferButton(text, payload);
-  if (!kind) return json({ ok: true, handled: false, reason: "nao_e_botao_de_oferta" });
-
   const SB_URL = Deno.env.get("SUPABASE_URL")!;
   const sb = createClient(SB_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  // Botão: primeiro a configuração da campanha (qual botão aceita e qual descadastra); sem configuração, os textos de sempre.
+  const buttonKind = async (t: unknown, p: unknown): Promise<"quero" | "nao_quero" | null> => {
+    if (whatsapp_number_id) {
+      const { data, error } = await sb.rpc("campanha_oferta_botao_tipo", { p_phone: phone, p_whatsapp_number_id: whatsapp_number_id, p_text: String(t ?? "") });
+      if (error) throw error;
+      if (data === "quero" || data === "nao_quero") return data;
+    }
+    return classifyOfferButton(t, p);
+  };
   try {
+    const kind = isText ? classifyOfferText(text) : await buttonKind(text, payload);
+    if (!kind) return json({ ok: true, handled: false, reason: "nao_e_botao_de_oferta" });
     if (!whatsapp_number_id) return json({ok:true,handled:false,reason:"sem_instancia"});
     const {data:incoming,error:incomingError}=await sb.from("whatsapp_messages").select("phone,message,direction,button_payload,whatsapp_number_id,created_at").eq("message_id",message_id).eq("whatsapp_number_id",whatsapp_number_id).eq("direction","incoming").limit(1).maybeSingle();
     if(incomingError) throw incomingError;
     const proven = !!incoming && phoneKey(incoming.phone)===phoneKey(phone) && (isText
       ? !incoming.button_payload && classifyOfferText(incoming.message)===kind
-      : classifyOfferButton(incoming.message,incoming.button_payload)===kind);
+      : (await buttonKind(incoming.message,incoming.button_payload))===kind);
     if(!proven) return json({ok:true,handled:false,reason:"resposta_nao_comprovada"});
     // A resposta só pode sair na instância explicitamente configurada neste evento.
     const {data: member,error: memberError}=await sb.from("campanha_oferta_publico").select("event_id").eq("phone_key", phoneKey(phone)).eq("grupo","envio").order("created_at",{ascending:false}).limit(1).maybeSingle();
@@ -94,9 +102,10 @@ Deno.serve(withAccessLog("campanha-oferta-botao", async (req) => {
       return json({ ok: true, handled: true, action: "opt_out", sent: r.ok, is_test: !!c.is_test });
     }
 
+    const isLaunch = c.assunto === "lancamento";
     const slug = String(c.slug), size = c.size ? String(c.size) : null, code = c.code ? String(c.code) : null;
-    let allUrl = offerVitrineUrl(slug, size, code);
-    if (c.is_test) allUrl += `${allUrl.includes("?") ? "&" : "?"}t=${c.member_id}`;
+    let allUrl = isLaunch ? "" : offerVitrineUrl(slug, size, code);
+    if (c.is_test && !isLaunch) allUrl += `${allUrl.includes("?") ? "&" : "?"}t=${c.member_id}`;
 
     // Opção da campanha "enviar fotos": reserva os produtos antes de enviar. Qualquer falha aqui cai no link de sempre.
     let photos: any[] = [];
@@ -135,7 +144,10 @@ Deno.serve(withAccessLog("campanha-oferta-botao", async (req) => {
       if (sentPhotos > 0) await sleep(PHOTO_GAP_MS);
     }
 
-    const message = sentPhotos > 0
+    // Lançamento não tem vitrine de oferta: sem foto enviada não há o que mandar; a resposta dela fica para a equipe.
+    if (isLaunch && sentPhotos === 0) return json({ ok: true, handled: false, reason: "lancamento_sem_fotos", is_test: !!c.is_test });
+    const message = isLaunch ? launchPhotosClosing(size, c.link ? String(c.link) : null)
+      : sentPhotos > 0
       ? offerPhotosClosing(size, allUrl)
       : offerLinkMessage(size, allUrl);
     const last = await send({ message });
