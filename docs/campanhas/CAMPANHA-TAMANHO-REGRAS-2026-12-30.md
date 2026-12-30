@@ -103,3 +103,10 @@ Variáveis dos três: {{1}} e {{2}} no texto; nenhum tem variável no título ne
 3. Montar o calendário e trocar o modelo para `confirm_prod2` na conta Pérola, com {{2}} usando "Número que ela calça" (ex.: campo composto no modelo não existe; o {{2}} vira só o número — o texto em volta precisa estar no próprio modelo).
 4. Decisões dele: morna recebe lançamento? entrada por balanço conta como chegada? texto final e link "ver todos" dos lançamentos; o que fazer com as 127 que tocaram "Nao, obrigado".
 5. Ele ligar.
+
+## Revisão independente (30/12) — 3 achados altos, corrigidos (`0533_campanha_tamanho_ajustes_da_revisao`)
+1. Barrar no meio do envio apagava do público também quem já tinha recebido (o botão dela parava e ela saía da conta dos 15 dias). Agora só é liberada quem ainda não recebeu (`_campanha_tamanho_soltar`).
+2. Com campanha de lançamentos ligada, cliente morna (que pela cota não recebe lançamento) ficaria sem receber nada. A alternância agora só espera o outro assunto se a classificação dela pode recebê-lo.
+3. "Enviar teste para mim" falhava em campanha de lançamentos. Corrigido; o teste leva o assunto e a campanha.
+- Também: modelo de utilidade ainda "em análise" não destrava mais a campanha no teste.
+- Provas dos três casos acrescentadas ao banco descartável (item 12 de `sizeCampaignRules.database.sql`).

@@ -3732,6 +3732,13 @@
       "when": 1798647923235,
       "tag": "0532_campanha_tamanho_regras_de_disparo",
       "breakpoints": true
+    },
+    {
+      "idx": 533,
+      "version": "7",
+      "when": 1798649146021,
+      "tag": "0533_campanha_tamanho_ajustes_da_revisao",
+      "breakpoints": true
     }
   ]
 }

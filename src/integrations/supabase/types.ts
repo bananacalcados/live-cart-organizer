@@ -35717,6 +35717,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      _campanha_tamanho_soltar: {
+        Args: { p_dispatch_id: string; p_motivo: string }
+        Returns: undefined
+      }
       _campanha_texto_cita_numero: { Args: { p: string }; Returns: boolean }
       _can_review_group_drafts: {
         Args: Record<PropertyKey, never>

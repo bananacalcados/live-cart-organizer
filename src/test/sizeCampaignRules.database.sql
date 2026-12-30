@@ -11,6 +11,7 @@ CREATE TABLE meta_template_category_alerts(id uuid DEFAULT gen_random_uuid(), te
   previous_category text, new_category text NOT NULL, acknowledged boolean NOT NULL DEFAULT false);
 DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role; END IF; END $$;
 \ir sizeCampaignRules.migration.sql
+\ir sizeCampaignRulesReview.migration.sql
 
 DO $$ DECLARE adm text := 'aaaaaaaa-1111-4000-8000-000000000001'; inst uuid := '99999999-0000-4000-8000-000000000001';
  loja uuid := '1c08a9d8-fc12-4657-8ecf-d442f0c0e9f2'; hoje date := current_date; dow integer := extract(dow FROM current_date)::integer;
@@ -290,5 +291,39 @@ BEGIN
  j := campanha_tamanho_op('desligar', jsonb_build_object('id', ro), 'claude');
  IF (j->>'ativa')::boolean OR campanha_tamanho_executar(ro) <> 'desligada' THEN RAISE EXCEPTION 'desligar pelo banco'; END IF;
  IF (SELECT count(DISTINCT acao) FROM campanha_tamanho_auditoria WHERE ator = 'operador:claude') < 6 THEN RAISE EXCEPTION 'auditoria incompleta'; END IF;
+ -- 12) Revisão: barrar no meio do envio preserva quem já recebeu; morna não fica presa na alternância; teste de lançamento funciona.
+ DELETE FROM campanha_tamanho_execucoes; DELETE FROM campanha_oferta_fotos; DELETE FROM campanha_oferta_publico; DELETE FROM dispatch_recipients;
+ PERFORM campanha_tamanho_op('salvar', jsonb_build_object('nome', 'Ofertas B', 'calendario', jsonb_build_object(dow::text, '["36","37"]'::jsonb), 'whatsapp_number_id', inst,
+   'template_name', 'outro_modelo', 'template_category', 'UTILITY', 'template_components', comps, 'variables_config', vars_num, 'ao_aceitar', 'fotos'), 'claude');
+ SELECT id INTO ro FROM campanha_tamanho_rotinas WHERE nome = 'Ofertas B';
+ UPDATE campanha_tamanho_rotinas SET ativa = true, controle = false, proxima_data = hoje WHERE id = ro;
+ UPDATE campanha_tamanho_rotinas SET ativa = false WHERE id NOT IN (ro, rl);
+ -- Cli 4 quente e Cli 6 morna receberam OFERTA há 20 dias; lançamento ligado no 36; morna não pode receber lançamento.
+ DELETE FROM dispatch_touch_limits; INSERT INTO dispatch_touch_limits VALUES('quente',ARRAY['oferta','lancamento'],40,0),('morno',ARRAY['oferta'],40,0);
+ UPDATE customers_unified SET classificacao_disparo = 'morno' WHERE phone_e164 = '5533977770006';
+ INSERT INTO campanha_oferta_publico(campanha, event_id, tamanho, phone, phone_key, grupo, assunto, created_at) VALUES
+   ('rev-4', evo, '36', '5533977770004', automation_phone_key('5533977770004'), 'envio', 'oferta', now() - interval '20 days'),
+   ('rev-6', evo, '36', '5533977770006', automation_phone_key('5533977770006'), 'envio', 'oferta', now() - interval '20 days');
+ IF campanha_tamanho_executar(ro) <> 'agendado' THEN RAISE EXCEPTION 'revisão: ofertas não agendou'; END IF;
+ SELECT dispatch_id INTO d FROM campanha_tamanho_execucoes WHERE rotina_id = ro AND dia = hoje;
+ IF EXISTS (SELECT 1 FROM campanha_oferta_publico WHERE dispatch_id = d AND phone = '5533977770004')
+    OR NOT EXISTS (SELECT 1 FROM campanha_oferta_publico WHERE dispatch_id = d AND phone = '5533977770006')
+ THEN RAISE EXCEPTION 'morna ficou presa esperando lançamento que ela não pode receber (ou quente não alternou)'; END IF;
+ -- duas já receberam, o resto ainda não: barrar solta só quem não recebeu
+ UPDATE dispatch_recipients SET status = 'sent', sent_at = now() WHERE dispatch_id = d AND phone IN ('5533977770006', '5533977770002');
+ n := (SELECT count(*) FROM campanha_oferta_publico WHERE dispatch_id = d);
+ PERFORM campanha_tamanho_barrar(d, NULL, 'timeout', true);
+ IF n <= 2 OR (SELECT array_agg(phone ORDER BY phone) FROM campanha_oferta_publico WHERE dispatch_id = d) <> ARRAY['5533977770002', '5533977770006']
+    OR EXISTS (SELECT 1 FROM dispatch_recipients WHERE dispatch_id = d AND status = 'pending')
+    OR (SELECT status FROM campanha_tamanho_execucoes WHERE dispatch_id = d) <> 'barrado'
+    OR campanha_oferta_botao_claim('5533977770006', 'quero', 'wamid.rev1')->>'action' <> 'send_link'
+ THEN RAISE EXCEPTION 'barrar no meio apagou quem já tinha recebido: %', (SELECT array_agg(phone) FROM campanha_oferta_publico WHERE dispatch_id = d); END IF;
+ -- teste individual em campanha de lançamento
+ j := campanha_tamanho_op('teste', jsonb_build_object('id', rl, 'telefone', '33988883333', 'tamanho', '36'), 'claude');
+ m := (j->>'token')::uuid;
+ IF m IS NULL OR (SELECT assunto || '/' || (rotina_id = rl)::text || '/' || is_test::text FROM campanha_oferta_publico WHERE id = m) <> 'lancamento/true/true' THEN RAISE EXCEPTION 'teste de lançamento: %', j; END IF;
+ IF campanha_oferta_botao_claim('5533988883333', 'quero', 'wamid.rev2')->>'assunto' <> 'lancamento' OR jsonb_array_length(campanha_oferta_fotos_reservar(m)->'fotos') <> 3 THEN RAISE EXCEPTION 'teste de lançamento não recebe as fotos'; END IF;
+ j := campanha_tamanho_op('teste', jsonb_build_object('id', ro, 'telefone', '33988884444', 'tamanho', '36'), 'claude');
+ IF j->>'link' NOT LIKE '%/vitrine?n=36&t=%' OR (SELECT rotina_id FROM campanha_oferta_publico WHERE id = (j->>'token')::uuid) <> ro THEN RAISE EXCEPTION 'teste de oferta mudou: %', j; END IF;
  RAISE NOTICE 'OK: regras novas da campanha por tamanho';
 END $$;

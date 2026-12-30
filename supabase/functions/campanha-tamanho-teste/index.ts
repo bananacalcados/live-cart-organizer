@@ -36,7 +36,7 @@ Deno.serve(withAccessLog("campanha-tamanho-teste", async (req) => {
     if (nErr) throw nErr;
 
     const chk = await checkTemplateUtility({ accessToken: num?.access_token || "", businessAccountId: num?.business_account_id }, r.template_name, r.template_language || "pt_BR");
-    const { error: cErr } = await sb.rpc("campanha_tamanho_categoria", { p_rotina: rotina_id, p_categoria: chk.ok ? "UTILITY" : chk.failed ? null : chk.category, p_detalhe: chk.reason });
+    const { error: cErr } = await sb.rpc("campanha_tamanho_categoria", { p_rotina: rotina_id, p_categoria: chk.ok ? "UTILITY" : chk.failed || chk.category === "UTILITY" ? null : chk.category, p_detalhe: chk.reason });
     if (cErr) throw cErr;
     if (!chk.ok) {
       return json({ ok: false, blocked: true, failed: chk.failed, category: chk.category, status: chk.status,
