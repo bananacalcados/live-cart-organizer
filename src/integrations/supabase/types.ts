@@ -7105,6 +7105,7 @@ export type Database = {
           header_media_url: string | null
           id: string
           manual_overrides: NonNullable<Json>
+          pause_reason: string | null
           processing_batch: boolean | null
           provider: string | null
           provider_at_send: string | null
@@ -7144,6 +7145,7 @@ export type Database = {
           header_media_url?: string | null
           id?: string
           manual_overrides?: NonNullable<Json>
+          pause_reason?: string | null
           processing_batch?: boolean | null
           provider?: string | null
           provider_at_send?: string | null
@@ -7182,6 +7184,7 @@ export type Database = {
           header_media_url?: string | null
           id?: string
           manual_overrides?: NonNullable<Json>
+          pause_reason?: string | null
           processing_batch?: boolean | null
           provider?: string | null
           provider_at_send?: string | null
@@ -18556,6 +18559,37 @@ export type Database = {
         }
         Relationships: []
       }
+      meta_marketing_authorizations: {
+        Row: {
+          authorized_at: string
+          authorized_by: string
+          authorized_by_name: string | null
+          id: string
+          origin_id: string
+          origin_kind: string
+          template_name: string
+        }
+        ComputedFields: never
+        Insert: {
+          authorized_at?: string
+          authorized_by: string
+          authorized_by_name?: string | null
+          id?: string
+          origin_id: string
+          origin_kind: string
+          template_name: string
+        }
+        Update: {
+          authorized_at?: string
+          authorized_by?: string
+          authorized_by_name?: string | null
+          id?: string
+          origin_id?: string
+          origin_kind?: string
+          template_name?: string
+        }
+        Relationships: []
+      }
       meta_media_cache: {
         Row: {
           created_at: string
@@ -18639,6 +18673,37 @@ export type Database = {
         }
         Relationships: []
       }
+      meta_template_categories: {
+        Row: {
+          category: string | null
+          checked_at: string
+          correct_category: string | null
+          language: string
+          status: string | null
+          template_name: string
+          whatsapp_number_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          category?: string | null
+          checked_at?: string
+          correct_category?: string | null
+          language: string
+          status?: string | null
+          template_name: string
+          whatsapp_number_id: string
+        }
+        Update: {
+          category?: string | null
+          checked_at?: string
+          correct_category?: string | null
+          language?: string
+          status?: string | null
+          template_name?: string
+          whatsapp_number_id?: string
+        }
+        Relationships: []
+      }
       meta_template_category_alerts: {
         Row: {
           acknowledged: boolean
@@ -18651,7 +18716,11 @@ export type Database = {
           detected_at: string
           id: string
           new_category: string
+          origin_id: string | null
+          origin_kind: string | null
+          origin_label: string | null
           previous_category: string | null
+          reason: string | null
           template_language: string
           template_name: string
           updated_at: string
@@ -18669,7 +18738,11 @@ export type Database = {
           detected_at?: string
           id?: string
           new_category: string
+          origin_id?: string | null
+          origin_kind?: string | null
+          origin_label?: string | null
           previous_category?: string | null
+          reason?: string | null
           template_language?: string
           template_name: string
           updated_at?: string
@@ -18686,7 +18759,11 @@ export type Database = {
           detected_at?: string
           id?: string
           new_category?: string
+          origin_id?: string | null
+          origin_kind?: string | null
+          origin_label?: string | null
           previous_category?: string | null
+          reason?: string | null
           template_language?: string
           template_name?: string
           updated_at?: string
@@ -37658,6 +37735,10 @@ export type Database = {
           status: string
         }[]
       }
+      dispatch_stamp_gate_category: {
+        Args: { p_category: string; p_dispatch_id: string }
+        Returns: undefined
+      }
       dispatch_tracking_funnel: {
         Args: { p_dispatch_id: string }
         Returns: Json
@@ -39347,7 +39428,11 @@ export type Database = {
           detected_at: string
           id: string
           new_category: string
+          origin_id: string | null
+          origin_kind: string | null
+          origin_label: string | null
           previous_category: string | null
+          reason: string | null
           template_language: string
           template_name: string
           updated_at: string
@@ -39979,6 +40064,41 @@ export type Database = {
       meta_audience_refresh_candidates: {
         Args: { p_definition_id: string }
         Returns: Json
+      }
+      meta_marketing_authorize: {
+        Args: {
+          p_on: boolean
+          p_origin_id: string
+          p_origin_kind: string
+          p_template: string
+        }
+        Returns: boolean
+      }
+      meta_template_gate_alert: {
+        Args: {
+          p_category: string
+          p_language: string
+          p_origin_id: string
+          p_origin_kind: string
+          p_origin_label: string
+          p_previous: string
+          p_reason: string
+          p_template: string
+          p_wn: string
+        }
+        Returns: boolean
+      }
+      meta_templates_in_use: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          language: string
+          origin_id: string
+          origin_kind: string
+          origin_label: string
+          saved_category: string
+          template_name: string
+          whatsapp_number_id: string
+        }[]
       }
       mobile_add_variants: {
         Args: {

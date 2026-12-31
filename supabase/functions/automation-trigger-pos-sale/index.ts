@@ -334,7 +334,9 @@ async function executeStep(supabase: any, step: any, phone: string, replaceVars:
     }
     const payload: any = { phone, templateName, language, whatsappNumberId };
     if (components.length > 0) payload.components = components;
-    const { error } = await supabase.functions.invoke("meta-whatsapp-send-template", { body: payload });
+    const { error } = await supabase.functions.invoke("meta-whatsapp-send-template", {
+      body: { ...payload, sendKind: "automacao", sendOrigin: { kind: "flow", id: flowId } },
+    });
     await supabase.from("automation_executions").insert({
       flow_id: flowId, step_id: step.id, status: error ? "failed" : "sent",
       result: { trigger: "pos_sale_completed", phone, template: templateName, error: error?.message },

@@ -256,6 +256,8 @@ serve(withAccessLog("automation-trigger-new-lead", async (req) => {
                 phone: formattedPhone,
                 templateName,
                 language: (config.language as string) || 'pt_BR',
+                sendKind: 'automacao',
+                sendOrigin: { kind: 'flow', id: flow.id, label: flow.name },
                 whatsappNumberId: config.whatsappNumberId,
                 components: components.length > 0 ? components : undefined,
               }),
@@ -306,6 +308,8 @@ serve(withAccessLog("automation-trigger-new-lead", async (req) => {
                 status: 'error',
                 error_message: sendData.error || JSON.stringify(sendData),
               });
+              // Porteiro de categoria barrou o modelo: o fluxo para aqui, sem seguir como se tivesse enviado.
+              if (sendData?.blocked) break;
             }
           } catch (e) {
             console.error(`Step ${i + 1}: Error:`, e);

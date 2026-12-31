@@ -108,6 +108,7 @@ export async function sendAccessCode(
         language: cfg.template_language || "pt_BR",
         whatsappNumberId: cfg.whatsapp_number_id || undefined,
         components,
+        sendKind: "individual",
       }),
     });
     const data = await res.json().catch(() => ({}));

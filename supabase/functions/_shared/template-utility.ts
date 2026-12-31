@@ -28,15 +28,15 @@ export function judgeTemplateUtility(rows: unknown, name: string, language: stri
   return { ok: true, category, status, failed: false, reason: "utilidade" };
 }
 
-/** Consulta a Meta (uma leitura). Nunca lança: falha vira `failed: true`. */
-export async function checkTemplateUtility(
+export interface TemplateRowsResult { rows: Record<string, unknown>[] | null; error: string | null }
+
+/** Leitura crua dos modelos com esse nome na Meta. Nunca lança: falha vira `error`. */
+export async function fetchTemplateRows(
   cred: { accessToken: string; businessAccountId: string | null | undefined },
   name: string,
-  language: string,
   fetchFn: typeof fetch = fetch,
-): Promise<UtilityCheck> {
-  const fail = (reason: string): UtilityCheck => ({ ok: false, category: null, status: null, failed: true, reason });
-  if (!cred.accessToken || !cred.businessAccountId) return fail("sem_credencial");
+): Promise<TemplateRowsResult> {
+  if (!cred.accessToken || !cred.businessAccountId) return { rows: null, error: "sem_credencial" };
   const q = new URLSearchParams({ name, limit: "50", fields: "name,language,status,category,previous_category,correct_category" });
   try {
     const ctl = new AbortController();
@@ -45,9 +45,22 @@ export async function checkTemplateUtility(
       headers: { Authorization: `Bearer ${cred.accessToken}` }, signal: ctl.signal,
     }).finally(() => clearTimeout(timer));
     const body = await res.json().catch(() => null) as { data?: unknown } | null;
-    if (!res.ok) return fail(`meta_http_${res.status}`);
-    return judgeTemplateUtility(body?.data, name, language);
+    if (!res.ok) return { rows: null, error: `meta_http_${res.status}` };
+    if (!Array.isArray(body?.data)) return { rows: null, error: "resposta_invalida" };
+    return { rows: body!.data as Record<string, unknown>[], error: null };
   } catch (e) {
-    return fail(`consulta_falhou: ${String((e as Error)?.message || e).slice(0, 80)}`);
+    return { rows: null, error: `consulta_falhou: ${String((e as Error)?.message || e).slice(0, 80)}` };
   }
+}
+
+/** Consulta a Meta (uma leitura). Nunca lança: falha vira `failed: true`. */
+export async function checkTemplateUtility(
+  cred: { accessToken: string; businessAccountId: string | null | undefined },
+  name: string,
+  language: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<UtilityCheck> {
+  const r = await fetchTemplateRows(cred, name, fetchFn);
+  if (!r.rows) return { ok: false, category: null, status: null, failed: true, reason: r.error || "consulta_falhou" };
+  return judgeTemplateUtility(r.rows, name, language);
 }

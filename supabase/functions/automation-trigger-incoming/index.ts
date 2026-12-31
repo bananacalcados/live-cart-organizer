@@ -259,6 +259,8 @@ serve(withAccessLog("automation-trigger-incoming", async (req) => {
                 phone,
                 templateName,
                 language: templateLanguage,
+                sendKind: 'automacao',
+                sendOrigin: { kind: 'flow', id: flow.id, label: flow.name },
                 params: resolvedParams,
                 whatsappNumberId: sendNumberId,
               }),
@@ -270,6 +272,8 @@ serve(withAccessLog("automation-trigger-incoming", async (req) => {
               error_message: res.ok ? null : JSON.stringify(resData),
               result: { phone, action: 'send_template', template: templateName },
             });
+            // Porteiro de categoria barrou o modelo: o fluxo para aqui, sem seguir como se tivesse enviado.
+            if (!res.ok && resData?.blocked) break;
 
           } else if (step.action_type === 'send_text') {
             const text = (actionConfig.text as string) || (actionConfig.message as string) || '';

@@ -128,6 +128,8 @@ serve(withAccessLog("ads-nurture-cron", async (req) => {
                   phone: lead.phone,
                   templateName: step.meta_template_name,
                   templateVars,
+                  sendKind: 'automacao',
+                  sendOrigin: { kind: 'ads_nurture', id: step.id },
                 },
               });
             } else if (step.zapi_message_text) {

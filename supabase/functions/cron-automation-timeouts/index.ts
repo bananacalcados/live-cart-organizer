@@ -139,6 +139,8 @@ serve(withAccessLog("cron-automation-timeouts", async (req) => {
               phone,
               templateName: timeoutTemplate,
               language: 'pt_BR',
+              sendKind: 'automacao',
+              sendOrigin: { kind: 'flow', id: pending.flow_id },
               whatsappNumberId: numberId,
             }),
           });

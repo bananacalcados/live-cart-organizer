@@ -139,6 +139,8 @@ Deno.serve(withAccessLog("live-campaign-dispatch", async (req) => {
               phone: d.phone,
               templateName: msg.meta_template_name,
               language: msg.meta_template_language || "pt_BR",
+              sendKind: "automacao",
+              sendOrigin: { kind: "live_campaign", id: d.campaign_id },
               components,
               whatsappNumberId,
             }),

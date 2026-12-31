@@ -94,7 +94,7 @@ Deno.serve(withAccessLog("automation-trigger-shopify-purchase", async (req) => {
 
           console.log("Sending template:", JSON.stringify({ templateName, whatsappNumberId, language, phone: formattedPhone, components }));
           const { error: sendErr } = await supabase.functions.invoke("meta-whatsapp-send-template", {
-            body: payload,
+            body: { ...payload, sendKind: "automacao", sendOrigin: { kind: "flow", id: flow.id, label: flow.name } },
           });
           console.log("Template send result:", JSON.stringify({ sendErr, success: !sendErr }));
 

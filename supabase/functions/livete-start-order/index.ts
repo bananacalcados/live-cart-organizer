@@ -514,6 +514,7 @@ serve(withAccessLog("livete-start-order", async (req) => {
           whatsappNumberId,
           templateName: metaTemplateName,
           language: metaTemplateLanguage,
+          sendKind: 'individual',
           bodyParameters,
           headerParameter,
         }),

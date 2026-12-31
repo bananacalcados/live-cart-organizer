@@ -5,6 +5,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { loadBlockedSuffixes, isBlocked } from "../_shared/blocked-guard.ts";
 import { tagTrackedComponents } from "../_shared/tracked-links.ts";
+import { checkTemplateGate, type GateResult } from "../_shared/template-gate.ts";
 import { parseAudienceRules, rfmLoadMode, effectiveLastPurchaseMs, passesPurchaseWindow, PURCHASE_STATUSES, type RecentSales } from "./audience-rules.ts";
 
 
@@ -88,7 +89,8 @@ function buildAudience(
   return audience;
 }
 
-serve(withAccessLog("automation-dispatch-audience", async (req) => {
+// Exportado para os testes do porteiro chamarem a função sem abrir servidor.
+export const handler = withAccessLog("automation-dispatch-audience", async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
   }
@@ -445,19 +447,19 @@ serve(withAccessLog("automation-dispatch-audience", async (req) => {
     const CHUNK_DELAY_MS = 150;
 
     // Pre-fetch Meta credentials ONCE (avoid per-recipient sub-edge-function calls that hit rate limits)
-    const credCache = new Map<string, { phoneNumberId: string; accessToken: string; businessAccountId: string } | null>();
+    const credCache = new Map<string, { numberId: string | null; phoneNumberId: string; accessToken: string; businessAccountId: string } | null>();
     async function getCreds(numberId: string | null) {
       const key = numberId || '__default__';
       if (credCache.has(key)) return credCache.get(key)!;
-      let creds: { phoneNumberId: string; accessToken: string; businessAccountId: string } | null = null;
+      let creds: { numberId: string | null; phoneNumberId: string; accessToken: string; businessAccountId: string } | null = null;
       if (numberId) {
         const { data } = await supabase
           .from('whatsapp_numbers')
-          .select('phone_number_id, access_token, business_account_id')
+          .select('id, phone_number_id, access_token, business_account_id')
           .eq('id', numberId)
           .eq('is_active', true)
           .maybeSingle();
-        if (data) creds = { phoneNumberId: (data as any).phone_number_id, accessToken: (data as any).access_token, businessAccountId: (data as any).business_account_id };
+        if (data) creds = { numberId: (data as any).id, phoneNumberId: (data as any).phone_number_id, accessToken: (data as any).access_token, businessAccountId: (data as any).business_account_id };
       }
       if (!creds) {
         const { data } = await supabase
@@ -466,7 +468,7 @@ serve(withAccessLog("automation-dispatch-audience", async (req) => {
           .eq('is_default', true)
           .eq('is_active', true)
           .maybeSingle();
-        if (data) creds = { phoneNumberId: (data as any).phone_number_id, accessToken: (data as any).access_token, businessAccountId: (data as any).business_account_id };
+        if (data) creds = { numberId: (data as any).id, phoneNumberId: (data as any).phone_number_id, accessToken: (data as any).access_token, businessAccountId: (data as any).business_account_id };
       }
       credCache.set(key, creds);
       return creds;
@@ -547,6 +549,37 @@ serve(withAccessLog("automation-dispatch-audience", async (req) => {
     }
     // Warm default credentials
     await getCreds(defaultNumberId);
+
+    // Porteiro de categoria: antes de tocar em qualquer pessoa (e de novo a cada rodada), confere na Meta a categoria
+    // ATUAL de todo modelo deste fluxo. Marketing sem autorização do fluxo, troca pendente ou modelo não aprovado pausa
+    // o disparo com o motivo; consulta que falha não envia nada e a rodada fica para depois. Ninguém é marcado.
+    const stepGates = new Map<string, GateResult>();
+    for (const s of steps) {
+      if (s.action_type !== 'send_template') continue;
+      const cfg = (s.action_config || {}) as Record<string, unknown>;
+      const tplName = cfg.templateName as string;
+      if (!tplName) continue;
+      const gateCreds = await getCreds((cfg.whatsappNumberId as string) || defaultNumberId);
+      const g = await checkTemplateGate({
+        supabase, whatsappNumberId: gateCreds?.numberId ?? null,
+        cred: { accessToken: gateCreds?.accessToken || '', businessAccountId: gateCreds?.businessAccountId },
+        templateName: tplName, language: (cfg.language as string) || 'pt_BR', kind: 'automacao',
+        origin: { kind: 'flow', id: flowId, label: (flow as any)?.name || null },
+      });
+      stepGates.set(s.id, g);
+      if (!g.allowed) {
+        console.warn(`[dispatch] porteiro barrou ${tplName}: ${g.reason}`);
+        if (jobId && !g.retryable) {
+          await supabase.from('automation_dispatch_jobs')
+            .update({ status: 'paused', error_message: g.message.slice(0, 500), heartbeat_at: new Date().toISOString() })
+            .eq('id', jobId).eq('status', 'running');
+        }
+        return new Response(JSON.stringify({ success: false, blocked: true, code: 'TEMPLATE_GATE', error: g.message, reason: g.reason,
+          category: g.category, retryable: g.retryable, paused: !!jobId && !g.retryable, sent: 0, jobId: jobId || null }), {
+          status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+    }
 
     // Steps that are branch-targets must only be reached via explicit branch (button click), never sequentially.
     const branchTargetIds = new Set<string>();
@@ -808,7 +841,10 @@ serve(withAccessLog("automation-dispatch-audience", async (req) => {
               sent++;
               const messageId = (sendData as any)?.messages?.[0]?.id || null;
               // Fire-and-forget: persist sent marker + chat message + auto-close
-              sideWrites.push(Promise.resolve(supabase.from('automation_dispatch_sent').upsert({ flow_id: flowId, phone: recipient.phone, ...sentSnapshot }, { onConflict: 'flow_id,phone' })).then((r: any) => { if (r?.error) console.error('[dispatch] marca de enviado falhou', recipient.phone, r.error.message); }));
+              // Categoria e custo gravados = os conferidos na Meta nesta rodada (o banco calcula o custo pela categoria).
+              const gateCat = stepGates.get(step.id)?.category || null;
+              const sentRow = gateCat ? { ...sentSnapshot, template_category_at_send: gateCat, provider_at_send: 'meta_cloud', unit_cost_at_send: null } : sentSnapshot;
+              sideWrites.push(Promise.resolve(supabase.from('automation_dispatch_sent').upsert({ flow_id: flowId, phone: recipient.phone, ...sentRow }, { onConflict: 'flow_id,phone' })).then((r: any) => { if (r?.error) console.error('[dispatch] marca de enviado falhou', recipient.phone, r.error.message); }));
               supabase.from('whatsapp_messages').insert({
                 phone: formattedPhone,
                 message: carouselChatPayload?.body || renderedMessage || `[Template: ${templateName}]`,
@@ -1052,4 +1088,5 @@ serve(withAccessLog("automation-dispatch-audience", async (req) => {
       status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
-}));
+});
+if (!Deno.env.get("EDGE_TEST_NO_SERVE")) serve(handler);

@@ -294,6 +294,8 @@ serve(withAccessLog("automation-test-flow", withRequiredAuth([], false, async (r
               phone: formattedPhone,
               templateName: config.templateName,
               language: config.language || 'pt_BR',
+              sendKind: 'automacao',
+              sendOrigin: { kind: 'flow', id: flowId },
               whatsappNumberId: config.whatsappNumberId,
               components: components.length > 0 ? components : undefined,
             }),

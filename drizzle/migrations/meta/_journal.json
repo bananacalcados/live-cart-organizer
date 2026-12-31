@@ -3795,6 +3795,20 @@
       "when": 1798737317071,
       "tag": "0541_expedition_orders_before_exchanges",
       "breakpoints": true
+    },
+    {
+      "idx": 542,
+      "version": "7",
+      "when": 1798740211383,
+      "tag": "0542_meta_template_gate",
+      "breakpoints": true
+    },
+    {
+      "idx": 543,
+      "version": "7",
+      "when": 1798740587646,
+      "tag": "0543_dispatch_pause_reason",
+      "breakpoints": true
     }
   ]
 }

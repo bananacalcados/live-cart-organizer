@@ -122,7 +122,7 @@ serve(withAccessLog("automation-continue-flow", async (req) => {
       if (!firstSent && cursorMs === 0) {
         firstSent = true;
         try {
-          await sendAutomationJob({ supabaseUrl, serviceKey: supabaseKey, supabase }, phone, numberId, payload);
+          await sendAutomationJob({ supabaseUrl, serviceKey: supabaseKey, supabase }, phone, numberId, payload, flowId);
           await supabase.from('automation_executions').insert({
             flow_id: flowId, step_id: stepId, status: 'success',
             result: { phone, action: `inline_${payload.kind}`, continued: true },

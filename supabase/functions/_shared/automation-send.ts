@@ -39,6 +39,7 @@ export async function sendAutomationJob(
   phone: string,
   whatsappNumberId: string | null | undefined,
   payload: AutomationJobPayload,
+  flowId?: string | null,
 ): Promise<void> {
   const { supabaseUrl, serviceKey, supabase } = ctx;
   const headers = {
@@ -55,6 +56,9 @@ export async function sendAutomationJob(
         templateName: payload.templateName,
         language: payload.language || "pt_BR",
         whatsappNumberId,
+        // Porteiro de categoria: automação é o tipo mais rígido; a autorização de marketing é do fluxo.
+        sendKind: "automacao",
+        sendOrigin: flowId ? { kind: "flow", id: flowId } : undefined,
         components: payload.components && (payload.components as unknown[]).length > 0
           ? payload.components
           : undefined,

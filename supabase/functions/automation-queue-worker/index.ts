@@ -291,6 +291,7 @@ Deno.serve(withAccessLog("automation-queue-worker", async (req) => {
           job.phone,
           job.whatsapp_number_id,
           job.payload,
+          job.flow_id,
         );
         await supabase
           .from("automation_message_queue")
@@ -308,7 +309,9 @@ Deno.serve(withAccessLog("automation-queue-worker", async (req) => {
         }
       } catch (err) {
         const msg = String(err);
-        const terminal = isTerminalSendError(msg) || (job.attempts || 1) >= MAX_ATTEMPTS;
+        // Porteiro não conseguiu consultar a Meta: não é falha da mensagem, tenta de novo sem gastar tentativa.
+        const gateRetry = msg.includes('"TEMPLATE_GATE"') && msg.includes('"retryable":true');
+        const terminal = !gateRetry && (isTerminalSendError(msg) || (job.attempts || 1) >= MAX_ATTEMPTS);
         // devolve a cota reservada no gate, já que a mensagem não saiu
         try {
           await supabase.rpc("automation_pacing_release", { p_phone: job.phone });
@@ -320,6 +323,7 @@ Deno.serve(withAccessLog("automation-queue-worker", async (req) => {
             last_error: msg.slice(0, 500),
             locked_by: null,
             locked_until: null,
+            ...(gateRetry ? { attempts: Math.max(0, (job.attempts || 1) - 1) } : {}),
             // backoff simples quando ainda há retry
             scheduled_at: terminal
               ? job.scheduled_at

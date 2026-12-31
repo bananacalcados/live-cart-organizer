@@ -155,6 +155,8 @@ Deno.serve(withAccessLog("event-followup-dispatcher", async (req) => {
             phone,
             templateName: cfg.template_name,
             language: cfg.template_language || "pt_BR",
+            sendKind: "automacao",
+            sendOrigin: { kind: "event_followup", id: cfg.id },
             whatsappNumberId: cfg.whatsapp_number_id || ord.event?.whatsapp_number_id || null,
             components: buildComponents(cfg.template_variables, ctx),
           }),

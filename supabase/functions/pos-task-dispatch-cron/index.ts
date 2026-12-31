@@ -155,6 +155,8 @@ serve(withAccessLog("pos-task-dispatch-cron", async (req) => {
               whatsappNumberId: sch.whatsapp_number_id || undefined,
               templateName: sch.template_name,
               language: sch.template_language || "pt_BR",
+              sendKind: "automacao",
+              sendOrigin: { kind: "pos_task", id: String(sch.id ?? "") },
               bodyParameters,
             }),
           });

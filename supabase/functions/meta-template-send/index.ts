@@ -5,6 +5,8 @@ import { requireStaffOrInternal } from "../_shared/staff-or-internal.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { fetchTemplateDef, renderTemplateMessage } from "../_shared/meta-template-render.ts";
+import { isAuthorizedCron } from "../_shared/cron-guard.ts";
+import { checkTemplateGate, gateBlockedBody, resolveSendContext } from "../_shared/template-gate.ts";
 
 
 const corsHeaders = {
@@ -33,23 +35,24 @@ async function getCredentials(supabase: any, whatsappNumberId?: string) {
   if (whatsappNumberId) {
     const { data } = await supabase
       .from('whatsapp_numbers')
-      .select('phone_number_id, access_token, business_account_id')
+      .select('id, phone_number_id, access_token, business_account_id')
       .eq('id', whatsappNumberId)
       .eq('is_active', true)
       .maybeSingle();
-    if (data) return { phoneNumberId: data.phone_number_id, accessToken: data.access_token, businessAccountId: data.business_account_id || '' };
+    if (data) return { numberId: data.id as string, phoneNumberId: data.phone_number_id, accessToken: data.access_token, businessAccountId: data.business_account_id || '' };
     // Explicit instance requested but inactive/not found → fail instead of using default.
     throw new Error(`Instância ${whatsappNumberId} não encontrada ou inativa — envio cancelado para evitar número errado.`);
   }
 
   const { data } = await supabase
     .from('whatsapp_numbers')
-    .select('phone_number_id, access_token, business_account_id')
+    .select('id, phone_number_id, access_token, business_account_id')
     .eq('is_default', true)
     .eq('is_active', true)
     .maybeSingle();
-  if (data) return { phoneNumberId: data.phone_number_id, accessToken: data.access_token, businessAccountId: data.business_account_id || '' };
+  if (data) return { numberId: data.id as string, phoneNumberId: data.phone_number_id, accessToken: data.access_token, businessAccountId: data.business_account_id || '' };
   return {
+    numberId: null as string | null,
     phoneNumberId: Deno.env.get('META_WHATSAPP_PHONE_NUMBER_ID') || '',
     accessToken: Deno.env.get('META_WHATSAPP_ACCESS_TOKEN') || '',
     businessAccountId: Deno.env.get('META_WHATSAPP_BUSINESS_ACCOUNT_ID') || '',
@@ -57,7 +60,8 @@ async function getCredentials(supabase: any, whatsappNumberId?: string) {
 }
 
 
-serve(withAccessLog("meta-template-send", async (req) => {
+// Exportado para os testes do porteiro chamarem a função sem abrir servidor.
+export const handler = withAccessLog("meta-template-send", async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 // Fase 4 auth: funcionário com módulo ou chamada interna (service_role + x-internal-call).
 { const denied = await requireStaffOrInternal(req, ["chat","pos","events","marketing","expedition"], false); if (denied) return denied; }
@@ -76,10 +80,21 @@ serve(withAccessLog("meta-template-send", async (req) => {
       });
     }
 
-    const { phoneNumberId, accessToken, businessAccountId } = await getCredentials(supabase, whatsappNumberId);
+    const { numberId, phoneNumberId, accessToken, businessAccountId } = await getCredentials(supabase, whatsappNumberId);
     if (!phoneNumberId || !accessToken) {
       return new Response(JSON.stringify({ error: 'Meta credentials missing' }), {
         status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Porteiro: confere a categoria atual na Meta antes de qualquer chamada a /messages.
+    const sendCtx = resolveSendContext(body as unknown as Record<string, unknown>, await isAuthorizedCron(req));
+    const gate = await checkTemplateGate({ supabase, whatsappNumberId: numberId, cred: { accessToken, businessAccountId },
+      templateName, language, kind: sendCtx.kind, origin: sendCtx.origin });
+    if (!gate.allowed) {
+      console.warn(`[template-gate] barrado ${templateName} (${sendCtx.kind}): ${gate.reason}`);
+      return new Response(JSON.stringify(gateBlockedBody(gate)), {
+        status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
@@ -202,4 +217,5 @@ serve(withAccessLog("meta-template-send", async (req) => {
       status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
-}));
+});
+if (!Deno.env.get("EDGE_TEST_NO_SERVE")) serve(handler);

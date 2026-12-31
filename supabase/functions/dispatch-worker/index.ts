@@ -14,6 +14,7 @@ import { classifySendError, extractMetaErrorCode } from "../_shared/meta-send-er
 import { tagTrackedComponents } from "../_shared/tracked-links.ts";
 import { hasTrackableLink, tagDispatchComponents } from "../_shared/dispatch-tracking.ts";
 import { checkTemplateUtility } from "../_shared/template-utility.ts";
+import { checkTemplateGate, type GateResult } from "../_shared/template-gate.ts";
 import { resolveMetaMediaId } from "../_shared/meta-media-cache.ts";
 import { sendTextFallback } from "../_shared/meta-fallback.ts";
 
@@ -344,7 +345,8 @@ function buildRenderedMessage(
   return parts.join('\n\n');
 }
 
-serve(withAccessLog("dispatch-worker", async (req) => {
+// Exportado para os testes do porteiro chamarem a função sem abrir servidor.
+export const handler = withAccessLog("dispatch-worker", async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders });
 
   const startedAt = Date.now();
@@ -366,7 +368,7 @@ serve(withAccessLog("dispatch-worker", async (req) => {
     // Load dispatch metadata once
     const { data: dispatch, error: dispErr } = await supabase
       .from('dispatch_history')
-      .select('id,status,template_name,template_language,template_components,variables_config,has_dynamic_vars,header_media_url,whatsapp_number_id,track_clicks,audience_source')
+      .select('id,status,template_name,template_language,template_components,variables_config,has_dynamic_vars,header_media_url,whatsapp_number_id,track_clicks,audience_source,campaign_name,template_category,template_category_at_send')
       .eq('id', dispatchId)
       .single();
 
@@ -383,22 +385,22 @@ serve(withAccessLog("dispatch-worker", async (req) => {
     }
 
     // Resolve WhatsApp credentials
-    let phoneNumberId = '', accessToken = '', businessAccountId = '';
+    let phoneNumberId = '', accessToken = '', businessAccountId = '', gateNumberId: string | null = null;
     if (dispatch.whatsapp_number_id) {
       const { data } = await supabase
         .from('whatsapp_numbers')
-        .select('phone_number_id, access_token, business_account_id')
+        .select('id, phone_number_id, access_token, business_account_id')
         .eq('id', dispatch.whatsapp_number_id)
         .eq('is_active', true)
         .maybeSingle();
-      if (data) { phoneNumberId = data.phone_number_id; accessToken = data.access_token; businessAccountId = data.business_account_id || ''; }
+      if (data) { gateNumberId = data.id; phoneNumberId = data.phone_number_id; accessToken = data.access_token; businessAccountId = data.business_account_id || ''; }
     }
     if (!accessToken) {
       const { data } = await supabase
         .from('whatsapp_numbers')
-        .select('phone_number_id, access_token, business_account_id')
+        .select('id, phone_number_id, access_token, business_account_id')
         .eq('is_default', true).eq('is_active', true).maybeSingle();
-      if (data) { phoneNumberId = data.phone_number_id; accessToken = data.access_token; businessAccountId = data.business_account_id || ''; }
+      if (data) { gateNumberId = data.id; phoneNumberId = data.phone_number_id; accessToken = data.access_token; businessAccountId = data.business_account_id || ''; }
     }
     if (!accessToken || !phoneNumberId) {
       return new Response(JSON.stringify({ error: 'No WhatsApp credentials' }), {
@@ -425,6 +427,44 @@ serve(withAccessLog("dispatch-worker", async (req) => {
           status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
       }
+    }
+
+    // Porteiro de categoria (todo disparo em massa): confere a categoria ATUAL na Meta antes de qualquer envio e de novo
+    // a cada rodada. Marketing sem autorização deste disparo, troca pendente ou modelo não aprovado = pausa o restante
+    // com o motivo; consulta que falha = não envia nada agora e as pessoas ficam na fila para a próxima rodada.
+    const runGate = (): Promise<GateResult> => checkTemplateGate({
+      supabase, whatsappNumberId: gateNumberId, cred: { accessToken, businessAccountId },
+      templateName: dispatch.template_name, language: dispatch.template_language || 'pt_BR', kind: 'massa',
+      origin: { kind: 'dispatch', id: dispatchId, label: dispatch.campaign_name || `Disparo ${dispatch.template_name}` },
+      savedCategory: dispatch.template_category_at_send || dispatch.template_category || null,
+    });
+    const gateStop = async (g: GateResult, extra: Record<string, unknown> = {}) => {
+      console.warn(`[${workerId}] porteiro barrou ${dispatch.template_name}: ${g.reason}`);
+      if (!isTest && !g.retryable) {
+        // Mesmo "Pausado" que a tela já usa: nada é marcado como enviado nem como falha.
+        await supabase.from('dispatch_history').update({
+          status: 'scheduled_paused', processing_batch: false, started_at: null, pause_reason: g.message.slice(0, 500),
+        }).eq('id', dispatchId).in('status', ['sending', 'pending', 'scheduled']);
+      }
+      return new Response(JSON.stringify({ skipped: true, blocked: 'template_gate', paused: !isTest && !g.retryable, reason: g.reason, category: g.category,
+        retryable: g.retryable, test: isTest || undefined, success: false, error: g.message, ...extra }), {
+        status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    };
+    let lastGateCategory: string | null = null;
+    const gateStamp = async (g: GateResult) => {
+      // Categoria e custo do disparo passam a ser os conferidos na Meta agora (não os salvos na criação).
+      if (isTest || !g.category || g.category === lastGateCategory) return;
+      lastGateCategory = g.category;
+      if (g.category !== String(dispatch.template_category_at_send || '').toUpperCase()) {
+        const { error: stErr } = await supabase.rpc('dispatch_stamp_gate_category', { p_dispatch_id: dispatchId, p_category: g.category });
+        if (stErr) console.error(`[${workerId}] dispatch_stamp_gate_category`, stErr.message);
+      }
+    };
+    {
+      const g = await runGate();
+      if (!g.allowed) return await gateStop(g);
+      await gateStamp(g);
     }
 
     const graphUrl = `https://graph.facebook.com/v21.0/${phoneNumberId}/messages`;
@@ -532,6 +572,15 @@ serve(withAccessLog("dispatch-worker", async (req) => {
     // Main loop: claim → send → mark, until time runs out or queue empty
     while (Date.now() - startedAt < MAX_RUNTIME_MS) {
       loops++;
+      if (loops > 1) {
+        // Reconfere a cada rodada (cache de 5 min): se a categoria mudar no meio, para ANTES de pegar mais gente.
+        const g = await runGate();
+        if (!g.allowed) {
+          await supabase.rpc('refresh_dispatch_counts', { p_dispatch_id: dispatchId });
+          return await gateStop(g, { workerId, sent: totalSent, failed: totalFailed });
+        }
+        await gateStamp(g);
+      }
       const { data: claimed, error: claimErr } = await supabase.rpc('claim_dispatch_jobs', {
         p_dispatch_id: dispatchId,
         p_worker_id: workerId,
@@ -835,4 +884,5 @@ serve(withAccessLog("dispatch-worker", async (req) => {
       status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
-}));
+});
+if (!Deno.env.get("EDGE_TEST_NO_SERVE")) serve(handler);

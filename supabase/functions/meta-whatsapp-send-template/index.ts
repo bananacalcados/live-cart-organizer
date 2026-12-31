@@ -3,6 +3,8 @@ import { requireStaffOrInternal } from "../_shared/staff-or-internal.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { tagTrackedComponents } from "../_shared/tracked-links.ts";
+import { isAuthorizedCron } from "../_shared/cron-guard.ts";
+import { checkTemplateGate, gateBlockedBody, resolveSendContext, type GateResult } from "../_shared/template-gate.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -53,23 +55,24 @@ async function getCredentials(supabase: ReturnType<typeof createClient>, whatsap
   if (whatsappNumberId) {
     const { data } = await supabase
       .from('whatsapp_numbers')
-      .select('phone_number_id, access_token, business_account_id')
+      .select('id, phone_number_id, access_token, business_account_id')
       .eq('id', whatsappNumberId)
       .eq('is_active', true)
       .maybeSingle();
-    if (data) return { phoneNumberId: data.phone_number_id, accessToken: data.access_token, businessAccountId: data.business_account_id };
+    if (data) return { numberId: data.id as string, phoneNumberId: data.phone_number_id, accessToken: data.access_token, businessAccountId: data.business_account_id };
     // Explicit instance requested but inactive/not found → fail instead of using default.
     throw new Error(`Instância ${whatsappNumberId} não encontrada ou inativa — envio cancelado para evitar número errado.`);
   }
 
   const { data } = await supabase
     .from('whatsapp_numbers')
-    .select('phone_number_id, access_token, business_account_id')
+    .select('id, phone_number_id, access_token, business_account_id')
     .eq('is_default', true)
     .eq('is_active', true)
     .maybeSingle();
-  if (data) return { phoneNumberId: data.phone_number_id, accessToken: data.access_token, businessAccountId: data.business_account_id };
+  if (data) return { numberId: data.id as string, phoneNumberId: data.phone_number_id, accessToken: data.access_token, businessAccountId: data.business_account_id };
   return {
+    numberId: null as string | null,
     phoneNumberId: Deno.env.get('META_WHATSAPP_PHONE_NUMBER_ID') || '',
     accessToken: Deno.env.get('META_WHATSAPP_ACCESS_TOKEN') || '',
     businessAccountId: '',
@@ -324,7 +327,8 @@ function buildCarouselPayload(def: any, sentComponents: any[] | undefined): any 
 }
 
 
-serve(withAccessLog("meta-whatsapp-send-template", async (req) => {
+// Exportado para os testes do porteiro chamarem a função sem abrir servidor.
+export const handler = withAccessLog("meta-whatsapp-send-template", async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
   }
@@ -337,12 +341,14 @@ serve(withAccessLog("meta-whatsapp-send-template", async (req) => {
     const supabase = createClient(supabaseUrl, supabaseKey);
 
     const body = await req.json();
+    // Porteiro de categoria: chamada interna informa o tipo; usuário logado é individual (ou massa, se a tela disser).
+    const sendCtx = resolveSendContext(body, await isAuthorizedCron(req));
     console.log('Request body keys:', Object.keys(body), 'whatsappNumberId:', body.whatsappNumberId || body.whatsappNumberId || 'none');
 
     // === Bulk send from queue ===
     if (body.queueIds) {
       const { queueIds, whatsappNumberId } = body as BulkSendRequest;
-      const { phoneNumberId, accessToken, businessAccountId } = await getCredentials(supabase, whatsappNumberId);
+      const { numberId, phoneNumberId, accessToken, businessAccountId } = await getCredentials(supabase, whatsappNumberId);
 
       if (!accessToken || !phoneNumberId) {
         return new Response(
@@ -350,6 +356,9 @@ serve(withAccessLog("meta-whatsapp-send-template", async (req) => {
           { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
+      // Fila é sempre envio em lote: uma conferência por modelo, nunca por mensagem.
+      const queueKind = sendCtx.kind === 'individual' ? 'massa' : sendCtx.kind;
+      const queueGates = new Map<string, GateResult>();
 
       const graphUrl = `https://graph.facebook.com/v21.0/${phoneNumberId}/messages`;
 
@@ -373,6 +382,23 @@ serve(withAccessLog("meta-whatsapp-send-template", async (req) => {
         let formattedPhone = item.phone.replace(/\D/g, '');
         if (!formattedPhone.startsWith('55')) {
           formattedPhone = '55' + formattedPhone;
+        }
+
+        const itemLang = item.template_language || 'pt_BR';
+        const gateKey = `${item.template_name}|${itemLang}`;
+        let itemGate = queueGates.get(gateKey);
+        if (!itemGate) {
+          itemGate = await checkTemplateGate({ supabase, whatsappNumberId: numberId, cred: { accessToken, businessAccountId },
+            templateName: item.template_name, language: itemLang, kind: queueKind, origin: sendCtx.origin });
+          queueGates.set(gateKey, itemGate);
+        }
+        if (!itemGate.allowed) {
+          // Barrado: fica pendente, sem gastar tentativa nem virar "enviado".
+          if (item.error_message !== itemGate.message) {
+            await supabase.from('meta_message_queue').update({ error_message: itemGate.message }).eq('id', item.id);
+          }
+          results.push({ id: item.id, ...gateBlockedBody(itemGate) });
+          continue;
         }
 
         const templateBody: Record<string, unknown> = {
@@ -493,13 +519,22 @@ serve(withAccessLog("meta-whatsapp-send-template", async (req) => {
       );
     }
 
-    const { phoneNumberId, accessToken, businessAccountId } = await getCredentials(supabase, whatsappNumberId);
+    const { numberId, phoneNumberId, accessToken, businessAccountId } = await getCredentials(supabase, whatsappNumberId);
 
     if (!accessToken || !phoneNumberId) {
       return new Response(
         JSON.stringify({ error: 'Meta WhatsApp credentials not configured' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
+    }
+
+    // Porteiro: confere a categoria atual na Meta antes de qualquer chamada a /messages.
+    const gate = await checkTemplateGate({ supabase, whatsappNumberId: numberId, cred: { accessToken, businessAccountId },
+      templateName, language, kind: sendCtx.kind, origin: sendCtx.origin });
+    if (!gate.allowed) {
+      console.warn(`[template-gate] barrado ${templateName} (${sendCtx.kind}): ${gate.reason}`);
+      return new Response(JSON.stringify(gateBlockedBody(gate)),
+        { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
     let formattedPhone = phone.replace(/\D/g, '');
@@ -625,7 +660,7 @@ serve(withAccessLog("meta-whatsapp-send-template", async (req) => {
 
     console.log('Meta template sent successfully:', data);
     return new Response(
-      JSON.stringify({ success: true, messageId, data }),
+      JSON.stringify({ success: true, messageId, data, category: gate.category }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   } catch (error) {
@@ -635,4 +670,5 @@ serve(withAccessLog("meta-whatsapp-send-template", async (req) => {
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }
-}));
+});
+if (!Deno.env.get("EDGE_TEST_NO_SERVE")) serve(handler);

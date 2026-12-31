@@ -233,7 +233,8 @@ async function handle(action: string, body: any, req: Request) {
         method: 'POST',
         headers: { ...(await internalCallHeaders()), apikey: SERVICE, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          phone, templateName: cfg.tpl.name, language: cfg.tpl.language, whatsappNumberId: cfg.instanceId,
+          phone, templateName: cfg.tpl.name, language: cfg.tpl.language, whatsappNumberId: cfg.instanceId, sendKind: 'massa',
+          sendOrigin: { kind: 'dispatch_link', id: link.id },
           components: R.buildTestComponents(cfg.tpl, cfg.vars, cfg.headerMediaUrl), renderedMessage: R.renderMessage(cfg.tpl, cfg.vars),
         }),
       });

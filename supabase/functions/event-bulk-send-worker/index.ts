@@ -63,11 +63,21 @@ Deno.serve(withAccessLog("event-bulk-send-worker", async (req) => {
               phone: it.phone,
               templateName: send.template_name,
               language: send.template_language || "pt_BR",
+              sendKind: "massa",
+              sendOrigin: { kind: "event_bulk_send", id: it.send_id },
               whatsappNumberId: it.whatsapp_number_id || undefined,
               components: Array.isArray(it.components) && it.components.length > 0 ? it.components : undefined,
             }),
           });
           const data = await res.json().catch(() => ({}));
+          if (data?.blocked && data?.retryable) {
+            // Porteiro não conseguiu consultar a Meta: volta para a fila em 5 min, sem gastar tentativa.
+            await supabase.from("event_bulk_send_items")
+              .update({ reason: String(data.error || "").slice(0, 500), locked_until: new Date(Date.now() + 5 * 60_000).toISOString(), attempts: Math.max(0, (it.attempts || 1) - 1) })
+              .eq("id", it.id);
+            retried++;
+            continue;
+          }
           if (!res.ok || data?.error) {
             const detail = data?.details?.error?.message || data?.error || `HTTP ${res.status}`;
             throw new Error(`(${res.status}) ${String(detail).slice(0, 300)}`);

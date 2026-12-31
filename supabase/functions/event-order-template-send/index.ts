@@ -265,6 +265,7 @@ serve(withAccessLog("event-order-template-send", async (req) => {
         whatsappNumberId,
         templateName,
         language: (eventData as any)?.meta_template_language || 'pt_BR',
+        sendKind: 'individual',
         bodyParameters: bodyVars.map((t) => resolveToken(t)),
         headerParameter: headerVar ? resolveToken(headerVar) : undefined,
       }),

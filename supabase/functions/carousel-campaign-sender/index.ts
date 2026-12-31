@@ -337,11 +337,21 @@ Deno.serve(withAccessLog("carousel-campaign-sender", async (req) => {
           phone: env.phone,
           templateName: cc.templateName,
           language: cc.language,
+          sendKind: "massa",
+          sendOrigin: { kind: "campanha_auto", id: env.campanha_id, label: cc.campaign?.nome || null },
           whatsappNumberId: cc.campaign.whatsapp_number_id || undefined,
           components,
         }),
       });
       const data = await res.json().catch(() => ({}));
+      if (data?.blocked && data?.code === "TEMPLATE_GATE") {
+        // Porteiro de categoria barrou: ninguém é marcado como enviado nem como falha; a fila espera (30 min) e o
+        // ciclo para aqui. O aviso com o motivo já foi registrado pela função de envio.
+        await sb.from("campanha_envios")
+          .update({ erro: String(data.error || "").slice(0, 500), proxima_tentativa: new Date(Date.now() + 30 * 60_000).toISOString() })
+          .eq("id", env.id).eq("status", "pendente");
+        return json({ paused: true, reason: "template_gate", detail: data.error, sent, failed, skipped });
+      }
       if (res.ok && data?.success) {
         ok = true;
         wamid = data.messageId || null;
