@@ -402,7 +402,7 @@ export function LiveSessionManager() {
     try {
       const selectedNum = getSelectedNumber();
       const { error } = await supabase.functions.invoke("meta-whatsapp-send-template", {
-        body: { phone: viewer.phone, templateName, language, whatsappNumberId: selectedNum?.id },
+        body: { phone: viewer.phone, templateName, language, whatsappNumberId: selectedNum?.id, sendKind: "massa" },
       });
       if (error) throw error;
       toast.success(`Template "${templateName}" enviado para ${viewer.name}!`);

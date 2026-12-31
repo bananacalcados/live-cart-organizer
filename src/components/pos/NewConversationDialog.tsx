@@ -1,3 +1,4 @@
+import { TemplateCategoryBadge } from "@/components/marketing/TemplateCategoryBadge";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { UserPlus, Send, Loader2, Search, FileText, MessageCircle, Wifi, Check, Paperclip, Mic, Square, X, Play, Pause, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -785,7 +786,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                             </p>
                             <div className="flex gap-1 mt-1">
                               <Badge variant="secondary" className="text-[9px]">{t.language}</Badge>
-                              <Badge variant="secondary" className="text-[9px]">{t.category}</Badge>
+                              <TemplateCategoryBadge category={t.category} className="text-[9px]" />
                             </div>
                           </button>
                         ))}

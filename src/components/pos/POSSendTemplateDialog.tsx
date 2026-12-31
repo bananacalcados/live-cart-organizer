@@ -1,3 +1,4 @@
+import { TemplateCategoryBadge } from "@/components/marketing/TemplateCategoryBadge";
 import { useState, useEffect } from "react";
 import { FileText, Send, Loader2, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -192,7 +193,7 @@ export function POSSendTemplateDialog({ open, onOpenChange, phone, customerName,
                         </p>
                         <div className="flex gap-1 mt-1">
                           <Badge variant="secondary" className="text-[9px]">{t.language}</Badge>
-                          <Badge variant="secondary" className="text-[9px]">{t.category}</Badge>
+                          <TemplateCategoryBadge category={t.category} className="text-[9px]" />
                         </div>
                       </button>
                     ))}

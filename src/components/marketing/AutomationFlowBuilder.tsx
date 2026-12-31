@@ -18,6 +18,9 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { supabase } from "@/integrations/supabase/client";
+import { TemplateCategoryBadge } from "@/components/marketing/TemplateCategoryBadge";
+import { FlowMarketingAuthorization } from "@/components/marketing/FlowMarketingAuthorization";
+import { TemplateGateAlerts } from "@/components/marketing/TemplateGateAlerts";
 import { useWhatsAppNumberStore } from "@/stores/whatsappNumberStore";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -871,7 +874,7 @@ function StepEditorDialog({
                           {templates.map(t => (
                             <SelectItem key={t.name} value={t.name}>
                               <span className="flex items-center gap-2">
-                                <Badge variant="outline" className="text-[9px]">{t.category}</Badge>
+                                <TemplateCategoryBadge category={t.category} className="text-[9px]" />
                                 {t.name}
                               </span>
                             </SelectItem>
@@ -2889,7 +2892,8 @@ function FlowEditor({
           sent: j.sent, failed: j.failed, skipped: j.skipped,
           totalAudience: j.total_audience, done: j.status === "done",
           processing: j.status === "running", paused: j.status === "paused",
-          error: j.status === "error" ? j.error_message : undefined,
+          // Pausado pela conferência de categoria também traz o motivo.
+          error: j.status === "error" || j.status === "paused" ? j.error_message || undefined : undefined,
         });
         if (j.status === "done") { setDispatching(false); setDispatchPaused(false); toast.success(`Disparo concluído! ${j.sent} enviadas`); }
         if (j.status === "paused") { setDispatching(false); setDispatchPaused(true); }
@@ -3479,6 +3483,7 @@ function flowWiring(list: AutomationStep[], triggerConfig: any): FlowWiring {
         <div className="w-[270px] border-r border-border bg-muted/20 flex flex-col">
           <ScrollArea className="flex-1 p-3">
             <div className="space-y-4">
+              <FlowMarketingAuthorization flowId={flow.id} reloadKey={steps.length} />
               {/* Trigger config */}
               <div className="space-y-2">
                 <Label className="text-xs font-semibold text-muted-foreground uppercase">Gatilho</Label>
@@ -3748,6 +3753,8 @@ function flowWiring(list: AutomationStep[], triggerConfig: any): FlowWiring {
               Esta ação enviará mensagens para <strong>todos os destinatários</strong> da audiência configurada. Essa operação <strong>não pode ser desfeita</strong>.
             </p>
           </div>
+
+          <FlowMarketingAuthorization flowId={flow.id} reloadKey={dispatchDialogOpen} />
 
           <div className="space-y-3">
             <div className="p-3 rounded-lg bg-muted border border-border space-y-2">
@@ -4056,6 +4063,7 @@ export function AutomationFlowBuilder() {
 
   return (
     <div className="space-y-4">
+      <TemplateGateAlerts kinds={["flow", "automacao"]} />
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground">Crie automações de disparo por gatilhos com IA, templates e mensagens ricas.</p>
         <div className="flex gap-2 items-center">

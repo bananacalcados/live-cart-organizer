@@ -1,3 +1,4 @@
+import { categoryInfo } from "@/lib/marketing/templateGate";
 import { useState, useEffect } from "react";
 import { Send, Loader2, Zap, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -165,6 +166,7 @@ export function BulkMessageDialog({
             template_name: selectedTemplate.name,
             language_code: selectedTemplate.language || "pt_BR",
             whatsapp_number_id: r.whatsappNumberId,
+            sendKind: "massa",
           },
         });
 
@@ -284,7 +286,7 @@ export function BulkMessageDialog({
                         onClick={() => setSelectedTemplate(t)}
                       >
                         <div className="font-medium">{t.name}</div>
-                        <div className="text-muted-foreground text-[10px]">{t.language}</div>
+                        <div className="text-muted-foreground text-[10px]">{categoryInfo((t as any).category).label} · {t.language}</div>
                       </div>
                     ))}
                   </div>

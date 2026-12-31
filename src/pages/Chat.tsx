@@ -1,3 +1,4 @@
+import { categoryInfo } from "@/lib/marketing/templateGate";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { ContactCardMessage } from "@/components/chat/ContactCardMessage";
 import { parseContactCards } from "@/lib/chat/contactCard";
@@ -1710,8 +1711,8 @@ export default function ChatPage() {
                       >
                         <div className="flex items-center justify-between mb-1">
                           <span className="font-medium text-sm text-[#e9edef]">{tmpl.name}</span>
-                          <span className="text-[10px] px-2 py-0.5 rounded bg-[#00a884]/20 text-[#00a884]">
-                            {tmpl.category}
+                          <span className={`text-[10px] px-2 py-0.5 rounded ${categoryInfo(tmpl.category).tone === "marketing" ? "bg-red-500/20 text-red-400" : "bg-[#00a884]/20 text-[#00a884]"}`}>
+                            {categoryInfo(tmpl.category).label}
                           </span>
                         </div>
                         {headerComp?.text && (

@@ -32,6 +32,10 @@ import { SaveAudienceDialog } from "@/components/marketing/SaveAudienceDialog";
 import type { AudienceFilter } from "@/components/pos/audience/AudienceFilterBuilder";
 import { TouchLimitsReference } from "@/components/marketing/TouchLimitsReference";
 import { CampaignExclusionFilter } from "@/components/marketing/CampaignExclusionFilter";
+import { TemplateCategoryBadge } from "@/components/marketing/TemplateCategoryBadge";
+import { TemplateGateConfirmDialog } from "@/components/marketing/TemplateGateConfirmDialog";
+import { TemplateGateAlerts } from "@/components/marketing/TemplateGateAlerts";
+import { categoryInfo, setMarketingAuthorization } from "@/lib/marketing/templateGate";
 
 /**
  * Extrai o DDD (2 dígitos) de um telefone em qualquer formato.
@@ -308,6 +312,9 @@ export function MassTemplateDispatcher() {
   const [isTesting, setIsTesting] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // Conferência de categoria na Meta antes de disparar (a trava que vale é a do servidor).
+  const [gateOpen, setGateOpen] = useState(false);
+  const gateResultRef = useRef<{ category: string | null; authorizeMarketing: boolean } | null>(null);
   const [forceResend, setForceResend] = useState(false);
   const [trackClicks, setTrackClicks] = useState(true);
   // "Furar teto": libera quem foi barrado só por cota mensal / cooldown / classe×tipo.
@@ -1531,7 +1538,7 @@ export function MassTemplateDispatcher() {
           template_components: selectedTemplate.components as any,
           has_dynamic_vars: hasDynamicVars,
           header_media_url: headerMediaUrl || null,
-          template_category: selectedTemplate.category || 'MARKETING',
+          template_category: gateResultRef.current?.category || selectedTemplate.category || 'MARKETING',
         } as any)
         .select('id')
         .single();
@@ -1557,6 +1564,13 @@ export function MassTemplateDispatcher() {
         setSendProgress({ sent: 0, total: guardResult.inserted, failed: 0 });
         toast.success(`✅ ${guardResult.inserted} destinatários enfileirados (motor de cota aplicado).`);
         notifyQuotaBlocked(guardResult.excludedTotal, guardResult.excludedByReason);
+
+        // Administrador marcou "será cobrado como marketing": a autorização vale só para ESTE disparo e é gravada
+        // antes de ativar, para o servidor já encontrá-la na primeira conferência.
+        if (gateResultRef.current?.authorizeMarketing) {
+          const authErr = await setMarketingAuthorization({ kind: 'dispatch', id: dispatchId }, selectedTemplate.name, true);
+          if (authErr) toast.error(`Autorização de marketing não gravada: ${authErr}`);
+        }
 
         // Só agora ativa — os destinatários elegíveis já estão inseridos pela RPC.
         const { error: actErr } = await supabase
@@ -2046,7 +2060,7 @@ export function MassTemplateDispatcher() {
                   <SelectContent>
                     {templates.map(t => (
                       <SelectItem key={t.id} value={t.name} className="text-xs">
-                        {t.name} ({t.category})
+                        {t.name} ({categoryInfo(t.category).label})
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -3132,7 +3146,7 @@ export function MassTemplateDispatcher() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmOpen(false)}>Cancelar</Button>
-            <Button onClick={handleMassSend} disabled={!tipoComunicacao} className="gap-1">
+            <Button onClick={() => setGateOpen(true)} disabled={!tipoComunicacao} className="gap-1">
               <Send className="h-4 w-4" />Confirmar Disparo
             </Button>
           </DialogFooter>
@@ -3385,6 +3399,20 @@ export function MassTemplateDispatcher() {
       />
 
       {/* Dispatch History */}
+      <TemplateGateConfirmDialog
+        open={gateOpen}
+        onOpenChange={setGateOpen}
+        whatsappNumberId={selectedNumber}
+        templateName={selectedTemplate?.name || ""}
+        language={selectedTemplate?.language}
+        recipients={selectedCount}
+        confirmLabel="Disparar agora"
+        onConfirm={async (result) => {
+          gateResultRef.current = result;
+          try { await handleMassSend(); } finally { gateResultRef.current = null; }
+        }}
+      />
+      <TemplateGateAlerts />
       <DispatchHistoryList key={historyKey} onDuplicate={handleDuplicate} />
 
       {/* Salvar filtros atuais como público reutilizável */}

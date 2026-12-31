@@ -1,3 +1,4 @@
+import { categoryInfo } from "@/lib/marketing/templateGate";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Dialog,
@@ -306,6 +307,7 @@ export function EventCrossellDialog({ open, onOpenChange, phone, customerName, o
           language: selectedTemplate.template_language,
           whatsappNumberId: selectedTemplate.whatsapp_number_id || numberId,
           components,
+          sendKind: "massa",
         },
       });
       if (error) throw new Error(error.message);
@@ -409,7 +411,7 @@ export function EventCrossellDialog({ open, onOpenChange, phone, customerName, o
                   <SelectContent>
                     {templates.map((t) => (
                       <SelectItem key={t.id} value={t.id}>
-                        [{t.scope === "event" ? "Evento" : "PDV"}] {t.nome || t.template_id} · {t.qtd_cards} cards
+                        [{t.scope === "event" ? "Evento" : "PDV"}] {t.nome || t.template_id} · {t.qtd_cards} cards · {categoryInfo((t as any).template_category || "MARKETING").label}
                       </SelectItem>
                     ))}
                   </SelectContent>

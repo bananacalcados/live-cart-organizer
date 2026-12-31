@@ -1,3 +1,4 @@
+import { categoryInfo } from "@/lib/marketing/templateGate";
 import { useState, useEffect, useRef } from "react";
 import { Send, X, Loader2, MessageCircle, Image, Video, Mic, Paperclip, FileText, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -536,7 +537,7 @@ export function LiveWhatsAppChatDialog({ open, onOpenChange, viewerName, viewerP
                       <div className="flex-1 min-w-0">
                         <p className="font-medium truncate">{t.name}</p>
                         <p className="text-[10px] text-muted-foreground">
-                          {t.category} • {t.language}
+                          {categoryInfo(t.category).label} • {t.language}
                           {vars.length > 0 && ` • ${vars.length} var`}
                         </p>
                       </div>

@@ -1,3 +1,4 @@
+import { categoryInfo } from "@/lib/marketing/templateGate";
 import { useEffect, useMemo, useState } from "react";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -471,7 +472,7 @@ export function EventBulkSendDialog({ open, onOpenChange, eventId, orders, stage
                       <SelectTrigger className="mt-1.5 h-9 text-xs"><SelectValue placeholder={metaTemplates.length ? "Escolha o template" : "Nenhum template aprovado"} /></SelectTrigger>
                       <SelectContent>
                         {metaTemplates.filter((t) => !findComp(t.components, "CAROUSEL")).map((t) => (
-                          <SelectItem key={`${t.name}-${t.language}`} value={t.name} className="text-xs">{t.name} <span className="text-muted-foreground">· {t.language}</span></SelectItem>
+                          <SelectItem key={`${t.name}-${t.language}`} value={t.name} className="text-xs">{t.name} <span className="text-muted-foreground">· {categoryInfo((t as any).category).label} · {t.language}</span></SelectItem>
                         ))}
                       </SelectContent>
                     </Select>

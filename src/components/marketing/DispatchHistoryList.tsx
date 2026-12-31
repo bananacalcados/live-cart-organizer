@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { TemplateGateConfirmDialog } from "@/components/marketing/TemplateGateConfirmDialog";
+import { TemplateCategoryBadge } from "@/components/marketing/TemplateCategoryBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -453,7 +455,7 @@ export function DispatchHistoryList({ onDuplicate }: DispatchHistoryListProps = 
 
       await supabase
         .from('dispatch_history')
-        .update({ status: 'sending', started_at: new Date().toISOString(), completed_at: null } as any)
+        .update({ status: 'sending', started_at: new Date().toISOString(), completed_at: null, pause_reason: null } as any)
         .eq('id', dispatchId);
 
       const { data, error } = await supabase.functions.invoke('vps-dispatch-proxy', {
@@ -477,8 +479,14 @@ export function DispatchHistoryList({ onDuplicate }: DispatchHistoryListProps = 
     }
   };
 
-  const handleTriggerNow = async (dispatchId: string, e: React.MouseEvent) => {
+  // "Disparar" primeiro confere a categoria do modelo na Meta (resumo com pessoas e custo); só depois segue.
+  const [gateDispatch, setGateDispatch] = useState<DispatchRecord | null>(null);
+  const handleTriggerNow = (dispatchId: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    setGateDispatch(dispatches.find(d => d.id === dispatchId) || null);
+  };
+
+  const continueTrigger = async (dispatchId: string) => {
     // Detecta variáveis do tipo "Campo externo" — se houver, pede os valores
     // antes de disparar (ex.: link da live gerado só quando a live começa).
     const dispatch = dispatches.find(d => d.id === dispatchId);
@@ -797,10 +805,18 @@ export function DispatchHistoryList({ onDuplicate }: DispatchHistoryListProps = 
                               </>
                             )}
                             {getDispatchStatusBadge(d)}
+                            {(d.status === 'scheduled' || d.status === 'scheduled_paused') && (d as any).template_category && (
+                              <span title="Categoria salva quando o disparo foi criado. A atual é conferida na Meta ao disparar.">
+                                <TemplateCategoryBadge category={(d as any).template_category} />
+                              </span>
+                            )}
                             {d.force_resend && (
                               <Badge variant="outline" className="text-xs border-amber-500 text-amber-600">Reenvio</Badge>
                             )}
                           </div>
+                          {d.status === 'scheduled_paused' && (d as any).pause_reason && (
+                            <p role="alert" className="mt-1 text-xs text-destructive">{(d as any).pause_reason}</p>
+                          )}
                           <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
                             <span className="flex items-center gap-1">
                               <Clock className="h-3 w-3" />
@@ -1096,6 +1112,18 @@ export function DispatchHistoryList({ onDuplicate }: DispatchHistoryListProps = 
       </Dialog>
 
       {/* Campos externos — preenchidos no momento do disparo (ex.: link da live) */}
+      <TemplateGateConfirmDialog
+        open={!!gateDispatch}
+        onOpenChange={(o) => { if (!o) setGateDispatch(null); }}
+        whatsappNumberId={gateDispatch?.whatsapp_number_id}
+        templateName={gateDispatch?.template_name || ""}
+        language={(gateDispatch as any)?.template_language}
+        recipients={gateDispatch?.total_recipients || 0}
+        origin={gateDispatch ? { kind: 'dispatch', id: gateDispatch.id } : null}
+        confirmLabel="Disparar"
+        onConfirm={async () => { if (gateDispatch) await continueTrigger(gateDispatch.id); }}
+      />
+
       <Dialog open={!!externalDialog} onOpenChange={(o) => { if (!o && !externalSaving) { setExternalDialog(null); setExternalValues({}); } }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
