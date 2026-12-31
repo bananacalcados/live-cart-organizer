@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { type ShippingNote, type ShippingNoteEvent, alertNotes, isAlertText, loadShippingNoteEvents, saveShippingNote, shippingNoteEventLabel, withAlertMark } from "@/lib/pos/shippingAlert";
 
-/** Observações do envio no cartão: aviso de atenção vira faixa vermelha com o texto inteiro; as demais, bloco discreto. */
+/** Observações do envio no cartão: aviso de atenção vira faixa vermelha com o texto inteiro; as demais, faixa amarela grande (não podem passar despercebidas). */
 export function ShippingNotesBlock({ notes, compact = false }: { notes: ShippingNote[]; compact?: boolean }) {
   if (!notes.length) return null;
   const many = notes.length > 1 || notes.some((n) => n.grouped);
@@ -18,9 +18,9 @@ export function ShippingNotesBlock({ notes, compact = false }: { notes: Shipping
       <p className={`flex items-center gap-2 font-black uppercase ${compact ? "text-xs" : "text-sm"}`}><AlertTriangle className="h-4 w-4 shrink-0" />Aviso de atenção{many ? ` — ${n.label}` : ""}</p>
       <p className={`mt-1 whitespace-pre-wrap break-words font-black leading-snug ${compact ? "text-sm" : "text-base"}`}>{n.text}</p>
     </div>)}
-    {plain.length > 0 && <div aria-label="Observações do envio" className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">
-      <p className="text-xs font-bold uppercase text-muted-foreground">Observações do envio</p>
-      {plain.map((n) => <p key={n.saleId} className="mt-1 whitespace-pre-wrap break-words">{many && <span className="font-bold">{n.label}: </span>}{n.text}</p>)}
+    {plain.length > 0 && <div aria-label="Observações do envio" className={`rounded-xl border-4 border-note-highlight-foreground bg-note-highlight text-note-highlight-foreground ${compact ? "px-3 py-2" : "px-4 py-3"}`}>
+      <p className={`flex items-center gap-2 font-black uppercase ${compact ? "text-xs" : "text-sm"}`}><AlertTriangle className="h-4 w-4 shrink-0" />Observações do envio</p>
+      {plain.map((n) => <p key={n.saleId} className={`mt-1 whitespace-pre-wrap break-words font-bold leading-snug ${compact ? "text-base" : "text-lg"}`}>{many && <span className="font-black">{n.label}: </span>}{n.text}</p>)}
     </div>}
   </div>;
 }

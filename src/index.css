@@ -75,6 +75,9 @@
 
     /* POS Brand Colors - Light theme */
     --pos-black: 0 0% 97%;
+    /* Observação do envio na Expedição: amarelo forte com texto escuro, igual nos dois temas */
+    --note-highlight: 48 100% 50%;
+    --note-highlight-foreground: 0 0% 8%;
     --pos-yellow: 48 100% 50%;
     --pos-orange: 22 100% 52%;
     --pos-white: 0 0% 8%;

@@ -33,7 +33,7 @@ import { PackageHistory } from "@/components/pos/expedition/PackageHistory";
 import { type ShipmentPackage, loadShipmentPackages, nextPackageLabel, packageLabel, packageWithCode, partialBadgeText, remainingItems, remainingPairs } from "@/lib/pos/salePackages";
 import { useExpeditionOutbox } from "./useExpeditionOutbox";
 import { ShippingNotesBlock, useShippingAlertGate } from "@/components/pos/expedition/ShippingNotes";
-import { type ShippingNote, alertNotes, alertsOfOrders, buildShippingNotes } from "@/lib/pos/shippingAlert";
+import { type ShippingNote, alertsOfOrders, buildShippingNotes } from "@/lib/pos/shippingAlert";
 import { MobilePdvCamera } from "./MobilePdvCamera";
 import { fullVersionUrl } from "./sections";
 import { MobilePickingScan, MobileReceiptDone, MobileUndoUnify, MobileWaiting, UnifiedBadge } from "./MobileExpeditionStages";
@@ -56,7 +56,7 @@ function feedback(ok: boolean) {
 }
 
 type MobileExpOrder = ExpOrder & { /** Pacotes que já saíram deste envio (envio parcial). */ packages?: ShipmentPackage[]; /** Observações do envio do pedido e do envio unificado (aviso de atenção = começa com ⚠). */ shipNotes?: ShippingNote[] };
-const orderAlerts = (order: MobileExpOrder) => alertNotes(order.shipNotes || []);
+const allNotes = (order: ExpOrder) => (order as MobileExpOrder).shipNotes || [];
 /** Selo da lista: pedido com parte já enviada não parece pedido novo nem concluído. */
 function PartialBadge({ order }: { order: MobileExpOrder }) {
   const text = order.expedition_stage === "concluido" ? null : partialBadgeText(order.packages?.length || 0, remainingPairs(order.items));
@@ -127,7 +127,7 @@ function MobileConference({ order, userId, onClose, onRefresh, onReceipt }: { or
   };
   return <section className="space-y-4" aria-label="Conferência do pedido">
     {confirmDialog}{alertGate.dialog}
-    <ShippingNotesBlock compact notes={orderAlerts(order)} />
+    <ShippingNotesBlock compact notes={allNotes(order)} />
     <div className="flex items-center justify-between gap-2"><div className="min-w-0"><h2 className="break-words text-lg font-bold">{order.customer_name || "Cliente"}</h2><p className="text-xs text-muted-foreground">Pedido {order.id.slice(0, 8).toUpperCase()}</p></div><Button variant="ghost" size="icon" className="h-11 w-11 shrink-0" aria-label="Voltar à fila" onClick={onClose}><X className="h-5 w-5" /></Button></div>
     <div className="flex items-center justify-between"><span className="text-3xl font-bold" aria-live="polite">{scanned} de {quantity}</span><Badge variant="outline">Conferência</Badge></div>
     <ExchangeBadge order={order} />
@@ -185,7 +185,7 @@ function MobileOrderDetail({ order, onClose, onSaved, onConference }: { order: M
   return <section className="space-y-3" aria-label="Detalhe do pedido">
     <div className="flex items-center gap-2"><Button variant="ghost" size="icon" className="h-11 w-11" aria-label="Voltar à lista" onClick={onClose}><ArrowLeft className="h-5 w-5" /></Button><div className="min-w-0 flex-1"><h2 className="break-words text-lg font-bold">{order.customer_name || "Cliente"}</h2><p className="text-xs text-muted-foreground">#{order.id.slice(0, 8).toUpperCase()} · {order.store_name || "Loja"}</p></div></div>
     {alertGate.dialog}
-    <ShippingNotesBlock compact notes={orderAlerts(order)} />
+    <ShippingNotesBlock compact notes={allNotes(order)} />
     <div className="flex flex-wrap items-center gap-2"><ShippingBadge order={order} /><Badge variant="outline">{originLabel(order)}</Badge></div>
     <ExchangeBadge order={order} />
     <PartialBadge order={order} />
@@ -197,7 +197,7 @@ function MobileOrderDetail({ order, onClose, onSaved, onConference }: { order: M
       <Row label="Endereço" value={[a.address, a.number, a.complement, a.neighborhood].filter(Boolean).join(", ")} /><Row label="Cidade" value={[a.city, a.state].filter(Boolean).join("/")} /><Row label="CEP" value={a.cep} />
       <Row label="Frete" value={shippingMethodOf(order)} /><Row label="Valor do frete" value={order.shipping_cost == null ? null : brl(order.shipping_cost)} /><Row label="Entregador" value={order.courier_name} /><Row label={packageWithCode(order.packages || [], order.tracking_code || "") ? `Rastreio do ${packageWithCode(order.packages || [], order.tracking_code || "")!.label} (já enviado)` : "Rastreio"} value={order.tracking_code} />
       <Row label="Pagamento" value={[order.payment_method, order.payment_gateway].filter(Boolean).join(" · ")} /><Row label="Total" value={brl(order.total)} />
-      <Row label="Vendedor(a)" value={order.seller_label} /><Row label="Live" value={order.event_name} /><Row label="Observações" value={orderAlerts(order).some((n) => n.saleId === order.id) ? order.notes : order.shipping_notes || order.notes} />
+      <Row label="Vendedor(a)" value={order.seller_label} /><Row label="Live" value={order.event_name} /><Row label="Observações" value={(order.shipNotes || []).some((n) => n.saleId === order.id) ? order.notes : order.shipping_notes || order.notes} />
     </div>
     <ul className="space-y-2">{order.items.map(item => <li key={item.id} className="flex items-center gap-3"><ItemPhotoThumb photo={photos.get(itemPhotoKey(item))} size={56} alt={item.product_name || "Item"} /><div className="min-w-0 flex-1"><p className="break-words text-sm font-semibold">{item.product_name}</p><p className="text-xs text-muted-foreground">{item.variant_name} · {item.size} · {item.quantity} par(es)</p></div></li>)}</ul>
     <Button className="h-12 w-full" onClick={() => setEditing(true)}><Pencil className="mr-2 h-5 w-5" />Editar dados do pedido</Button>
@@ -319,7 +319,7 @@ export function MobileExpedition({ storeId: _userStore }: { storeId: string }) {
     {(orders.isError || counts.isError) && <p role="alert" className="text-sm text-destructive">Não consegui carregar a fila. Tente atualizar.</p>}
     {orders.data?.length === 0 && <div className="py-10 text-center text-muted-foreground"><Package className="mx-auto mb-2 h-10 w-10" /><p>Nenhum pedido nesta etapa</p></div>}
     <ul className="space-y-3">{list.map(order => { const canPick = canBulkAdvance(order, stage); return <li key={order.id} className={`space-y-3 rounded-lg border bg-card p-3 ${picked.has(order.id) ? "ring-2 ring-primary" : ""}`}>
-      <ShippingNotesBlock compact notes={orderAlerts(order)} />
+      <ShippingNotesBlock compact notes={allNotes(order)} />
       <div className="flex items-start gap-3">
         {selecting && <Checkbox className="mt-1 h-6 w-6" aria-label={`Selecionar ${order.customer_name || "pedido"}`} disabled={!canPick} checked={picked.has(order.id)} onCheckedChange={checked => setPicked(current => { const next = new Set(current); if (checked === true) next.add(order.id); else next.delete(order.id); return next; })} />}
         <button type="button" className="min-w-0 flex-1 space-y-2 text-left" onClick={() => selecting ? canPick && setPicked(current => { const next = new Set(current); if (next.has(order.id)) next.delete(order.id); else next.add(order.id); return next; }) : setDetailId(order.id)}>

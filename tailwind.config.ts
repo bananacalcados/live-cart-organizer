@@ -65,6 +65,7 @@ export default {
           border: "hsl(var(--sidebar-border))",
           ring: "hsl(var(--sidebar-ring))",
         },
+        "note-highlight": { DEFAULT: "hsl(var(--note-highlight))", foreground: "hsl(var(--note-highlight-foreground))" },
         pos: {
           black: "hsl(var(--pos-black))",
           yellow: "hsl(var(--pos-yellow))",

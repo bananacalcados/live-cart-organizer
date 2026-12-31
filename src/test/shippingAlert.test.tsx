@@ -41,12 +41,15 @@ describe("observação do envio na Expedição", () => {
     // Ação em lote com dois pedidos do mesmo envio não repete o aviso
     expect(alertsOfOrders([a, b, c, other], notesFor).map((n) => n.saleId)).toEqual([b.id, other.id]);
   });
-  it("faixa de alerta mostra o texto inteiro; observação comum fica em bloco discreto", () => {
+  it("faixa de alerta mostra o texto inteiro; observação comum fica em faixa amarela grande", () => {
     const long = `${WARN} ${"Detalhe importante. ".repeat(30)}FIM`;
     render(<ShippingNotesBlock notes={[{ saleId: "1", label: "Pedido #1", text: long, alert: true }, { saleId: "2", label: "Pedido #2", text: "Entregar à tarde", alert: false }]} />);
     expect(screen.getByRole("alert").textContent).toContain("FIM");
     expect(screen.getByRole("alert").textContent).toContain("Pedido #1");
     expect(screen.getByLabelText("Observações do envio").textContent).toContain("Entregar à tarde");
+    // observação comum também tem destaque: faixa amarela com letra grande
+    expect(screen.getByLabelText("Observações do envio").className).toContain("bg-note-highlight");
+    expect(screen.getByText(/Entregar à tarde/).className).toContain("text-lg");
   });
 });
 
