@@ -55,7 +55,9 @@ Deno.test("idioma diferente fica com o modelo mais caro, nunca libera por engano
 });
 Deno.test("navegador não burla pelo tipo: usuário logado só consegue individual ou massa", () => {
   assertEquals(resolveSendContext({ sendKind: "automacao" }, false).kind, "individual");
-  assertEquals(resolveSendContext({ sendKind: "massa", sendOrigin: { kind: "dispatch", id: "1" } }, false), { kind: "massa", origin: { kind: "dispatch", id: "1", label: null } });
+  // navegador não "empresta" a autorização de outro disparo informando o id dele
+  assertEquals(resolveSendContext({ sendKind: "massa", sendOrigin: { kind: "dispatch", id: "1" } }, false), { kind: "massa", origin: null });
+  assertEquals(resolveSendContext({ sendKind: "massa", sendOrigin: { kind: "dispatch", id: "1" } }, true), { kind: "massa", origin: { kind: "dispatch", id: "1", label: null } });
   assertEquals(resolveSendContext({ sendKind: "individual", sendOrigin: { kind: "dispatch", id: "1" } }, false).origin, null);
   assertEquals(resolveSendContext({}, true).kind, "automacao");
   assertEquals(resolveSendContext({ sendKind: "individual" }, true).kind, "individual");

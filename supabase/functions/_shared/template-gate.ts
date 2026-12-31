@@ -184,13 +184,16 @@ export function gateBlockedBody(r: GateResult) {
 
 /**
  * Tipo de envio e origem a partir do pedido. Chamada interna (servidor) informa o tipo; sem informar = automacao (mais
- * rígido). Usuário logado é sempre individual, a não ser que a tela diga massa: o navegador só consegue endurecer.
+ * rígido). Usuário logado é sempre individual, a não ser que a tela diga massa: o navegador só consegue endurecer
+ * e nunca informa origem.
  */
 export function resolveSendContext(body: Record<string, unknown> | null | undefined, internal: boolean): { kind: SendKind; origin: GateOrigin | null } {
   const raw = body?.sendKind;
   const kind: SendKind = internal ? normalizeSendKind(raw, "automacao") : (raw === "massa" ? "massa" : "individual");
   const o = body?.sendOrigin as Record<string, unknown> | undefined;
-  const origin = o && typeof o.kind === "string" && o.id != null && String(o.id).trim() && (internal || kind === "massa")
+  // Origem (que carrega a autorização de marketing) só vale vinda do servidor: o navegador não pode "emprestar"
+  // a autorização de outro disparo/fluxo informando o id dele.
+  const origin = internal && o && typeof o.kind === "string" && o.id != null && String(o.id).trim()
     ? { kind: o.kind, id: String(o.id), label: typeof o.label === "string" ? o.label : null } : null;
   return { kind, origin };
 }

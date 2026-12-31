@@ -99,6 +99,15 @@ Deno.test("meta-whatsapp-send-template: marketing bloqueia (409) sem chamar /mes
   reset({ category: "MARKETING", authorized: true });
   const auth = await call(handler, { phone: "5533999990000", templateName: tplName(), whatsappNumberId: NUM, sendKind: "massa", sendOrigin: { kind: "dispatch", id: DISPATCH } });
   assertEquals([auth.status, state.messages], [200, 1]);
+
+  // Usuário logado informando a origem autorizada de outro disparo: não vale, continua barrado.
+  reset({ category: "MARKETING", authorized: true });
+  const borrowed = await handler(new Request("http://sb.test/functions/v1/x", { method: "POST",
+    headers: { Authorization: "Bearer user-jwt", "Content-Type": "application/json" },
+    body: JSON.stringify({ phone: "5533999990000", templateName: tplName(), whatsappNumberId: NUM, sendKind: "massa", sendOrigin: { kind: "dispatch", id: DISPATCH } }) }));
+  await borrowed.text();
+  assert(borrowed.status !== 200, "não pode enviar");
+  assertEquals(state.messages, 0);
 });
 
 Deno.test("meta-whatsapp-send-template (fila): item barrado fica pendente, sem tentativa e sem /messages", opts, async () => {
