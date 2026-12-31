@@ -616,7 +616,7 @@ export default function ChatPage() {
     return { success: true, messageId: data?.messageId || undefined };
   };
 
-  const sendViaMeta = async (phone: string, message: string, type: string = 'text', mediaUrl?: string, caption?: string): Promise<{ success: boolean; messageId?: string }> => {
+  const sendViaMeta = async (phone: string, message: string, type: string = 'text', mediaUrl?: string, caption?: string): Promise<{ success: boolean; messageId?: string; mediaType?: string }> => {
     const numberId = getActiveNumberId();
     const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/meta-whatsapp-send`;
     const res = await fetch(url, {
@@ -633,7 +633,7 @@ export default function ChatPage() {
       return { success: false };
     }
     toast.success('Mensagem enviada!');
-    return { success: true, messageId: data.messageId };
+    return { success: true, messageId: data.messageId, mediaType: data.mediaType };
   };
 
   // ── Send via Messenger/Instagram API ──
@@ -715,7 +715,7 @@ export default function ChatPage() {
       const mediaUrl = await uploadMediaToStorage(selectedMedia.file);
       if (!mediaUrl) { setIsUploading(false); return; }
 
-      let sendResult: { success: boolean; messageId?: string } = { success: false };
+      let sendResult: { success: boolean; messageId?: string; mediaType?: string } = { success: false };
       if (useMessenger) {
         sendResult = await sendViaMessenger(selectedPhone, newMessage.trim() || '', messengerChannel, selectedMedia.type, mediaUrl);
       } else if (useMeta) {
@@ -728,10 +728,10 @@ export default function ChatPage() {
       if (sendResult.success) {
         await supabase.from('whatsapp_messages').insert({
           phone: selectedPhone,
-          message: newMessage.trim() || `[${selectedMedia.type}]`,
+          message: newMessage.trim() || `[${sendResult.mediaType || selectedMedia.type}]`,
           direction: 'outgoing',
           status: 'sent',
-          media_type: selectedMedia.type,
+          media_type: sendResult.mediaType || selectedMedia.type,
           media_url: mediaUrl,
           whatsapp_number_id: numberId,
           message_id: sendResult.messageId || null,

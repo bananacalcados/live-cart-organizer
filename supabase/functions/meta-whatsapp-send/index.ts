@@ -4,6 +4,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { webmToOgg, isWebmContainer, isOggContainer } from "../_shared/webm-to-ogg.ts";
 import { checkInstanceGuard } from "../_shared/instance-guard.ts";
+import { shouldSendVideoAsDocument } from "./media-fallback.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -149,9 +150,13 @@ function normalizeFileNameForMeta(fileName: string, mediaType: string, contentTy
   return fileName;
 }
 
-const META_VIDEO_MAX_BYTES = 16 * 1024 * 1024;
-
 class MediaTooLargeError extends Error {}
+
+interface UploadedMedia {
+  id?: string;
+  mediaType: string;
+  fileName: string;
+}
 
 function tooLargeMessage(mediaType: string, bytes: number): string {
   const mb = (bytes / (1024 * 1024)).toFixed(0);
@@ -166,7 +171,7 @@ async function uploadMediaToMeta(
   mediaType: string,
   phoneNumberId: string,
   accessToken: string,
-): Promise<string> {
+): Promise<UploadedMedia> {
   console.log(`[meta-whatsapp-send] downloading media from ${mediaUrl}`);
   const downloadResponse = await fetch(mediaUrl);
 
@@ -177,10 +182,15 @@ async function uploadMediaToMeta(
   const rawContentType = downloadResponse.headers.get('content-type') || getMimeType(mediaType, mediaUrl);
   let mediaBytes = new Uint8Array(await downloadResponse.arrayBuffer());
   const rawFileName = getFileName(mediaUrl, mediaType);
+  const sendAsDocument = shouldSendVideoAsDocument(mediaType, mediaBytes.length);
+  const effectiveMediaType = sendAsDocument ? 'document' : mediaType;
 
-  // A API oficial recusa vídeo acima de 16 MB: avisa antes de tentar o envio.
-  if (mediaType === 'video' && mediaBytes.length > META_VIDEO_MAX_BYTES) {
-    throw new MediaTooLargeError(tooLargeMessage('video', mediaBytes.length));
+  // Vídeo grande não é descartado: a Meta recebe o mesmo arquivo como documento.
+  // Não fazemos upload com MIME genérico (a Cloud API o recusa); o documento usa
+  // o link público já existente e o nome original do arquivo.
+  if (sendAsDocument) {
+    console.log(`[meta-whatsapp-send] vídeo com ${mediaBytes.length} bytes; enviando como documento por link`);
+    return { mediaType: effectiveMediaType, fileName: rawFileName };
   }
 
   // ── Real WebM→OGG remux for audio ──
@@ -233,13 +243,13 @@ async function uploadMediaToMeta(
     console.error('[meta-whatsapp-send] Meta media upload failed:', uploadData);
     const metaText = JSON.stringify(uploadData);
     if (/muito grande|too large|too big/i.test(metaText)) {
-      throw new MediaTooLargeError(tooLargeMessage(mediaType, mediaBytes.length));
+      throw new MediaTooLargeError(tooLargeMessage(effectiveMediaType, mediaBytes.length));
     }
     throw new Error(`Meta media upload failed: ${metaText}`);
   }
 
   console.log(`[meta-whatsapp-send] uploaded media_id=${uploadData.id}`);
-  return uploadData.id;
+  return { id: uploadData.id, mediaType: effectiveMediaType, fileName };
 }
 
 serve(withAccessLog("meta-whatsapp-send", async (req) => {
@@ -267,6 +277,7 @@ serve(withAccessLog("meta-whatsapp-send", async (req) => {
     const caption = rawBody.caption;
     const quotedMessageId = rawBody.quotedMessageId?.trim() || undefined;
     const resolvedCaption = resolveMediaCaption(message, caption);
+    const requestedFileName = typeof rawBody.fileName === 'string' ? rawBody.fileName.trim() : '';
 
     console.log('[meta-whatsapp-send] payload received:', {
       phone,
@@ -316,6 +327,8 @@ serve(withAccessLog("meta-whatsapp-send", async (req) => {
     const graphUrl = `https://graph.facebook.com/v21.0/${phoneNumberId}/messages`;
 
     let body: Record<string, unknown>;
+    let sentMediaType: string | undefined;
+    let sentFileName: string | undefined;
 
     if (normalizedType === 'text') {
       if (!message.trim()) {
@@ -332,8 +345,10 @@ serve(withAccessLog("meta-whatsapp-send", async (req) => {
         text: { body: message },
       };
     } else if (normalizedType === 'image' && mediaUrl) {
-      const mediaId = await uploadMediaToMeta(mediaUrl, 'image', phoneNumberId, accessToken);
-      const imagePayload: Record<string, unknown> = { id: mediaId };
+      const uploaded = await uploadMediaToMeta(mediaUrl, 'image', phoneNumberId, accessToken);
+      sentMediaType = uploaded.mediaType;
+      sentFileName = uploaded.fileName;
+      const imagePayload: Record<string, unknown> = { id: uploaded.id };
       if (resolvedCaption) imagePayload.caption = resolvedCaption;
 
       body = {
@@ -343,27 +358,47 @@ serve(withAccessLog("meta-whatsapp-send", async (req) => {
         image: imagePayload,
       };
     } else if (normalizedType === 'video' && mediaUrl) {
-      const mediaId = await uploadMediaToMeta(mediaUrl, 'video', phoneNumberId, accessToken);
-      const videoPayload: Record<string, unknown> = { id: mediaId };
-      if (resolvedCaption) videoPayload.caption = resolvedCaption;
+      const uploaded = await uploadMediaToMeta(mediaUrl, 'video', phoneNumberId, accessToken);
+      sentMediaType = uploaded.mediaType;
+      sentFileName = uploaded.fileName;
 
-      body = {
-        messaging_product: 'whatsapp',
-        to: formattedPhone,
-        type: 'video',
-        video: videoPayload,
-      };
+      if (uploaded.mediaType === 'document') {
+        const documentPayload: Record<string, unknown> = {
+          ...(uploaded.id ? { id: uploaded.id } : { link: mediaUrl }),
+          filename: (requestedFileName || uploaded.fileName).slice(0, 120),
+        };
+        if (resolvedCaption) documentPayload.caption = resolvedCaption;
+        body = {
+          messaging_product: 'whatsapp',
+          to: formattedPhone,
+          type: 'document',
+          document: documentPayload,
+        };
+      } else {
+        const videoPayload: Record<string, unknown> = { id: uploaded.id };
+        if (resolvedCaption) videoPayload.caption = resolvedCaption;
+        body = {
+          messaging_product: 'whatsapp',
+          to: formattedPhone,
+          type: 'video',
+          video: videoPayload,
+        };
+      }
     } else if (normalizedType === 'audio' && mediaUrl) {
-      const mediaId = await uploadMediaToMeta(mediaUrl, 'audio', phoneNumberId, accessToken);
+      const uploaded = await uploadMediaToMeta(mediaUrl, 'audio', phoneNumberId, accessToken);
+      sentMediaType = uploaded.mediaType;
+      sentFileName = uploaded.fileName;
       body = {
         messaging_product: 'whatsapp',
         to: formattedPhone,
         type: 'audio',
-        audio: { id: mediaId },
+        audio: { id: uploaded.id },
       };
     } else if (normalizedType === 'document' && mediaUrl) {
-      const mediaId = await uploadMediaToMeta(mediaUrl, 'document', phoneNumberId, accessToken);
-      const documentPayload: Record<string, unknown> = { id: mediaId };
+      const uploaded = await uploadMediaToMeta(mediaUrl, 'document', phoneNumberId, accessToken);
+      sentMediaType = uploaded.mediaType;
+      sentFileName = uploaded.fileName;
+      const documentPayload: Record<string, unknown> = { id: uploaded.id };
       if (resolvedCaption) documentPayload.caption = resolvedCaption;
       if (typeof (rawBody as any)?.fileName === 'string' && (rawBody as any).fileName) documentPayload.filename = String((rawBody as any).fileName).slice(0, 120);
 
@@ -434,7 +469,7 @@ serve(withAccessLog("meta-whatsapp-send", async (req) => {
 
     console.log('Meta message sent successfully:', data);
     return new Response(
-      JSON.stringify({ success: true, messageId, data }),
+      JSON.stringify({ success: true, messageId, data, mediaType: sentMediaType, fileName: sentFileName }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   } catch (error) {

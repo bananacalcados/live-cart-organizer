@@ -169,11 +169,13 @@ export function LiveWhatsAppChatDialog({ open, onOpenChange, viewerName, viewerP
         phone: viewerPhone,
         mediaUrl: publicUrl,
         mediaType,
+        fileName: file.name,
         route: resolveRoute(),
         senderUserId: currentUserId || null,
       });
       if (result.success) {
-        toast.success(`${mediaType === "image" ? "Imagem" : mediaType === "video" ? "Vídeo" : "Arquivo"} enviado!`);
+        const sentMediaType = result.mediaType || mediaType;
+        toast.success(`${sentMediaType === "image" ? "Imagem" : sentMediaType === "video" ? "Vídeo" : "Arquivo"} enviado!`);
         loadMessages();
       }
     } catch (err: any) {

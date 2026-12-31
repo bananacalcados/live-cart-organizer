@@ -59,11 +59,13 @@ export interface SendMediaParams extends SendBaseParams {
   mediaUrl: string;
   mediaType: 'image' | 'video' | 'audio' | 'document' | string;
   caption?: string;
+  fileName?: string;
 }
 
 interface SendResult {
   success: boolean;
   messageId?: string | null;
+  mediaType?: string;
   error?: string;
 }
 
@@ -99,6 +101,7 @@ export function useChatSender() {
           : (params as SendTextParams).message;
         const mediaUrl = isMedia ? (params as SendMediaParams).mediaUrl : undefined;
         const mediaType = isMedia ? (params as SendMediaParams).mediaType : undefined;
+        let sentMediaType = mediaType;
 
         let providerMessageId: string | null = null;
         let serverPersisted=false;
@@ -142,13 +145,14 @@ export function useChatSender() {
               phone,
               message: text,
               whatsapp_number_id: route.numberId,
-              ...(isMedia ? { media_url: mediaUrl, media_type: mediaType } : {}),
+              ...(isMedia ? { media_url: mediaUrl, media_type: mediaType, fileName: (params as SendMediaParams).fileName } : {}),
               quotedMessageId: quotedMessageId || undefined,
             },
             headers: invokeHeaders,
           });
           if (error) throw error;
           providerMessageId = data?.messageId || null;
+          sentMediaType = data?.mediaType || mediaType;
         } else if (route.provider === 'wasender') {
           // WhatsApp via WaSender
           const fnName = isMedia ? 'wasender-send-media' : 'wasender-send-message';
@@ -233,7 +237,7 @@ export function useChatSender() {
           sender_name: senderName || null,
         };
         if (isMedia) {
-          insertPayload.media_type = mediaType;
+          insertPayload.media_type = sentMediaType;
           insertPayload.media_url = mediaUrl;
         }
         const { error: insertErr } = serverPersisted && providerMessageId
@@ -251,7 +255,7 @@ export function useChatSender() {
         }
 
         await hooks?.onAfterSend?.(phone);
-        return { success: true, messageId: providerMessageId };
+        return { success: true, messageId: providerMessageId, mediaType: sentMediaType };
       } catch (err) {
         console.error(`[useChatSender] ${kind} send failed:`, err);
         const { extractEdgeError } = await import('@/lib/edgeFunctionError');

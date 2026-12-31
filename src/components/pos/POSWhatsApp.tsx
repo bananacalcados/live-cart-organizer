@@ -1973,10 +1973,16 @@ export function POSWhatsApp({ storeId, initialFilter, initialPhone, initialWhats
         hooks: buildSendHooks(),
       });
       if (result.success) {
-        patchOptimistic(target, optimisticId, { status: "sent", message_id: result.messageId ?? undefined });
+        const sentMediaType = result.mediaType || mediaType;
+        patchOptimistic(target, optimisticId, {
+          status: "sent",
+          message_id: result.messageId ?? undefined,
+          media_type: sentMediaType,
+          ...(caption ? {} : { message: `[${sentMediaType}]` }),
+        });
         autoAssignConversation(target.phone, target.numberId);
         refreshIfActive(target);
-        toast.success("Mídia enviada!");
+        toast.success(sentMediaType === "document" ? "Arquivo enviado!" : "Mídia enviada!");
       } else {
         removeOptimistic(target, optimisticId);
         notifyFailureElsewhere(target, label);

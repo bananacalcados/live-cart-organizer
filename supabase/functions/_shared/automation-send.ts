@@ -166,7 +166,7 @@ export async function sendAutomationJob(
     phone,
     message: payload.message || "",
     media_url: payload.mediaUrl || null,
-    media_type: payload.mediaUrl ? (payload.mediaType || "document") : "text",
+    media_type: payload.mediaUrl ? (metaOut?.mediaType || payload.mediaType || "document") : "text",
     direction: "outgoing",
     status: "sent",
     whatsapp_number_id: whatsappNumberId || null,
