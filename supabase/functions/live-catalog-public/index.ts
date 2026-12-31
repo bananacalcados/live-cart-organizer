@@ -10,6 +10,7 @@ import { normalizeBrPhone } from "../_shared/access-code.ts";
 import { enabledCatalogVariants } from "../_shared/catalog-availability.ts";
 import { phoneKey } from "../_shared/blocked-guard.ts";
 import { buildOfferOrderItem, cleanOfferSize, mapOfferCatalogItem, parseOfferVariantId, type OfferRow } from "../_shared/size-offer.ts";
+import { completeRegistration } from "./registration.ts";
 
 import { CASHBACK_PROMO_KEY, cashbackPromoRuleOn, computeCatalogCashback, type CashbackCoupon as Coupon } from "../_shared/cashback-eligible.ts";
 
@@ -157,7 +158,8 @@ Deno.serve(withAccessLog("live-catalog-public", async (req) => {
     if (action === "identify") {
       if (!(await allow(`vitrine:identify:${ip}`, 20, 600))) return json({ ok: false, error: "Muitas tentativas. Aguarde alguns minutos." }, 429);
       const reg = await latestRegistration();
-      return json({ ok: true, known: !!reg, first_name: reg ? firstName(reg.full_name) : null, city_hint: reg ? `${reg.city || ""}${reg.state ? "/" + reg.state : ""}` : null });
+      const complete = completeRegistration(reg);
+      return json({ ok: true, known: complete, first_name: complete ? firstName(reg.full_name) : null, city_hint: complete ? `${reg.city || ""}${reg.state ? "/" + reg.state : ""}` : null });
     }
 
     // ───── Fechar pedido
@@ -202,6 +204,7 @@ Deno.serve(withAccessLog("live-catalog-public", async (req) => {
     let form: Record<string, string>;
     if (body.use_saved) {
       if (!verified) return json({ ok: false, field: "cpf", error: "Esse CPF não confere com o cadastro deste WhatsApp. Preencha seus dados." }, 400);
+      if (!completeRegistration(saved)) return json({ ok: false, field: "full_name", error: "Complete seus dados para entrega." }, 400);
       form = { full_name: saved.full_name, email: saved.email, cep: digits(saved.cep), address: saved.address, address_number: saved.address_number, complement: saved.complement || "", neighborhood: saved.neighborhood, city: saved.city, state: saved.state };
     } else {
       const f = body.form || {};
@@ -254,6 +257,14 @@ Deno.serve(withAccessLog("live-catalog-public", async (req) => {
       await sb.from("orders").update({ attribution: { ...(o.attribution || {}), source: "vitrine_grupo", ...attr } }).eq("id", o.id).eq("is_paid", false);
     }
 
+    // A ficha precisa existir antes dos itens: a trava do carrinho confere o cadastro deste pedido.
+    // Nunca sobrescreve uma ficha que a equipe já preencheu.
+    const { data: existingReg } = await sb.from("customer_registrations").select("id").eq("order_id", o.id).limit(1).maybeSingle();
+    if (!existingReg) {
+      const { error } = await sb.from("customer_registrations").insert({ order_id: o.id, customer_id: null, cpf, whatsapp: phone, ...form });
+      if (error) throw error;
+    }
+
     const products = Array.isArray(o.products) ? [...o.products] : [];
     for (const { P, V, qty } of resolved) {
       const itemId = `${P.shopify_product_id}-${V.variant_id}`;
@@ -303,13 +314,6 @@ Deno.serve(withAccessLog("live-catalog-public", async (req) => {
         }
         if (!tm && !individualTest && attr.dispatch_code) await sb.rpc("dispatch_link_order", { p_order_id: o.id, p_code: attr.dispatch_code });
       } catch (e) { console.error("[vitrine] vínculo da oferta", e); }
-    }
-
-    // Ficha do pedido: nunca sobrescreve uma ficha que a equipe já preencheu.
-    const { data: existingReg } = await sb.from("customer_registrations").select("id").eq("order_id", o.id).limit(1).maybeSingle();
-    if (!existingReg) {
-      const { error } = await sb.from("customer_registrations").insert({ order_id: o.id, customer_id: null, cpf, whatsapp: phone, ...form });
-      if (error) throw error;
     }
 
     // Cashback: só com identidade confirmada pelo CPF e só em carrinho criado pelo catálogo.
