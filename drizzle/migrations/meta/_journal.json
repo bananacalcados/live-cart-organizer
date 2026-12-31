@@ -3781,6 +3781,13 @@
       "when": 1798671110244,
       "tag": "0539_live_pace_all_orders_and_wrong_mark",
       "breakpoints": true
+    },
+    {
+      "idx": 540,
+      "version": "7",
+      "when": 1798717346853,
+      "tag": "0540_launch_variant_initial_stock",
+      "breakpoints": true
     }
   ]
 }

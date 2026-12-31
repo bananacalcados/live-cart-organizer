@@ -39242,6 +39242,10 @@ export type Database = {
           selected: Json
         }[]
       }
+      launch_variant_initial_stock: {
+        Args: { p_store_id: string; p_variant_id: string }
+        Returns: number
+      }
       lead_campaign_counts: {
         Args: Record<PropertyKey, never>
         Returns: {

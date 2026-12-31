@@ -64,9 +64,9 @@ Deno.serve(withAccessLog("pos-add-variants", async (req) => {
     let totalInserted = 0;
     let totalUpdated = 0;
     let totalErrors = 0;
+    let stockLaunched = 0;
 
     for (const store of targetStores) {
-      const isStockStore = store.id === store_id;
       for (const v of variants) {
         const vColor = (v.color || "").toString().trim();
         const vSize = (v.size || "").toString().trim();
@@ -74,7 +74,6 @@ Deno.serve(withAccessLog("pos-add-variants", async (req) => {
         const skuName = `${master.name} - ${vColor} ${vSize}`.trim().replace(/\s+/g, " ");
         const cost = v.cost_price_override ?? master.cost_price ?? 0;
         const sale = v.sale_price_override ?? master.sale_price ?? 0;
-        const entryStock = isStockStore ? (Number(v.initial_stock) || 0) : 0;
 
         // Idempotência por (loja, barcode): se já existe, NÃO mexe no estoque.
         const { data: existing } = await supabase
@@ -113,7 +112,7 @@ Deno.serve(withAccessLog("pos-add-variants", async (req) => {
             variant: vVariant,
             cost_price: cost,
             price: sale,
-            stock: entryStock,
+            stock: 0,
             is_active: true,
           });
           if (insErr) { console.error(`[${store.name}] insert:`, insErr.message); totalErrors++; }
@@ -122,14 +121,28 @@ Deno.serve(withAccessLog("pos-add-variants", async (req) => {
       }
     }
 
-    const storeName = targetStores.find((s) => s.id === store_id)?.name || "loja";
+    for (const v of variants) {
+      if ((Number(v.initial_stock) || 0) <= 0) continue;
+      const { data: launched, error: stockErr } = await supabase.rpc("launch_variant_initial_stock", {
+        p_variant_id: v.id,
+        p_store_id: store_id,
+      });
+      if (stockErr) {
+        console.error(`[estoque inicial] ${v.id}:`, stockErr.message);
+        totalErrors++;
+      } else {
+        stockLaunched += Number(launched) || 0;
+      }
+    }
+
     return new Response(
       JSON.stringify({
         success: true,
-        message: `${variants.length} variação(ões) enviada(s) ao PDV (${totalInserted} novas, ${totalUpdated} atualizadas). Estoque lançado em ${storeName}.`,
+        message: `${variants.length} variação(ões) enviada(s) ao PDV (${totalInserted} novas, ${totalUpdated} atualizadas). Estoque inicial lançado: ${stockLaunched} pares.`,
         inserted: totalInserted,
         updated: totalUpdated,
         errors: totalErrors,
+        stock_launched: stockLaunched,
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
