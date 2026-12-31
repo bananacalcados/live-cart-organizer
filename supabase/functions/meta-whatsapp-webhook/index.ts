@@ -7,6 +7,7 @@ import { logRouting } from "../_shared/routing-log.ts";
 import { classifySendError } from "../_shared/meta-send-error.ts";
 import { saveMetaAttribution, buildFbc } from "../_shared/meta-attribution-memory.ts";
 import { routeStatusesForBatch } from "./status-batch.ts";
+import { formatContactsMessage } from "./contact-card.ts";
 import { classifyOfferButton, classifyOfferText } from "../_shared/size-offer.ts";
 import { internalCallHeaders } from "../_shared/requireAuth.ts";
 
@@ -482,6 +483,9 @@ serve(withAccessLog("meta-whatsapp-webhook", async (req) => {
                 messageText = '[figurinha]';
                 mediaType = 'image';
                 rawMediaId = msg.sticker?.id || null;
+                break;
+              case 'contacts':
+                messageText = formatContactsMessage(msg.contacts);
                 break;
               default:
                 messageText = `[${msg.type || 'desconhecido'}]`;

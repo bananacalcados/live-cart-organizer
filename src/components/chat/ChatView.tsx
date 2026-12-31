@@ -65,6 +65,8 @@ import { useComposerNudges } from "@/hooks/useComposerNudges";
 import { capitalizeSentences } from "@/lib/spellAssist/capitalize";
 import { applySuggestion } from "@/lib/spellAssist/dictionary";
 import { PixCopyMessage } from "./PixCopyMessage";
+import { ContactCardMessage } from "./ContactCardMessage";
+import { parseContactCards } from "@/lib/chat/contactCard";
 import { InstagramWindowStatus } from './InstagramWindowStatus';
 import { usePurchaseBan } from '@/hooks/usePurchaseBan';
 import { PurchaseBanBanner, PurchaseBanControls, PurchaseBanWatermark } from './PurchaseBanControls';
@@ -1142,6 +1144,7 @@ export function ChatView({
                   {(() => {
                     const isAuto = msg.message?.startsWith('[AUTO] ');
                     const displayMsg = isAuto ? msg.message.replace(/^\[AUTO\] /, '') : msg.message;
+                    const contactCards = msg.direction === 'incoming' ? parseContactCards(displayMsg) : null;
                     const carouselPayload = (msg as any).template_payload as CarouselTemplatePayload | null | undefined;
                     const isCarousel = carouselPayload?.type === 'carousel';
                     return (
@@ -1269,7 +1272,11 @@ export function ChatView({
                         </div>
                       </div>
                     ) : (
-                      !isCarousel && displayMsg && <PixCopyMessage message={displayMsg} />
+                      !isCarousel && displayMsg && (
+                        contactCards
+                          ? <ContactCardMessage cards={contactCards} onOpen={onOpenParticipant} />
+                          : <PixCopyMessage message={displayMsg} />
+                      )
                     )}
                     {msg.status === 'failed' && (msg as any).error_message && (
                       <div className="mt-1 px-2 py-1 bg-red-100 dark:bg-red-900/30 rounded text-[10px] text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800">
