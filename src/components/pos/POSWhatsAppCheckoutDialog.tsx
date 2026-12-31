@@ -23,6 +23,10 @@ import { listPhoneCashbacks, setSaleCashback, cashbackReachesMin, type PhoneCash
 import { listAvailableVouchers, setTargetVoucher, type AvailableVoucher } from "@/lib/vouchers";
 import { usePurchaseBan } from '@/hooks/usePurchaseBan';
 import { withEditablePrice } from "@/lib/pos/editablePrice";
+import { itemPhotoKey } from "@/lib/pos/itemPhotoCache";
+import { resolveCheckoutItemPhoto } from "@/lib/pos/checkoutItemPhoto";
+import { ItemPhotoThumb } from "@/components/pos/ItemPhotoThumb";
+import { useItemPhotos } from "@/hooks/useItemPhotos";
 import { PurchaseBanBanner } from '@/components/chat/PurchaseBanControls';
 
 
@@ -82,6 +86,9 @@ export function POSWhatsAppCheckoutDialog({
   const [vouchers, setVouchers] = useState<AvailableVoucher[]>([]);
   const [selCashback, setSelCashback] = useState<PhoneCashback | null>(null);
   const [selVoucher, setSelVoucher] = useState<AvailableVoucher | null>(null);
+  const photoKeys = open ? [...products, ...cart].map((item) => itemPhotoKey({ sku: item.sku })) : [];
+  const photos = useItemPhotos(photoKeys);
+  const photoFor = (item: CartItem) => resolveCheckoutItemPhoto(item, photos.enabled, photos.get);
 
   useEffect(() => {
     if (!open || phone.replace(/\D/g, "").length < 8) return;
@@ -484,9 +491,11 @@ export function POSWhatsAppCheckoutDialog({
                     <div className="text-center py-8"><Loader2 className="h-5 w-5 animate-spin mx-auto" /></div>
                   ) : products.length === 0 ? (
                     <p className="text-center text-sm text-muted-foreground py-4">Nenhum produto</p>
-                  ) : products.map(item => (
+                  ) : products.map(item => {
+                    const photo = photoFor(item);
+                    return (
                     <div key={item.id} className="flex items-center gap-2 p-2 rounded hover:bg-muted/50 cursor-pointer" onClick={() => addToCart(item)}>
-                      {item.imageUrl && <img src={item.imageUrl} alt="" className="h-10 w-10 rounded object-cover" />}
+                      {photo && <ItemPhotoThumb photo={photo} size={40} alt={item.title} />}
                       <div className="flex-1 min-w-0">
                         <p className="break-words text-sm font-semibold leading-snug">{item.title}</p>
                         <p className="mt-0.5 text-xs text-muted-foreground">
@@ -496,7 +505,8 @@ export function POSWhatsAppCheckoutDialog({
                       <span className="text-xs font-bold text-primary shrink-0">{fmt(item.price)}</span>
                       <Plus className="h-4 w-4 text-muted-foreground shrink-0" />
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </ScrollArea>
 
@@ -507,12 +517,14 @@ export function POSWhatsAppCheckoutDialog({
                 </h4>
                 <ScrollArea className={embedded ? "max-h-[220px]" : "flex-1 min-h-0"}>
                   <div className="space-y-2">
-                    {cart.map(item => (
+                    {cart.map(item => {
+                      const photo = photoFor(item);
+                      return (
                       <div key={item.id} className="p-2 bg-muted/30 rounded space-y-2">
                         <div className="flex items-start gap-2">
                           <div className="h-14 w-14 shrink-0 overflow-hidden rounded-md border bg-background flex items-center justify-center">
-                            {item.imageUrl ? (
-                              <img src={item.imageUrl} alt={`Foto de ${item.title}`} className="h-full w-full object-cover" />
+                            {photo ? (
+                              <ItemPhotoThumb photo={photo} size={56} alt={item.title} />
                             ) : (
                               <ShoppingCart className="h-5 w-5 text-muted-foreground" />
                             )}
@@ -547,7 +559,8 @@ export function POSWhatsAppCheckoutDialog({
                           <span className="text-xs font-bold">{fmt(item.price * item.quantity)}</span>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </ScrollArea>
 
