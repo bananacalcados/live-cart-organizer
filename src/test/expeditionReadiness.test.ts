@@ -11,6 +11,12 @@ describe("expedição mobile", () => {
     const sedex = { ...base, id: "sedex", is_sedex: true, created_at: "2026-11-25T00:00:00Z" };
     expect(sortMobileExpedition([old, moto, sedex], "novo").map(o => o.id)).toEqual(["moto", "sedex", "old"]);
   });
+  it("pedidos, trocas recebidas e trocas aguardando ficam nessa ordem", () => {
+    const order = { ...base, id: "pedido" };
+    const arrived = { ...base, id: "chegou", exchangeLock: { arrived: true } };
+    const waiting = { ...base, id: "aguardando", exchangeLock: { arrived: false } };
+    expect(sortMobileExpedition([waiting, arrived, order], "novo").map(o => o.id)).toEqual(["pedido", "chegou", "aguardando"]);
+  });
   it("etiquetas de frete", () => {
     expect(shippingTag({ ...base, shipping_carrier: "Mototaxi" }).label).toBe("Mototaxista GV");
     expect(shippingTag({ ...base, shipping_carrier: null, delivery_method: null }).tone).toBe("none");

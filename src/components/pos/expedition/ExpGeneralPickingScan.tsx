@@ -7,17 +7,19 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { toast } from 'sonner';
 import type { ExpOrder } from './expeditionTypes';
 import { expeditionQueueRank } from './maximumPriority';
+import type { ExchangeLock } from '@/lib/pos/exchangeReplacementLock';
 
 interface Result { status: string; remaining: number; moved: number; product_name?: string; variant_name?: string; size?: string }
 interface Job { code: string; action: 'scan' | 'missing'; id: string; ids: string[] }
 interface Props { orders: ExpOrder[]; onRefresh: () => void; guard?: (ids: string[], action: string) => Promise<boolean>;
+  exchangeLocks?: Record<string, ExchangeLock>;
   /** Celular: leitor pela câmera. Cada leitura entra na mesma fila do Enter (1 par por leitura). */
   renderCamera?: (onScan: (code: string) => void) => React.ReactNode;
   /** Onde o bipe procura; no celular é a fila inteira, não só a página aberta. */
   scopeHint?: string }
 
 /** Fila local serial: cada Enter é um par. A reexecução de uma falha conserva a chave, nunca soma duas vezes. */
-export function ExpGeneralPickingScan({ orders, onRefresh, guard, renderCamera, scopeHint = 'A busca considera os pedidos desta lista.' }: Props) {
+export function ExpGeneralPickingScan({ orders, onRefresh, guard, renderCamera, scopeHint = 'A busca considera os pedidos desta lista.', exchangeLocks }: Props) {
   const [code, setCode] = useState('');
   const [session, setSession] = useState<{ code: string; ids: string[]; result: Result } | null>(null);
   const sessionRef = useRef<typeof session>(null);
@@ -71,7 +73,8 @@ export function ExpGeneralPickingScan({ orders, onRefresh, guard, renderCamera, 
     if (current && raw.replace(/\s/g,'').toUpperCase() !== current.code.replace(/\s/g,'').toUpperCase()) {
       toast.error('Bipe o mesmo produto desta janela ou feche para separar outro.'); setCode(''); return;
     }
-    const ids = current?.ids || [...new Set(orders.filter(o => !o.load_gaps?.includes('items')).sort((a, b) => expeditionQueueRank(a as any) - expeditionQueueRank(b as any) || +new Date(a.created_at) - +new Date(b.created_at)).map(o => o.id))];
+    const lockFor = (order: ExpOrder) => exchangeLocks?.[order.id] ?? order.exchangeLock;
+    const ids = current?.ids || [...new Set(orders.filter(o => !o.load_gaps?.includes('items')).sort((a, b) => expeditionQueueRank(a, lockFor(a)) - expeditionQueueRank(b, lockFor(b)) || +new Date(a.created_at) - +new Date(b.created_at)).map(o => o.id))];
     if (!ids.length) { toast.error('Carregue os itens antes de bipar.'); return; }
     queue.current.push({ code: raw, action, ids, id: crypto.randomUUID() });
     setCode(''); void drain();

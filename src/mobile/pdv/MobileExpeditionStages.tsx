@@ -12,6 +12,9 @@ import type { ShipmentPackage } from "@/lib/pos/salePackages";
 import { ExpGeneralPickingScan } from "@/components/pos/expedition/ExpGeneralPickingScan";
 import { ExpWaitingPanel } from "@/components/pos/expedition/ExpWaitingPanel";
 import { MobilePdvCamera } from "./MobilePdvCamera";
+import { buildExchangeLocks, type ExchangeLockRow } from "@/lib/pos/exchangeReplacementLock";
+import { loadReverseStates } from "@/lib/pos/reverseArrival";
+import { readInChunks, RPC_CHUNK } from "@/lib/pos/chunkedRead";
 
 type Ask = (notes: ShippingNote[], action: string) => Promise<boolean>;
 export const PICK_SCOPE_PAGE = 100;
@@ -25,7 +28,22 @@ export async function loadPickScope(store: string, shipping: string, origin: str
     out.push(...rows);
     if (rows.length < PICK_SCOPE_PAGE) break;
   }
-  return out;
+  if (!out.length) return out;
+  // A ordem da bipagem precisa da mesma chegada da reversa usada na lista; uma leitura para toda a fila.
+  const ids = out.map(order => order.id);
+  const states = await loadReverseStates({ replacementSaleIds: ids }).catch(() => null);
+  let lockRows: ExchangeLockRow[];
+  if (states) {
+    lockRows = states.filter(row => row.pedido_novo_id) as ExchangeLockRow[];
+  } else {
+    const fallback = await readInChunks<ExchangeLockRow>(ids, RPC_CHUNK, chunk => supabase.from("trocas_devolucoes")
+      .select("pedido_novo_id,codigo_devolucao,status,modo_expedicao")
+      .in("pedido_novo_id", chunk).not("status", "in", "(cancelada,concluida)"));
+    if (fallback.failedIds.length) throw new Error("Não consegui conferir as trocas desta fila.");
+    lockRows = fallback.rows.filter(row => row.pedido_novo_id);
+  }
+  const locks = buildExchangeLocks(lockRows);
+  return out.map(order => ({ ...order, exchangeLock: locks[order.id] }));
 }
 
 /**

@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { isOnlineOnlyStore } from "@/lib/pos/onlineStore";
 import { ITEM_CHUNK, RPC_CHUNK, readInChunks } from "./chunkedRead";
 import { filterExpeditionGateway } from "@/lib/expeditionGateway";
+import type { ExchangeLock } from "./exchangeReplacementLock";
 
 
 export type ExpStage =
@@ -94,6 +95,8 @@ export interface ExpItem {
 
 export interface ExpOrder {
   id: string;
+  /** Quando a leitura da troca já foi feita, usado só para ordenar a fila. */
+  exchangeLock?: ExchangeLock;
   /** Leituras que falharam para este pedido: a tela mostra "não carregado", nunca zero. */
   load_gaps?: ("items" | "delivery")[];
   updated_at?: string;

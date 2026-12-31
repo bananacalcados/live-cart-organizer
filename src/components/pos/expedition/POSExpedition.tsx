@@ -575,7 +575,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
       map.set(key, arr);
     }
     const entries = [...map.entries()];
-    const rankOf = (list: ExpOrder[]) => Math.min(...list.map((o) => expeditionQueueRank(o)));
+    const rankOf = (list: ExpOrder[]) => Math.min(...list.map((o) => expeditionQueueRank(o, exchangeLocks[o.id])));
     entries.sort((a, b) => {
       // Prioridade de embalagem: SEDEX primeiro, depois Governador Valadares/MG.
       const ra = rankOf(a[1]);
@@ -591,7 +591,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
       return 0;
     });
     return entries;
-  }, [filtered, stage]);
+  }, [filtered, stage, exchangeLocks]);
 
   const priorityCount = useMemo(
     () => filtered.filter((o) => expeditionPriorityRank(o) < 3).length,
@@ -1375,6 +1375,7 @@ export function POSExpedition({ storeId, storeName, focusSaleId }: Props) {
             <ExpPickingList
               guard={(saleIds, action) => askAlert(orders.filter((o) => saleIds.includes(o.id)), action)}
               orders={filtered}
+              exchangeLocks={exchangeLocks}
               stage={stage}
               onRefresh={() => void load(true)}
               storeId={storeId}

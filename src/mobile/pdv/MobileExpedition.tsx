@@ -17,7 +17,7 @@ import { itemPhotoKey } from "@/lib/pos/itemPhotoCache";
 import { brl, EXP_STAGES, fetchExpeditionOrders, nextStage, type ExpOrder, type ExpStage } from "@/lib/pos/expedition";
 import { advanceMode, canBulkAdvance, originLabel, shippingMethodOf, shippingTag, sortMobileExpedition, type ShippingTone } from "@/lib/pos/expeditionReadiness";
 import { mobileOrderAddress, mobileAddressLine, mobileMissingOrderData } from "./expeditionData";
-import { buildExchangeLocks, type ExchangeLock, type ExchangeLockRow } from "@/lib/pos/exchangeReplacementLock";
+import { buildExchangeLocks, type ExchangeLockRow } from "@/lib/pos/exchangeReplacementLock";
 import { loadReverseStates } from "@/lib/pos/reverseArrival";
 import { ExpShippingFields, type ShippingFieldsValue } from "@/components/pos/expedition/ExpShippingFields";
 import { ExpFreightQuotePanel } from "@/components/pos/expedition/ExpFreightQuotePanel";
@@ -55,7 +55,7 @@ function feedback(ok: boolean) {
   } catch { /* Sound is best-effort; visible feedback always remains. */ }
 }
 
-type MobileExpOrder = ExpOrder & { exchangeLock?: ExchangeLock; /** Pacotes que já saíram deste envio (envio parcial). */ packages?: ShipmentPackage[]; /** Observações do envio do pedido e do envio unificado (aviso de atenção = começa com ⚠). */ shipNotes?: ShippingNote[] };
+type MobileExpOrder = ExpOrder & { /** Pacotes que já saíram deste envio (envio parcial). */ packages?: ShipmentPackage[]; /** Observações do envio do pedido e do envio unificado (aviso de atenção = começa com ⚠). */ shipNotes?: ShippingNote[] };
 const orderAlerts = (order: MobileExpOrder) => alertNotes(order.shipNotes || []);
 /** Selo da lista: pedido com parte já enviada não parece pedido novo nem concluído. */
 function PartialBadge({ order }: { order: MobileExpOrder }) {
@@ -235,7 +235,7 @@ export function MobileExpedition({ storeId: _userStore }: { storeId: string }) {
   } });
   const orders = useQuery({ queryKey: ["mobile-pdv-expedition", store, stage, serverSearch, shipping, origin, offset],
     queryFn: async () => {
-      const rows = sortMobileExpedition(await fetchExpeditionOrders(store, stage, undefined, "all", serverSearch, { limit: 50, offset, shipping, origin }), stage);
+      const rows = await fetchExpeditionOrders(store, stage, undefined, "all", serverSearch, { limit: 50, offset, shipping, origin });
       if (!rows.length) return [] as MobileExpOrder[];
       // Sem os itens a conferência ficaria vazia: melhor mostrar o erro e tentar de novo do que tratar como pedido sem itens.
       if (rows.some(o => o.load_gaps?.includes("items"))) throw new Error("Itens não carregados. Tente de novo.");
@@ -256,7 +256,8 @@ export function MobileExpedition({ storeId: _userStore }: { storeId: string }) {
       ]);
       const locks = buildExchangeLocks(data);
       const notesFor = buildShippingNotes(rows);
-      return rows.map(o => ({ ...o, exchangeLock: locks[o.id], packages: packages[o.id] || [], shipNotes: notesFor(o) }));
+      const enriched: MobileExpOrder[] = rows.map(o => ({ ...o, exchangeLock: locks[o.id], packages: packages[o.id] || [], shipNotes: notesFor(o) }));
+      return sortMobileExpedition(enriched, stage);
     } });
   const counts = useQuery({ queryKey: ["mobile-pdv-expedition-counts", store], queryFn: async () => {
     const { data, error } = await supabase.rpc("mobile_pdv_expedition_counts", { p_store_id: store === "all" ? null : store }); if (error) throw error;

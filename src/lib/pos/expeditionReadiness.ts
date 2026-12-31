@@ -1,5 +1,6 @@
 import { type ExpOrder, type ExpStage, isMototaxi, isPickup, nextStage, onlyDigits, orderChannelLabel } from "./expedition";
 import { isSedexOrder } from "@/lib/expeditionPriority";
+import { expeditionExchangeRank } from "./exchangeReplacementLock";
 
 /** Forma de envio efetiva — mesmo campo que o desktop filtra (delivery_method || shipping_carrier). */
 export const shippingMethodOf = (o: Pick<ExpOrder, "delivery_method" | "shipping_carrier">) => (o.delivery_method || o.shipping_carrier || "").trim();
@@ -17,7 +18,8 @@ export function shippingTag(o: ExpOrder): { label: string; tone: ShippingTone } 
 /** Mobile: SEDEX e Mototaxista GV primeiro; depois mais antigo (mesma ordem da consulta mobile_pdv_expedition_ids_v2). */
 export const mobilePriorityRank = (o: ExpOrder) => (["sedex", "moto"].includes(shippingTag(o).tone) ? 0 : 1);
 export function sortMobileExpedition(list: ExpOrder[], stage: ExpStage) {
-  return [...list].sort((a, b) => mobilePriorityRank(a) - mobilePriorityRank(b)
+  return [...list].sort((a, b) => expeditionExchangeRank(a.exchangeLock) - expeditionExchangeRank(b.exchangeLock)
+    || mobilePriorityRank(a) - mobilePriorityRank(b)
     || (stage === "concluido" ? -1 : 1) * (new Date(a.created_at).getTime() - new Date(b.created_at).getTime()));
 }
 

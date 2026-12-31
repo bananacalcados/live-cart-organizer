@@ -24,4 +24,14 @@ describe("motivo da trava de troca", () => {
     expect(exchangeLockFor({ ...b, status: "recebido_conferencia" })?.reason).toMatch(/FINALIZAÇÃO NO PDV FICOU PENDENTE/));
   it("aguardando envio não tem motivo de trava", () =>
     expect(exchangeLockFor({ ...b, status: "aguardando_envio" })?.reason).toBeNull());
+  it("recebida ou liberada para envio entra na faixa de trocas que chegaram", () => {
+    expect(exchangeLockFor({ ...b, status: "recebido_conferencia" })?.arrived).toBe(true);
+    expect(exchangeLockFor({ ...b, status: "aguardando_envio" })?.arrived).toBe(true);
+  });
+  it("reversa entregue também entra na faixa de trocas que chegaram", () => {
+    expect(exchangeLockFor({ ...b, status: "aguardando_retorno", tracked: true, reverse_code: "AB123456789BR", tracking_status: "entregue" })?.arrived).toBe(true);
+  });
+  it("troca ainda sem entrega continua na última faixa", () => {
+    expect(exchangeLockFor({ ...b, status: "aguardando_retorno" })?.arrived).toBe(false);
+  });
 });

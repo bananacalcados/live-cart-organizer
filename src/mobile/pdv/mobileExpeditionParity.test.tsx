@@ -2,10 +2,11 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ rpc: vi.fn(), fetchOrders: vi.fn() }));
+const h = vi.hoisted(() => ({ rpc: vi.fn(), fetchOrders: vi.fn(), reverseStates: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: h.rpc } }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("@/lib/pos/expedition", async (original) => ({ ...(await original<typeof import("@/lib/pos/expedition")>()), fetchExpeditionOrders: h.fetchOrders }));
+vi.mock("@/lib/pos/reverseArrival", async (original) => ({ ...(await original<typeof import("@/lib/pos/reverseArrival")>()), loadReverseStates: h.reverseStates }));
 vi.mock("./MobilePdvCamera", () => ({ MobilePdvCamera: ({ onScan }: { onScan: (code: string) => void }) => <button onClick={() => onScan("7891234")}>ler pela câmera</button> }));
 vi.mock("@/components/pos/expedition/ExpWaitingPanel", () => ({ ExpWaitingPanel: () => null }));
 
@@ -18,7 +19,7 @@ const wrap = (node: React.ReactNode) => <QueryClientProvider client={new QueryCl
 const receipt = { kind: "retirada" as const, orderCode: "ABCD1234", customerName: "Maria", items: [], total: 100 };
 
 describe("Expedição no celular igual ao computador", () => {
-  beforeEach(() => { h.rpc.mockReset(); h.fetchOrders.mockReset(); });
+  beforeEach(() => { h.rpc.mockReset(); h.fetchOrders.mockReset(); h.reverseStates.mockReset().mockResolvedValue([]); });
 
   it("fila da Separação para bipar é lida em páginas de 100 até acabar, sem a busca da tela", async () => {
     h.fetchOrders.mockResolvedValueOnce(many(100, "a")).mockResolvedValueOnce(many(30, "b"));

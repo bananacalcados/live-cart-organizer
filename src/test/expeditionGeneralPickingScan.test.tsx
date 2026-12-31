@@ -40,4 +40,19 @@ describe('Barra geral de Separação',()=>{
   expect(rpc).toHaveBeenCalledTimes(2);
   expect(rpc.mock.calls[0][1].p_request_id).not.toBe(rpc.mock.calls[1][1].p_request_id);
  });
+ it('a bipagem segue pedidos, trocas recebidas e trocas aguardando',async()=>{
+  rpc.mockResolvedValue(result(0));
+  const list=[
+   {id:'troca-aguardando',created_at:'2026-12-20',items:[],payment_details:{},customer_name:'Troca'},
+   {id:'troca-chegou',created_at:'2026-12-21',items:[],payment_details:{},customer_name:'Chegou'},
+   {id:'pedido',created_at:'2026-12-22',items:[],payment_details:{},customer_name:'Pedido'},
+  ] as any;
+  render(<ExpGeneralPickingScan orders={list} exchangeLocks={{
+   'troca-aguardando':{arrived:false},
+   'troca-chegou':{arrived:true},
+  } as any} onRefresh={vi.fn()}/>);
+  scan();
+  await waitFor(()=>expect(rpc).toHaveBeenCalledTimes(1));
+  expect(rpc.mock.calls[0][1].p_sale_ids).toEqual(['pedido','troca-chegou','troca-aguardando']);
+ });
 });

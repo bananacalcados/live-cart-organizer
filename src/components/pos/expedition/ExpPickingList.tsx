@@ -20,6 +20,7 @@ import { ExpItem, ExpOrder, ExpStage, orderChannelLabel } from "./expeditionType
 import { expeditionPriorityRank } from "@/lib/expeditionPriority";
 import { ExpStockAdjustDialog, StockRow } from "./ExpStockAdjustDialog";
 import { ExpPurchaseRequestDialog, PurchaseTarget } from "./ExpPurchaseRequestDialog";
+import type { ExchangeLock } from "@/lib/pos/exchangeReplacementLock";
 
 
 interface Props {
@@ -27,6 +28,7 @@ interface Props {
   stage: ExpStage;
   onRefresh: () => void;
   storeId?: string;
+  exchangeLocks?: Record<string, ExchangeLock>;
   /** Pedido com aviso de atenção: confirma na tela antes de mover (false = não continuar). */
   guard?: (saleIds: string[], action: string) => Promise<boolean>;
 }
@@ -66,7 +68,7 @@ const pendingItems = (o: ExpOrder, waiting: boolean) =>
 const prefixOf = (o: ExpOrder) => (expeditionPriorityRank(o) <= 2 ? "p" : "n");
 
 /** Etapa SEPARAÇÃO: lista unificada de produtos a separar (não de pedidos). */
-export function ExpPickingList({ orders, stage, onRefresh, storeId, guard }: Props) {
+export function ExpPickingList({ orders, stage, onRefresh, storeId, guard, exchangeLocks }: Props) {
   const [separated, setSeparated] = useState<Record<string, number>>({});
   const [stock, setStock] = useState<Record<string, StockRow[]>>({});
   const [resolved, setResolved] = useState<
@@ -475,7 +477,7 @@ export function ExpPickingList({ orders, stage, onRefresh, storeId, guard }: Pro
 
   return (
     <div className="space-y-3">
-      <ExpGeneralPickingScan orders={orders} guard={guard} onRefresh={() => { setSeparated({}); onRefresh(); }} />
+      <ExpGeneralPickingScan orders={orders} exchangeLocks={exchangeLocks} guard={guard} onRefresh={() => { setSeparated({}); onRefresh(); }} />
       <div className="flex items-center gap-3 flex-wrap">
         <span className="text-lg font-black text-pos-text">
           {lines.length} produto(s) • {totalPieces} peça(s)

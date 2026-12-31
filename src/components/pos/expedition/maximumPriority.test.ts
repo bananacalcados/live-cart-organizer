@@ -14,4 +14,16 @@ describe("reposições de prioridade máxima", () => {
     expect(expeditionQueueRank({ payment_details: { expedition_priority: "normal" } })).toBe(3);
     expect(expeditionQueueRank({ payment_details: null })).toBe(3);
   });
+
+  it("pedidos novos ficam antes das trocas recebidas e das que ainda não chegaram", () => {
+    const order = { is_sedex: true, payment_details: {} };
+    expect(expeditionQueueRank(order)).toBeLessThan(expeditionQueueRank(order, { arrived: true }));
+    expect(expeditionQueueRank(order, { arrived: true })).toBeLessThan(expeditionQueueRank(order, { arrived: false }));
+  });
+
+  it("nem uma troca urgente passa na frente de um pedido novo", () => {
+    const order = { is_sedex: true, payment_details: {} };
+    const urgentExchange = { ...order, payment_details: { expedition_priority: "maximum" } };
+    expect(expeditionQueueRank(urgentExchange, { arrived: true })).toBeGreaterThan(expeditionQueueRank(order));
+  });
 });

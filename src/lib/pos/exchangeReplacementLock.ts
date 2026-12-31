@@ -8,7 +8,13 @@ export interface ExchangeLock {
   code: string; canDelete: false; canConclude: boolean; reason: string | null;
   /** action = a reversa já chegou na loja e a equipe precisa conferir e finalizar; wait = ainda esperando o par. */
   tone: ReverseTone; reverse: ReverseKind | null; saleId: string | null;
+  /** Ordenação da Expedição: o par já chegou ou a troca já foi liberada para envio. */
+  arrived: boolean;
 }
+
+/** Pedido normal = 0; troca recebida = 1; troca ainda aguardando o par = 2. */
+export const expeditionExchangeRank = (lock: Pick<ExchangeLock, "arrived"> | null | undefined): number =>
+  !lock ? 0 : lock.arrived ? 1 : 2;
 
 const OPEN_WAITING = ["iniciada", "aguardando_retorno", "recebido_conferencia"];
 
@@ -25,7 +31,8 @@ export function exchangeLockFor(row: ExchangeLockRow | null | undefined, now: nu
     : !sit ? `PAR DEVOLVIDO AINDA NÃO RECEBIDO — quando chegar, ${how}`
     : sit.tone === "action" ? `${sit.text} (PDV → Trocas/Devolução → Finalizar)`
     : `${sit.text} — quando chegar, ${how}`;
-  return { code: row.codigo_devolucao, canDelete: false, canConclude: !waiting, reason, tone: sit?.tone === "action" ? "action" : "wait", reverse: sit?.kind ?? null, saleId: row.pedido_original_id ?? null };
+  const arrived = row.status === "recebido_conferencia" || row.status === "aguardando_envio" || sit?.tone === "action";
+  return { code: row.codigo_devolucao, canDelete: false, canConclude: !waiting, reason, tone: sit?.tone === "action" ? "action" : "wait", reverse: sit?.kind ?? null, saleId: row.pedido_original_id ?? null, arrived };
 }
 
 export function buildExchangeLocks(rows: ExchangeLockRow[], now: number = Date.now()): Record<string, ExchangeLock> {

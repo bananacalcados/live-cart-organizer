@@ -3788,6 +3788,13 @@
       "when": 1798717346853,
       "tag": "0540_launch_variant_initial_stock",
       "breakpoints": true
+    },
+    {
+      "idx": 541,
+      "version": "7",
+      "when": 1798737317071,
+      "tag": "0541_expedition_orders_before_exchanges",
+      "breakpoints": true
     }
   ]
 }
