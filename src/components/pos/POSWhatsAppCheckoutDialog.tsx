@@ -22,6 +22,7 @@ import type { SplitPartInput } from "@/lib/splitPayment";
 import { listPhoneCashbacks, setSaleCashback, cashbackReachesMin, type PhoneCashback } from "@/lib/saleCashback";
 import { listAvailableVouchers, setTargetVoucher, type AvailableVoucher } from "@/lib/vouchers";
 import { usePurchaseBan } from '@/hooks/usePurchaseBan';
+import { withEditablePrice } from "@/lib/pos/editablePrice";
 import { PurchaseBanBanner } from '@/components/chat/PurchaseBanControls';
 
 
@@ -31,6 +32,8 @@ interface CartItem {
   variantLabel: string;
   sku: string;
   price: number;
+  /** Texto digitado no checkout; não altera o preço cadastrado do produto. */
+  priceText?: string;
   quantity: number;
   imageUrl: string | null;
   stock?: number;
@@ -203,6 +206,9 @@ export function POSWhatsAppCheckoutDialog({
 
   const cartSubtotal = cart.reduce((s, c) => s + c.price * c.quantity, 0);
   const parseNum = (v: string) => parseFloat((v || "").replace(",", ".")) || 0;
+  const updatePrice = (id: string, value: string) => {
+    setCart(prev => prev.map(c => c.id === id ? withEditablePrice(c, value) : c));
+  };
   const manualDiscount = (() => {
     const val = parseNum(discountValue);
     if (!val || val <= 0) return 0;
@@ -502,12 +508,36 @@ export function POSWhatsAppCheckoutDialog({
                 <ScrollArea className={embedded ? "max-h-[220px]" : "flex-1 min-h-0"}>
                   <div className="space-y-2">
                     {cart.map(item => (
-                      <div key={item.id} className="p-2 bg-muted/30 rounded space-y-1">
-                        <div className="flex items-start justify-between">
-                          <p className="break-words pr-2 text-xs font-semibold leading-snug flex-1">{item.title}</p>
-                          <button onClick={() => removeFromCart(item.id)}><X className="h-3 w-3 text-destructive" /></button>
+                      <div key={item.id} className="p-2 bg-muted/30 rounded space-y-2">
+                        <div className="flex items-start gap-2">
+                          <div className="h-14 w-14 shrink-0 overflow-hidden rounded-md border bg-background flex items-center justify-center">
+                            {item.imageUrl ? (
+                              <img src={item.imageUrl} alt={`Foto de ${item.title}`} className="h-full w-full object-cover" />
+                            ) : (
+                              <ShoppingCart className="h-5 w-5 text-muted-foreground" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between">
+                              <p className="break-words pr-2 text-xs font-semibold leading-snug flex-1">{item.title}</p>
+                              <button onClick={() => removeFromCart(item.id)} aria-label={`Remover ${item.title}`}><X className="h-3 w-3 text-destructive" /></button>
+                            </div>
+                            {(item.variantLabel || item.size) && <p className="mt-0.5 text-[10px] text-muted-foreground">{[item.variantLabel, item.size ? `Numeração ${item.size}` : ""].filter(Boolean).join(" · ")}</p>}
+                          </div>
                         </div>
-                        {(item.variantLabel || item.size) && <p className="text-[10px] text-muted-foreground">{[item.variantLabel, item.size ? `Numeração ${item.size}` : ""].filter(Boolean).join(" · ")}</p>}
+                        <div className="flex items-center justify-between gap-2">
+                          <Label htmlFor={`checkout-price-${item.id}`} className="text-[10px] text-muted-foreground">Preço unitário</Label>
+                          <div className="relative">
+                            <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">R$</span>
+                            <Input
+                              id={`checkout-price-${item.id}`}
+                              value={item.priceText ?? item.price.toFixed(2).replace(".", ",")}
+                              onChange={(e) => updatePrice(item.id, e.target.value)}
+                              inputMode="decimal"
+                              className="h-7 w-24 pl-7 pr-2 text-right text-xs font-bold"
+                            />
+                          </div>
+                        </div>
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-1">
                             <button onClick={() => updateQty(item.id, -1)} className="h-5 w-5 rounded bg-muted flex items-center justify-center"><Minus className="h-3 w-3" /></button>
