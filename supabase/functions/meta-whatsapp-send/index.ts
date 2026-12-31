@@ -149,6 +149,18 @@ function normalizeFileNameForMeta(fileName: string, mediaType: string, contentTy
   return fileName;
 }
 
+const META_VIDEO_MAX_BYTES = 16 * 1024 * 1024;
+
+class MediaTooLargeError extends Error {}
+
+function tooLargeMessage(mediaType: string, bytes: number): string {
+  const mb = (bytes / (1024 * 1024)).toFixed(0);
+  if (mediaType === 'video') {
+    return `Vídeo com ${mb} MB: este número (WhatsApp oficial) só aceita vídeo de até 16 MB. Envie um vídeo mais curto ou em qualidade menor.`;
+  }
+  return `Arquivo com ${mb} MB é grande demais para este número (WhatsApp oficial). Envie um arquivo menor.`;
+}
+
 async function uploadMediaToMeta(
   mediaUrl: string,
   mediaType: string,
@@ -165,6 +177,11 @@ async function uploadMediaToMeta(
   const rawContentType = downloadResponse.headers.get('content-type') || getMimeType(mediaType, mediaUrl);
   let mediaBytes = new Uint8Array(await downloadResponse.arrayBuffer());
   const rawFileName = getFileName(mediaUrl, mediaType);
+
+  // A API oficial recusa vídeo acima de 16 MB: avisa antes de tentar o envio.
+  if (mediaType === 'video' && mediaBytes.length > META_VIDEO_MAX_BYTES) {
+    throw new MediaTooLargeError(tooLargeMessage('video', mediaBytes.length));
+  }
 
   // ── Real WebM→OGG remux for audio ──
   let contentType = rawContentType;
@@ -214,7 +231,11 @@ async function uploadMediaToMeta(
 
   if (!uploadResponse.ok || !uploadData.id) {
     console.error('[meta-whatsapp-send] Meta media upload failed:', uploadData);
-    throw new Error(`Meta media upload failed: ${JSON.stringify(uploadData)}`);
+    const metaText = JSON.stringify(uploadData);
+    if (/muito grande|too large|too big/i.test(metaText)) {
+      throw new MediaTooLargeError(tooLargeMessage(mediaType, mediaBytes.length));
+    }
+    throw new Error(`Meta media upload failed: ${metaText}`);
   }
 
   console.log(`[meta-whatsapp-send] uploaded media_id=${uploadData.id}`);
@@ -418,6 +439,12 @@ serve(withAccessLog("meta-whatsapp-send", async (req) => {
     );
   } catch (error) {
     console.error('Error sending Meta message:', error);
+    if (error instanceof MediaTooLargeError) {
+      return new Response(
+        JSON.stringify({ error: error.message, code: 'media_too_large' }),
+        { status: 413, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
     const details = error instanceof Error ? error.message : 'Unknown error';
 
     return new Response(
