@@ -774,16 +774,26 @@ function PixPaymentForm({ saleId, storeId, amount, form, onPaid }: { saleId: str
 }
 
 // ── Card Payment ────────────────────────────────────────────────
-function CardPaymentForm({ saleId, storeId, amount, form, installmentConfig, onPaid, onProcessingChange }: { saleId: string; storeId: string; amount: number; form: CustomerFormData; installmentConfig: InstallmentConfig; onPaid: () => void; onProcessingChange?: (v: boolean) => void }) {
-  const [cardNumber, setCardNumber] = useState("");
-  const [cardName, setCardName] = useState("");
-  const [expiry, setExpiry] = useState("");
-  const [cvv, setCvv] = useState("");
-  const [installments, setInstallments] = useState("");
+export interface CardPaymentDraft {
+  cardNumber: string;
+  cardName: string;
+  expiry: string;
+  cvv: string;
+  installments: string;
+}
+
+export function CardPaymentForm({ saleId, storeId, amount, form, installmentConfig, onPaid, onProcessingChange, draft, onDraftChange }: { saleId: string; storeId: string; amount: number; form: CustomerFormData; installmentConfig: InstallmentConfig; onPaid: () => void; onProcessingChange?: (v: boolean) => void; draft: CardPaymentDraft; onDraftChange: (patch: Partial<CardPaymentDraft>) => void }) {
+  const { cardNumber, cardName, expiry, cvv, installments } = draft;
   const [processing, setProcessing] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const processingRef = useRef(false);
   const attemptIdRef = useRef<string | null>(null);
+
+  const updateDraft = (patch: Partial<CardPaymentDraft>) => {
+    onDraftChange(patch);
+    setFormError(null);
+  };
 
   // Restore processing state from sessionStorage on mount
   useEffect(() => {
@@ -846,27 +856,28 @@ function CardPaymentForm({ saleId, storeId, amount, form, installmentConfig, onP
     if (processingRef.current) return;
 
     if (!selectedInstallments) {
-      toast.error("Selecione as parcelas");
+      setFormError("Selecione as parcelas");
       return;
     }
 
     if (!cardNumber.trim() || !cardName.trim() || !expiry.trim() || !cvv.trim()) {
-      toast.error("Preencha todos os dados do cartão");
+      setFormError("Preencha todos os dados do cartão");
       return;
     }
     if (!isCardNumberPlausible(cardNumber)) {
-      toast.error("Número do cartão não confere. Confira os dígitos.");
+      setFormError("Número do cartão não confere. Confira os dígitos.");
       return;
     }
     const expiryIssue = cardExpiryProblem(expiry);
     if (expiryIssue) {
-      toast.error(expiryIssue === "expired" ? "Validade vencida. Confira o mês e o ano do cartão." : "Validade inválida. Use MM/AA.");
+      setFormError(expiryIssue === "expired" ? "Validade vencida. Confira o mês e o ano do cartão." : "Validade inválida. Use MM/AA.");
       return;
     }
 
     processingRef.current = true;
     setProcessing(true);
     onProcessingChange?.(true);
+    setFormError(null);
     setPaymentError(null);
 
     const attemptId = crypto.randomUUID();
@@ -1040,21 +1051,26 @@ function CardPaymentForm({ saleId, storeId, amount, form, installmentConfig, onP
           </div>
         </div>
       )}
-      <div><Label className="text-sm">Número do Cartão</Label><Input value={cardNumber} onChange={e => setCardNumber(formatCardNumber(e.target.value))} placeholder="0000 0000 0000 0000" maxLength={19} /></div>
-      <div><Label className="text-sm">Nome no Cartão</Label><Input value={cardName} onChange={e => setCardName(e.target.value.toUpperCase())} placeholder="NOME COMO NO CARTÃO" /></div>
+      <div><Label className="text-sm">Número do Cartão</Label><Input value={cardNumber} onChange={e => updateDraft({ cardNumber: formatCardNumber(e.target.value) })} placeholder="0000 0000 0000 0000" maxLength={19} /></div>
+      <div><Label className="text-sm">Nome no Cartão</Label><Input value={cardName} onChange={e => updateDraft({ cardName: e.target.value.toUpperCase() })} placeholder="NOME COMO NO CARTÃO" /></div>
       <div className="grid grid-cols-2 gap-3">
-        <div><Label className="text-sm">Validade</Label><Input value={expiry} onChange={e => setExpiry(formatExpiry(e.target.value))} placeholder="MM/AA" maxLength={7} /></div>
-        <div><Label className="text-sm">CVV</Label><Input value={cvv} onChange={e => setCvv(e.target.value.replace(/\D/g, "").slice(0, 4))} placeholder="123" maxLength={4} type="password" /></div>
+        <div><Label className="text-sm">Validade</Label><Input value={expiry} onChange={e => updateDraft({ expiry: formatExpiry(e.target.value) })} placeholder="MM/AA" maxLength={7} /></div>
+        <div><Label className="text-sm">CVV</Label><Input value={cvv} onChange={e => updateDraft({ cvv: e.target.value.replace(/\D/g, "").slice(0, 4) })} placeholder="123" maxLength={4} type="password" /></div>
       </div>
       <div><Label className="text-sm">Parcelas</Label>
-        <Select value={installments} onValueChange={setInstallments}>
+        <Select value={installments} onValueChange={value => updateDraft({ installments: value })}>
           <SelectTrigger><SelectValue placeholder="SELECIONE AS PARCELAS" /></SelectTrigger>
           <SelectContent>
             {installmentOptions.map(opt => <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>)}
           </SelectContent>
         </Select>
       </div>
-      <Button onClick={handleSubmit} disabled={processing || !selectedInstallments} className="w-full h-14 text-lg font-semibold" size="lg">
+      {formError && (
+        <p id="card-payment-form-error" role="alert" className="rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm font-medium text-destructive">
+          {formError}
+        </p>
+      )}
+      <Button onClick={handleSubmit} disabled={processing || !selectedInstallments} aria-describedby={formError ? "card-payment-form-error" : undefined} className="w-full h-14 text-lg font-semibold" size="lg">
         <Lock className="h-5 w-5 mr-2" />
         {!selectedInstallments
           ? "Selecione as parcelas"
@@ -1083,9 +1099,14 @@ export default function StoreCheckout() {
   });
   const hasLinkRuleRef = useRef(false);
 
-   const [selectedMethod, setSelectedMethod] = useState<"pix" | "card" | null>(null);
-   const [showAllPayMethods, setShowAllPayMethods] = useState(true);
-   const [isPaymentProcessing, setIsPaymentProcessing] = useState(false);
+  const [selectedMethod, setSelectedMethod] = useState<"pix" | "card" | null>(null);
+  const [showAllPayMethods, setShowAllPayMethods] = useState(true);
+  const [isPaymentProcessing, setIsPaymentProcessing] = useState(false);
+  const [cardDraft, setCardDraft] = useState<CardPaymentDraft>({ cardNumber: "", cardName: "", expiry: "", cvv: "", installments: "" });
+
+  useEffect(() => {
+    setCardDraft({ cardNumber: "", cardName: "", expiry: "", cvv: "", installments: "" });
+  }, [saleId]);
 
   useEffect(() => {
     if (!storeId || !saleId) { setLoading(false); return; }
@@ -1652,7 +1673,7 @@ export default function StoreCheckout() {
 
                                {selectedMethod === "card" && (
                                  <div className="animate-in slide-in-from-top-2 duration-200 border border-border rounded-lg p-4 bg-card">
-                                   <CardPaymentForm saleId={saleData.id} storeId={storeId!} amount={totalWithShipping} form={customerForm} installmentConfig={installmentConfig} onPaid={handlePaymentConfirmed} onProcessingChange={setIsPaymentProcessing} />
+                                   <CardPaymentForm saleId={saleData.id} storeId={storeId!} amount={totalWithShipping} form={customerForm} installmentConfig={installmentConfig} onPaid={handlePaymentConfirmed} onProcessingChange={setIsPaymentProcessing} draft={cardDraft} onDraftChange={patch => setCardDraft(prev => ({ ...prev, ...patch }))} />
                                  </div>
                                )}
                              </>
