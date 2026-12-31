@@ -12,6 +12,7 @@ import { looksLikeBrLocal } from "../_shared/br-local-phone.ts";
 import { isGroupChatOwner } from "../_shared/group-chat-owner.ts";
 import { extractCrossellButton } from "../_shared/crossell-blocks.ts";
 import { groupReceiptSkipReason } from "../_shared/uazapi-group-receipt-filter.ts";
+import { formatVcardContactMessage } from "../_shared/contact-card.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -523,7 +524,14 @@ serve(withAccessLog("uazapi-webhook", async (req) => {
     const buttonContent = (message.content as AnyObj) || {};
     const buttonReply = extractCrossellButton(buttonContent);
     const buttonPayload = buttonReply.id;
-    const text = asString(message.text) || buttonReply.title || "";
+    // Cartão de contato RECEBIDO: grava nome + número no formato que a conversa
+    // reconhece (botão "Conversar"). Enviados pelo celular ficam como estavam,
+    // para não mudar a conferência de mensagem repetida.
+    const contactCardText =
+      !fromMe && /contact/i.test(asString(message.messageType) || "")
+        ? formatVcardContactMessage(message.content)
+        : "";
+    const text = contactCardText || asString(message.text) || buttonReply.title || "";
     const senderName =
       asString(message.senderName) || asString(message.groupName) || null;
     const statusRaw = asString(message.status);

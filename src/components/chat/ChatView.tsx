@@ -1144,7 +1144,7 @@ export function ChatView({
                   {(() => {
                     const isAuto = msg.message?.startsWith('[AUTO] ');
                     const displayMsg = isAuto ? msg.message.replace(/^\[AUTO\] /, '') : msg.message;
-                    const contactCards = msg.direction === 'incoming' ? parseContactCards(displayMsg) : null;
+                    const contactCards = parseContactCards(displayMsg);
                     const carouselPayload = (msg as any).template_payload as CarouselTemplatePayload | null | undefined;
                     const isCarousel = carouselPayload?.type === 'carousel';
                     return (

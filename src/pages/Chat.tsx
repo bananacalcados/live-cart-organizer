@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { ContactCardMessage } from "@/components/chat/ContactCardMessage";
+import { parseContactCards } from "@/lib/chat/contactCard";
 import { useNavigate } from "react-router-dom";
 import {
   Search, Phone, Users, MessageCircle, Filter, ArrowLeft,
@@ -1463,7 +1465,9 @@ export default function ChatPage() {
                               })()}
                               <InstagramReferralCard referral={msg.referral} />
                               <MessageMedia msg={msg} />
-                              {displayMsg && <p className="whitespace-pre-wrap break-words pr-14 leading-[1.35]">{displayMsg}</p>}
+                              {displayMsg && (parseContactCards(displayMsg)
+                                ? <div className="pr-14"><ContactCardMessage cards={parseContactCards(displayMsg)!} onOpen={(phone) => { setSelectedPhone(phone); loadMessages(phone); }} /></div>
+                                : <p className="whitespace-pre-wrap break-words pr-14 leading-[1.35]">{displayMsg}</p>)}
                               <div className="absolute bottom-1 right-2 flex items-center gap-1 text-[11px] text-[#ffffff99]">
                                 <span>{isToday(new Date(msg.created_at)) ? format(new Date(msg.created_at), "HH:mm") : format(new Date(msg.created_at), "dd/MM HH:mm")}</span>
                                 {msg.direction === 'outgoing' && <StatusIcon status={msg.status || null} />}

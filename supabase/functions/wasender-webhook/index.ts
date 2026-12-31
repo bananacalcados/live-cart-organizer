@@ -5,6 +5,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { WASENDER_BASE, rehostMedia } from "../_shared/wasender-credentials.ts";
 import { logRouting } from "../_shared/routing-log.ts";
+import { formatVcardContactMessage } from "../_shared/contact-card.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -286,7 +287,7 @@ serve(withAccessLog("wasender-webhook", async (req) => {
           (rawMessage.contactsArrayMessage as Record<string, any> | undefined);
         if (contact) {
           const dn = asString(contact.displayName) || "Contato";
-          extraText = `👤 ${dn}`;
+          extraText = (!fromMe && formatVcardContactMessage(contact)) || `👤 ${dn}`;
         }
       }
 
