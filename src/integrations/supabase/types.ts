@@ -33798,6 +33798,61 @@ export type Database = {
           },
         ]
       }
+      whatsapp_away_message_log: {
+        Row: {
+          created_at: string
+          error: string | null
+          id: string
+          message_id: string | null
+          period_key: string
+          phone: string
+          phone_key: string
+          sent_at: string | null
+          status: string
+          whatsapp_number_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          error?: string | null
+          id?: string
+          message_id?: string | null
+          period_key: string
+          phone: string
+          phone_key: string
+          sent_at?: string | null
+          status?: string
+          whatsapp_number_id: string
+        }
+        Update: {
+          created_at?: string
+          error?: string | null
+          id?: string
+          message_id?: string | null
+          period_key?: string
+          phone?: string
+          phone_key?: string
+          sent_at?: string | null
+          status?: string
+          whatsapp_number_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_away_message_log_whatsapp_number_id_fkey"
+            columns: ["whatsapp_number_id"]
+            isOneToOne: false
+            referencedRelation: "whatsapp_numbers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_away_message_log_whatsapp_number_id_fkey"
+            columns: ["whatsapp_number_id"]
+            isOneToOne: false
+            referencedRelation: "whatsapp_numbers_safe"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       whatsapp_conversations: {
         Row: {
           channel: string | null

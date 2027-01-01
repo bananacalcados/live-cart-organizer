@@ -3809,6 +3809,13 @@
       "when": 1798740587646,
       "tag": "0543_dispatch_pause_reason",
       "breakpoints": true
+    },
+    {
+      "idx": 544,
+      "version": "7",
+      "when": 1798846918551,
+      "tag": "0544_away_message_log",
+      "breakpoints": true
     }
   ]
 }

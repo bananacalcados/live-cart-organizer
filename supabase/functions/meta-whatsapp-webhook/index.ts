@@ -3,6 +3,7 @@ import { withAccessLog } from "../_shared/withAccessLog.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { routeMessage, isOperatorCooldownActive } from "../_shared/message-router.ts";
+import { maybeSendAwayMessage } from "../_shared/away-message.ts";
 import { logRouting } from "../_shared/routing-log.ts";
 import { classifySendError } from "../_shared/meta-send-error.ts";
 import { saveMetaAttribution, buildFbc } from "../_shared/meta-attribution-memory.ts";
@@ -566,6 +567,9 @@ serve(withAccessLog("meta-whatsapp-webhook", async (req) => {
               await markSkip(`insert_failed:${(error as any).code || 'unknown'}:${messageId}`);
             } else {
               console.log(`Saved incoming message from ${phone} (${senderName || 'unknown'})`);
+
+              // Mensagem automática de recesso (app_settings.away_message): 1x por contato/instância.
+              await maybeSendAwayMessage(supabase, { phone, numberId: whatsappNumberDbId || null, provider: 'meta', isGroup: false });
 
               // Detect referral signals (coupon code or pending friend phone match) - fire & forget
               try {

@@ -4,6 +4,7 @@ import { extractGroupNameText } from "../_shared/group-name-utils.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { routeMessage, isOperatorCooldownActive } from "../_shared/message-router.ts";
+import { maybeSendAwayMessage } from "../_shared/away-message.ts";
 import { uazapiInstance, rehostMedia } from "../_shared/uazapi-credentials.ts";
 import { logRouting, type ResolutionMethod } from "../_shared/routing-log.ts";
 import { processGroupMembershipEvent, recordGroupActivity, type GroupActivityType } from "../_shared/group-member-tracking.ts";
@@ -825,6 +826,11 @@ serve(withAccessLog("uazapi-webhook", async (req) => {
       console.error("[uazapi-webhook] erro ao salvar incoming:", insErr);
     } else {
       scheduleMediaDownload(((insertedIncoming as AnyObj)?.id as string) ?? null);
+      // Mensagem automática de recesso (app_settings.away_message): 1x por contato/instância.
+      // LID sem telefone resolvido não recebe (não há número confiável para responder).
+      if (!isGroup && !(isLid && phone === chatPhone)) {
+        await maybeSendAwayMessage(supabase, { phone, numberId, provider: "uazapi", isGroup, fromMe, chatId: chatid });
+      }
       // Engajamento em grupo (voto/reação/comentário) → lead scoring.
       scheduleGroupActivity(rawParticipant);
       // Detecta sinais de indicação (cupom / telefone) — fire & forget
