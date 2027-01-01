@@ -14,7 +14,7 @@ export async function pushColorPhotos(db: any, masterId: string, dryRun: boolean
   const [{ data: master }, { data: photos, error: photoError }, { data: variants }, { data: codes }] = await Promise.all([
     db.from("products_master").select("id,name,shopify_product_id").eq("id", masterId).maybeSingle(),
     db.from("product_color_photos")
-      .select("id,color_key,url_full,url_medium,position,created_at,shopify_sent_product_id")
+      .select("id,color_key,url_full,url_medium,position,created_at,shopify_sent_product_id,source")
       .eq("master_id", masterId).order("position").order("id").limit(400),
     db.from("product_variants").select("color,shopify_variant_id").eq("master_id", masterId).order("color").order("id").limit(300),
     db.from("product_color_codes").select("color,color_key").eq("master_id", masterId).limit(200),

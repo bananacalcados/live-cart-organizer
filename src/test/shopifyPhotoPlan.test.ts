@@ -50,4 +50,12 @@ describe("fotos por cor para a Shopify", () => {
       { originalSource: "https://fotos.exemplo/n1_g.webp", mediaContentType: "IMAGE", alt: "Tamanco - Nude" },
     ]);
   });
+
+  it("não reenvia foto que veio do próprio anúncio; só as novas do cadastro", () => {
+    const fromShop = (id: string, key: string): PhotoRow => ({ ...photo(id, key, 0), source: "shopify" });
+    const photos = [fromShop("s1", "geral"), fromShop("s2", "nude"), { ...photo("n9", "nude", 1), source: "upload" }, { ...photo("ia1", "preto", 0), source: "ia" }];
+    expect(run(photos, undefined, 2).batch.map((p) => p.id)).toEqual(["n9", "ia1"]);
+    // Anúncio recriado, sem nenhuma foto: as importadas voltam a subir
+    expect(run(photos, undefined, 0).batch.map((p) => p.id)).toEqual(["s1", "s2", "n9", "ia1"]);
+  });
 });

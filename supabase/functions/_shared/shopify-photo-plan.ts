@@ -3,6 +3,8 @@
 export type PhotoRow = {
   id: string; color_key: string; url_full: string | null; url_medium: string | null;
   position: number | null; created_at: string | null; shopify_sent_product_id: string | null;
+  /** 'shopify' = foto que veio do próprio anúncio na importação. */
+  source?: string | null;
 };
 export type LocalVariant = { color: string | null; shopify_variant_id: string | null };
 export type ColorCode = { color: string | null; color_key: string | null };
@@ -45,7 +47,10 @@ export function buildPhotoPlan(input: {
     rank(a.color_key) - rank(b.color_key) || a.color_key.localeCompare(b.color_key) ||
     (a.position ?? 0) - (b.position ?? 0) || String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")));
 
-  const pending = sorted.filter((photo) => photo.shopify_sent_product_id !== input.productId);
+  // Foto importada da Shopify já está no anúncio: reenviar duplicaria a galeria.
+  // Só volta a subir quando o anúncio está sem nenhuma foto (anúncio recriado).
+  const alreadyOnListing = (photo: PhotoRow) => photo.source === "shopify" && input.existingMedia > 0;
+  const pending = sorted.filter((photo) => photo.shopify_sent_product_id !== input.productId && !alreadyOnListing(photo));
   const room = Math.max(0, MAX_PRODUCT_MEDIA - input.existingMedia);
   const batch = pending.slice(0, Math.min(MAX_PHOTOS_PER_RUN, room));
   const batchIds = new Set(batch.map((photo) => photo.id));
