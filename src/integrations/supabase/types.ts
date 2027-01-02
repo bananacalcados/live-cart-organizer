@@ -30421,6 +30421,7 @@ export type Database = {
           other_instances: Json | null
           phone: string
           prazo_por_envio: boolean
+          queue_alert_at: string | null
           reason: string
           request_evidence: NonNullable<Json>
           return_flow_continuation: boolean
@@ -30480,6 +30481,7 @@ export type Database = {
           other_instances?: Json | null
           phone: string
           prazo_por_envio?: boolean
+          queue_alert_at?: string | null
           reason: string
           request_evidence?: NonNullable<Json>
           return_flow_continuation?: boolean
@@ -30538,6 +30540,7 @@ export type Database = {
           other_instances?: Json | null
           phone?: string
           prazo_por_envio?: boolean
+          queue_alert_at?: string | null
           reason?: string
           request_evidence?: NonNullable<Json>
           return_flow_continuation?: boolean
@@ -30950,6 +30953,8 @@ export type Database = {
           late_exchange_fee: number
           late_exchange_max_days: number
           max_offer_attempts: number
+          queue_alert_checked_at: string | null
+          queue_alert_since: string
           return_window_days: number
           shadow_at: string | null
           shadow_auto: boolean
@@ -30996,6 +31001,8 @@ export type Database = {
           late_exchange_fee?: number
           late_exchange_max_days?: number
           max_offer_attempts?: number
+          queue_alert_checked_at?: string | null
+          queue_alert_since?: string
           return_window_days?: number
           shadow_at?: string | null
           shadow_auto?: boolean
@@ -31041,6 +31048,8 @@ export type Database = {
           late_exchange_fee?: number
           late_exchange_max_days?: number
           max_offer_attempts?: number
+          queue_alert_checked_at?: string | null
+          queue_alert_since?: string
           return_window_days?: number
           shadow_at?: string | null
           shadow_auto?: boolean
@@ -42013,6 +42022,7 @@ export type Database = {
           other_instances: Json | null
           phone: string
           prazo_por_envio: boolean
+          queue_alert_at: string | null
           reason: string
           request_evidence: NonNullable<Json>
           return_flow_continuation: boolean
@@ -42150,6 +42160,16 @@ export type Database = {
         Args: { p_failed_id: string; p_reason: string; p_text: string }
         Returns: Json
       }
+      support_queue_stalled_claim: {
+        Args: { p_limit?: number }
+        Returns: {
+          created_at: string
+          customer_name: string
+          id: string
+          phone_last4: string
+          reason: string
+        }[]
+      }
       support_request_eligibility: {
         Args: {
           p_delivery?: Json
@@ -42175,6 +42195,10 @@ export type Database = {
       support_staff_central_link: {
         Args: { p_phone?: string; p_sale_id: string; p_type: string }
         Returns: Json
+      }
+      support_store_open_minutes: {
+        Args: { p_from: string; p_to: string }
+        Returns: number
       }
       support_suggestion_auto_enqueue: {
         Args: { p_id: string; p_min_available_at?: string }
@@ -42223,6 +42247,7 @@ export type Database = {
           other_instances: Json | null
           phone: string
           prazo_por_envio: boolean
+          queue_alert_at: string | null
           reason: string
           request_evidence: NonNullable<Json>
           return_flow_continuation: boolean

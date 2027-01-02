@@ -183,7 +183,7 @@ export async function buildSupportContext(sb: Sb, s: { id?: string; mode_at_crea
       if (!targetIds.length) return null;
       const nowMs = Date.parse(opts.until ?? "") || Date.now();
       const [{ data: revs }, { data: exs }, { data: tds }] = await Promise.all([
-        sb.from("correios_reverse_shipments").select("sale_id,status,codigo_objeto,valid_until,tracking_posted_at,tracking_delivered_at,created_at").in("sale_id", targetIds).order("created_at", { ascending: false }).limit(10),
+        sb.from("correios_reverse_shipments").select("sale_id,status,codigo_objeto,valid_until,tracking_status,tracking_posted_at,tracking_delivered_at,tracking_last_event,created_at").in("sale_id", targetIds).order("created_at", { ascending: false }).limit(10),
         sb.from("exchange_requests").select("sale_id,request_type,status,reverse_shipping_code,created_at").in("sale_id", targetIds).order("created_at", { ascending: false }).limit(10),
         sb.from("trocas_devolucoes").select("pedido_original_id,pedido_novo_id,tipo,status,codigo_postagem_reversa,created_at,updated_at,cancelada_em").in("pedido_original_id", targetIds).order("created_at", { ascending: false }).limit(10),
       ]);
@@ -198,6 +198,8 @@ export async function buildSupportContext(sb: Sb, s: { id?: string; mode_at_crea
           source: "rev" as const, saleId: r.sale_id, tipo: exTypeBySale.get(r.sale_id) ?? null, status: String(r.status || ""),
           code: r.codigo_objeto ?? null, validUntil: r.valid_until ? String(r.valid_until).slice(0, 10) : null,
           postedAt: r.tracking_posted_at ?? null, deliveredAt: r.tracking_delivered_at ?? null, createdAt: String(r.created_at || ""),
+          // Só vale como último status quando o rastreio já mostra postagem.
+          lastEvent: r.tracking_posted_at && r.tracking_status !== "nao_postado" ? r.tracking_last_event ?? null : null,
           open: !["cancelada", "cancelado", "erro"].includes(String(r.status || "").toLowerCase()),
         })),
         ...(exs ?? []).map((r: any) => ({
@@ -384,6 +386,7 @@ export async function buildSupportContext(sb: Sb, s: { id?: string; mode_at_crea
     // Mesmo pacote = mesmo grupo de expedição ou mesmo rastreio (pedidos unificados).
     shipmentKey: (ref) => { const id = saleIds.get(ref); return id ? shipKeys.get(id) ?? null : null; },
     tracking: async (ref) => trackingFromSim(sims.get(saleIds.get(ref) ?? ""), opts.shareLastEvent),
+    trackingLastEvent: (ref) => trackingFromSim(sims.get(saleIds.get(ref) ?? ""), true)?.ultimo_evento ?? null,
     consultRefund: async (ref) => {
       const id = saleIds.get(ref);
       return id ? await consultSupportRefund(sb, id, opts.allowReceiptSend === true) : { status: "erro", error: "venda_nao_identificada" };

@@ -73,3 +73,23 @@ Deno.test('erro HTML que já saiu (histórico confirma) não reenvia', async () 
   const r = await processSupportOutbox(db, { wait: async () => {} });
   assert(db.calls.invokes === 1 + 1 && r.sent === 2, JSON.stringify(r));
 });
+
+Deno.test("fila parada: texto sem CPF nem telefone inteiro, 1 verificação a cada 30 min e devolve se o envio falhar", async () => {
+  const { stalledQueueText, stalledQueueDue, notifyStalledQueue } = await import("./support-guard.ts");
+  const text = stalledQueueText([{ customer_name: "Maria Lucia 123.456.789-09", phone_last4: "6613", reason: "ia_escalou:atraso_grande" }]);
+  if (!text.includes("Maria Lucia (final 6613) — atraso_grande")) throw new Error(text);
+  if (/\d{5,}/.test(text)) throw new Error("vazou número longo: " + text);
+  if (stalledQueueDue(Date.parse("2027-01-04T14:10:00Z")) || !stalledQueueDue(Date.parse("2027-01-04T14:30:20Z")) || !stalledQueueDue(Date.parse("2027-01-04T15:01:00Z"))) throw new Error("janela de 30 min");
+  const released: string[][] = []; let claims = 0;
+  const sb: any = {
+    rpc: (name: string) => { if (name === "support_queue_stalled_claim") claims++; return Promise.resolve({ data: [{ id: "a", customer_name: "Ana", phone_last4: "1234", reason: "pediu_humano" }] }); },
+    from: (t: string) => t === "whatsapp_numbers"
+      ? { select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { provider: "uazapi", is_active: false } }) }) }) }
+      : { update: () => ({ in: (_c: string, ids: string[]) => { released.push(ids); return Promise.resolve({}); } }) },
+  };
+  const st: any = { alert_phone: "5533999999999", alert_whatsapp_number_id: "n1" };
+  const off = await notifyStalledQueue(sb, st, Date.parse("2027-01-04T14:10:00Z"));
+  if (off.cases !== 0 || claims !== 0) throw new Error("fora da janela não consulta");
+  const r = await notifyStalledQueue(sb, st, Date.parse("2027-01-04T14:30:00Z"));
+  if (r.cases !== 1 || r.sent || released[0]?.[0] !== "a") throw new Error(JSON.stringify({ r, released }));
+});

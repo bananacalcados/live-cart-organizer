@@ -3816,6 +3816,13 @@
       "when": 1798846918551,
       "tag": "0544_away_message_log",
       "breakpoints": true
+    },
+    {
+      "idx": 545,
+      "version": "7",
+      "when": 1798847901902,
+      "tag": "0545_support_queue_stalled_alert",
+      "breakpoints": true
     }
   ]
 }

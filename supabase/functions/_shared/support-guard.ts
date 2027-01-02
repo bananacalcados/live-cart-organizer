@@ -98,9 +98,34 @@ export async function notifyAiOutagePause(supabase: any, reason: string, until: 
   return sendAlert(supabase, s, text);
 }
 
+/** Texto do alerta de fila parada: nome, 4 últimos dígitos e motivo. Nunca CPF nem telefone inteiro. */
+export function stalledQueueText(rows: { customer_name: string | null; phone_last4: string | null; reason: string | null }[]): string {
+  const lines = rows.map((r) => {
+    const nome = String(r.customer_name || 'Sem nome').replace(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Sem nome';
+    const motivo = String(r.reason || 'sem motivo').replace(/^ia_escalou:/, '').replace(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}/g, '').slice(0, 60);
+    return `• ${nome} (final ${String(r.phone_last4 || '').replace(/\D/g, '').slice(-4) || '----'}) — ${motivo}`;
+  });
+  return `⏰ Suporte: ${rows.length} cliente(s) na fila há mais de 2h em horário de loja, sem resposta:\n${lines.join('\n')}`.slice(0, 1500);
+}
+
+/** A verificação roda a cada 30 min (minutos 0/1 e 30/31 da rotina já existente; o banco garante o intervalo). */
+export const stalledQueueDue = (now: number) => new Date(now).getUTCMinutes() % 30 <= 1;
+
+/** Fila parada: 1 alerta por caso, nunca durante o recesso (tudo decidido em support_queue_stalled_claim). */
+export async function notifyStalledQueue(supabase: any, s: GuardStatus, now = Date.now()): Promise<{ cases: number; sent: boolean }> {
+  if (!stalledQueueDue(now) || !s.alert_phone || !s.alert_whatsapp_number_id) return { cases: 0, sent: false };
+  const { data: rows, error } = await supabase.rpc('support_queue_stalled_claim', { p_limit: 10 });
+  if (error || !rows?.length) return { cases: 0, sent: false };
+  const sent = await sendAlert(supabase, s, stalledQueueText(rows));
+  // Envio recusado: devolve os casos para a próxima verificação (continua no máximo 1 alerta por caso).
+  if (!sent) await supabase.from('support_auto_suggestions').update({ queue_alert_at: null }).in('id', rows.map((r: any) => r.id));
+  return { cases: rows.length, sent };
+}
+
 export async function runSupportGuardTick(supabase: any, now = Date.now()) {
   const { data: s, error } = await supabase.rpc('support_guard_status');
   if (error || !s) return { ok: false, error: error?.message };
+  try { await notifyStalledQueue(supabase, s as GuardStatus, now); } catch (e) { console.error('support-queue-alert', (e as Error).message); }
   try { await notifyBudget(supabase, s); } catch (e) { console.error('support-budget-alert', (e as Error).message); }
   const plan = planGuardTick(s as GuardStatus, now);
   if (plan.tryRecover) {

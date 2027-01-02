@@ -9,6 +9,8 @@ export type SupportActiveExchange = {
   postedAt: string | null;
   open: boolean;
   createdAt: string;
+  /** Último evento do rastreio da reversa (texto dos Correios). */
+  lastEvent?: string | null;
   /** Pacote da cliente já entregue na loja (rastreio da reversa). */
   deliveredAt?: string | null;
   /** Troca concluída: despacho do novo par e link público de acompanhamento. */
@@ -73,7 +75,15 @@ export function pickActiveExchange(rows: SupportActiveExchange[]): SupportActive
     && (r.code ? !best.code || r.code === best.code : r.createdAt >= best.createdAt));
   const top = Math.max(...peers.map(stageRank));
   if (top <= stageRank(best) && !(top === 2 && !isReceivedStatus(best.status))) return best;
-  return { ...best, tipo: best.tipo ?? peers.find((r) => r.tipo)?.tipo ?? null, status: top === 3 ? "concluida" : top === 2 ? "recebido" : best.status };
+  // A troca do PDV e o pedido da Central não guardam o rastreio: a postagem vem da etiqueta da reversa do mesmo pedido.
+  const posted = peers.find((r) => !!r.postedAt);
+  return {
+    ...best, tipo: best.tipo ?? peers.find((r) => r.tipo)?.tipo ?? null,
+    postedAt: best.postedAt ?? posted?.postedAt ?? null,
+    lastEvent: best.lastEvent ?? posted?.lastEvent ?? peers.find((r) => !!r.lastEvent)?.lastEvent ?? null,
+    deliveredAt: best.deliveredAt ?? peers.find((r) => !!r.deliveredAt)?.deliveredAt ?? null,
+    status: top === 3 ? "concluida" : top === 2 ? "recebido" : best.status,
+  };
 }
 
 const dayMonthBR = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" });
@@ -114,21 +124,23 @@ export function activeExchangeReply(
       text: `${n}conferi aqui e seu pacote já chegou na loja e está em conferência 😊 Assim que finalizar, ${nextStep}, tá bom?`,
     };
   }
+  // Já postado: nunca reenvia código nem prazo de postar; informa o último status do rastreio da reversa.
+  const posted = isPostedStatus(ex.status, ex.postedAt);
+  const postedText = () => {
+    const when = ex.postedAt ? ` do dia ${dayMonthBR(ex.postedAt)}` : "";
+    const last = String(ex.lastEvent || "").replace(/\s+/g, " ").trim().slice(0, 160);
+    const status = last ? ` Último status nos Correios: *${last}*.` : " Ela já consta em trânsito pra loja.";
+    const after = ex.tipo === "devolucao" ? "o estorno é feito em até 2 dias úteis" : "o novo par sai em até 2 dias úteis";
+    return `${n}recebemos a sua postagem${when} 😊${status} Assim que o pacote chegar na loja e for conferido, ${after}, tá bom?`;
+  };
   if (reportsAlreadyPosted(curText)) {
-    const transit = isPostedStatus(ex.status, ex.postedAt)
-      ? "conferi aqui e sua postagem já consta em trânsito pra loja 😊"
-      : "obrigada por avisar! Anotei aqui que você já postou 😊 O rastreio dos Correios atualiza automaticamente.";
     return {
       reason: "troca_em_andamento_postada",
-      text: `${n}${transit} Assim que o pacote chegar na loja e passar pela conferência, ${nextStep}, tá bom?`,
+      text: posted ? postedText()
+        : `${n}obrigada por avisar! Anotei aqui que você já postou 😊 O rastreio dos Correios atualiza automaticamente. Assim que o pacote chegar na loja e passar pela conferência, ${nextStep}, tá bom?`,
     };
   }
-  if (isPostedStatus(ex.status, ex.postedAt)) {
-    return {
-      reason: "troca_em_andamento_em_transito",
-      text: `${n}conferi aqui e sua postagem já consta em trânsito pra loja 😊 Assim que chegar e passar pela conferência, ${nextStep}, tá bom?`,
-    };
-  }
+  if (posted) return { reason: "troca_em_andamento_em_transito", text: postedText() };
   // Aguardando postagem com código
   if (ex.code) {
     const today = supportTodaySaoPaulo(now);
@@ -143,7 +155,7 @@ export function activeExchangeReply(
     const val = shown ? ` e vale até *${reverseDateBR(shown)}*` : "";
     return {
       reason: "troca_em_andamento_aguardando_postagem",
-      text: `${n}tudo certo por aqui! Seu código de postagem é *${ex.code}*${val} 😊 Pode postar nos Correios até essa data; assim que chegar na loja e passar pela conferência, ${nextStep}.\n\n${REVERSE_CODE_WARNING}`,
+      text: `${n}tudo certo por aqui! Seu código de postagem é *${ex.code}*${val} 😊 ${shown ? "Pode postar nos Correios até essa data" : "É só levar o pacote a uma agência dos Correios"}; assim que chegar na loja e passar pela conferência, ${nextStep}.\n\n${REVERSE_CODE_WARNING}`,
     };
   }
   return {

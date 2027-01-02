@@ -18,8 +18,16 @@ Deno.serve(withAccessLog('reverse-tracking-refresh', async (req) => {
   if (req.method !== 'POST') return reply({ error: 'Use POST' }, 405);
   const body = await req.json().catch(() => null);
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-  const saveByCode = (code: string, c: ReturnType<typeof classifyReverse>) => db.from('correios_reverse_shipments')
-    .update({ tracking_status: c.status, tracking_posted_at: c.postedAt, tracking_delivered_at: c.deliveredAt, tracking_last_event: c.last, tracking_checked_at: new Date().toISOString() }).eq('codigo_objeto', code);
+  const saveByCode = async (code: string, c: ReturnType<typeof classifyReverse>) => {
+    const saved = await db.from('correios_reverse_shipments')
+      .update({ tracking_status: c.status, tracking_posted_at: c.postedAt, tracking_delivered_at: c.deliveredAt, tracking_last_event: c.last, tracking_checked_at: new Date().toISOString() }).eq('codigo_objeto', code);
+    // Rastreio mostrou postagem: a etiqueta deixa de constar como "pronta" (só muda linha ainda em rotulo_emitido).
+    if (!saved.error && c.postedAt) {
+      const moved = await db.from('correios_reverse_shipments').update({ status: 'postada', updated_at: new Date().toISOString() }).eq('codigo_objeto', code).eq('status', 'rotulo_emitido');
+      if (moved.error) console.error('reverse-status-postada', code, moved.error.message);
+    }
+    return saved;
+  };
 
   if (body && typeof body === 'object' && (body as { mode?: unknown }).mode === 'daily') {
     const unauthorized = authenticateCronRequest(req); if (unauthorized) return unauthorized;

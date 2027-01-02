@@ -251,6 +251,8 @@ export function trackingNeedsHuman(t: TrackingInfo): string | null {
 export type AgentDeps = {
   orders: OrderCtx[];
   tracking?: (ref: string) => Promise<TrackingInfo | null>;
+  /** Último evento do rastreio, só para a resposta de atraso grande (independe de tracking_share_last_event). */
+  trackingLastEvent?: (ref: string) => string | null;
   /** Chave do pacote físico (pedidos despachados juntos compartilham). */
   shipmentKey?: (ref: string) => string | null;
   checkEligibility: (ref: string, tipo: "troca" | "devolucao", reportedDate?: string | null, reason?: string | null, extraOpts?: { selected?: boolean }) => Promise<{ elegivel: string; motivo: string; prazo_ate: string | null; taxa?: number | null; pedido_da_cliente_em?: string | null }>;
@@ -301,6 +303,8 @@ export type AgentOutcome = {
   consolidation?: { id: string; label: string } | null;
   cpfDifferentPhone?: boolean;
   correiosAlert?: boolean;
+  /** Atraso grande na entrega: resposta com último status + Pedido de Informação (support-late-delivery.ts). */
+  lateDelivery?: boolean;
   resolved?: boolean;
   prazoPorEnvio?: boolean;
   prazoPorRecebimentoInformado?: boolean;
@@ -890,6 +894,8 @@ CONTEXTO DO SISTEMA (não invente nada além disso):
 /** Decisão final é do sistema, a partir das ações validadas. */
 export function finalDecision(o: Pick<AgentOutcome, "link" | "handoff"> & { tracking?: AgentOutcome["tracking"]; consolidation?: AgentOutcome["consolidation"]; resolved?: boolean; policyAnswer?: boolean; refundPolicyAnswer?: boolean; prazoPorEnvio?: boolean; prazoPorRecebimentoInformado?: boolean; reverseCodeAnswer?: AgentOutcome["reverseCodeAnswer"]; activeExchangeReason?: AgentOutcome["activeExchangeReason"]; identificationQuestion?: AgentOutcome["identificationQuestion"]; multiOrders?: AgentOutcome["multiOrders"]; linkGroups?: AgentOutcome["linkGroups"] }, orders: OrderCtx[]): { decision: string; reason: string } {
   if (o.resolved) return { decision: "nada", reason: o.activeExchangeReason ?? "caso_ja_resolvido" };
+  // Atraso grande nunca fica em silêncio: a resposta vai para a cliente e o caso segue para a equipe (linha de suporte).
+  if ((o as { lateDelivery?: boolean }).lateDelivery) return { decision: "conversa", reason: "ia_escalou:atraso_grande" };
   if (o.refundPolicyAnswer) return { decision: "conversa", reason: "prazo_reembolso_respondido" };
   if (o.policyAnswer) return { decision: "conversa", reason: "politica_troca_respondida" };
   if (o.activeExchangeReason) return { decision: "conversa", reason: o.activeExchangeReason };

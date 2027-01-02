@@ -4,7 +4,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { withAccessLog } from "../_shared/withAccessLog.ts";
 import { isAuthorizedCron, unauthorizedResponse } from "../_shared/cron-guard.ts";
 import {
-  type CallLog, finalDecision, parseTriageOutput, runAgent, runTriage, shouldRouteSupport, triageIgnores, triageToIntent,
+  type CallLog, finalDecision, parseTriageOutput, runAgent, runTriage, shouldRouteSupport, trackingNeedsHuman, triageIgnores, triageToIntent,
 } from "../_shared/support-ai.ts";
 import { buildSupportContext } from "../_shared/support-context.ts";
 import { primaryInstance } from "../_shared/support-policy.ts";
@@ -16,6 +16,7 @@ import { hasPendingCustomerRequest, humanRepliedRecently } from "../_shared/supp
 import { runSupportAiWithRetry, SUPPORT_CLAUDE_AGENT_MODEL, SUPPORT_CLAUDE_TRIAGE_MODEL, type SupportAiAttempt } from "../_shared/support-ai-retry.ts";
 import { currentCustomerText, returnFlowContinuation, type ReturnFlowContext } from "../_shared/support-return-flow.ts";
 import { SUPPORT_IDENTIFICATION_QUESTION } from "../_shared/support-phone.ts";
+import { lateDeliverySummary, lateDeliveryText, openLateDeliveryPi, type LatePi } from "../_shared/support-late-delivery.ts";
 import { languageModel } from "../_shared/support-ai.ts";
 import { correiosRefusedCode } from "../_shared/support-sensitivity.ts";
 import { AGENCY_WAIT_TEXT, agencyRefusalText, forbiddenContractClaim } from "../_shared/support-agency.ts";
@@ -228,6 +229,27 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
       outcome.text = ""; outcome.link = null;
       outcome.handoff = { motivo: "correios_recusou_codigo", resumo: "Resposta bloqueada: a IA ia afirmar a situação do contrato dos Correios." };
     }
+    // Atraso grande na entrega: nunca em silêncio. Responde com o último status e abre o Pedido de Informação
+    // (um por objeto). Simulação e acumulado não abrem chamado; erro na abertura só tira a promessa do texto.
+    const lateInfo = outcome.tracking && !outcome.link && !outcome.linkGroups?.length && !outcome.resolved && !outcome.consolidation
+      && trackingNeedsHuman(outcome.tracking.info) === "atraso_grande" ? outcome.tracking : null;
+    if (lateInfo) {
+      const lateSale = saleIds.get(lateInfo.ref) ?? null;
+      const pi: LatePi = dryRun || backlog
+        ? { ok: false, protocolo: null, existing: false, error: null, skipped: dryRun ? "simulação" : "acumulado antigo" }
+        : await openLateDeliveryPi(sb, lateSale, async (payload) => {
+            const r = await fetch(`${url}/functions/v1/correios-pedido-informacao`, {
+              method: "POST", headers: { Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" },
+              body: JSON.stringify(payload), signal: AbortSignal.timeout(25000),
+            });
+            return { status: r.status, data: await r.json().catch(() => null) };
+          });
+      if (!pi.ok && !pi.skipped) console.error("support-late-delivery-pi", s.id, pi.error);
+      outcome.text = lateDeliveryText(nome, lateInfo.info, ctx.deps.trackingLastEvent?.(lateInfo.ref) ?? lateInfo.info.ultimo_evento ?? null, pi.ok);
+      outcome.handoff = { motivo: "atraso_grande", resumo: lateDeliverySummary(outcome.handoff?.resumo ?? triage.justificativa, lateInfo.info.dias_desde_envio, pi) };
+      outcome.lateDelivery = true;
+      outcome.actions = [...outcome.actions, { acao: "abrir_pedido_informacao_correios", pedido: { pedido: lateInfo.ref }, resultado: { aberto: pi.ok, protocolo: pi.protocolo, ja_existia: pi.existing, erro: pi.error, pulado: pi.skipped ?? null } }];
+    }
     const dec = finalDecision(outcome, orders);
     if (dryRun) {
       await flushLogs();
@@ -246,7 +268,7 @@ Deno.serve(withAccessLog("support-ai-agent", async (req) => {
     }
     // Coorte da conversa livre (free_mode_pct): responde de verdade quando o fluxo não tem ação/caso protegido; tudo registrado.
     let free: FreeOutcome | null = null; let freeApplied = false;
-    if (!backlog && !isPurchaseBanned && inFreeModeCohort(s.phone, st.free_mode_pct ?? 0)) {
+    if (!lateInfo && !backlog && !isPurchaseBanned && inFreeModeCohort(s.phone, st.free_mode_pct ?? 0)) {
       const t0 = Date.now(); const freeModel = st.ai_agent_model;
       try {
         free = await runFreeAgent(languageModel({ ...cfg, guardedFetch: budgetGateway(sb, meta, "agente") }, freeModel), rules, nome, conv, {
