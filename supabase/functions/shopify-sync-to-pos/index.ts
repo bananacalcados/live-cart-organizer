@@ -1,5 +1,7 @@
 import { withAccessLog } from "../_shared/withAccessLog.ts";
 import { parseShopifyAddress } from "../_shared/shopify-address.ts";
+import { parseShopifyPayment } from "../_shared/shopify-payment.ts";
+import { applyShopifyLateAddress } from "../_shared/shopify-late-address.ts";
 // Shopify → POS backfill / cron sync
 // Imports Shopify orders as pos_sales rows for the "Tiny Shopify" store.
 // Idempotent via pos_sales.external_source='shopify' + external_order_id=<order.id>.
@@ -113,7 +115,7 @@ Deno.serve(withAccessLog("shopify-sync-to-pos", async (req) => {
 
           const { data: existing } = await supabase
             .from("pos_sales")
-            .select("id, status, notes")
+            .select("id, status, notes, status_cancelamento, expedition_stage, expedition_status, expedition_finished_at, expedition_deleted_at, shipped_at, shipping_address, customer_cep, customer_city, customer_state, customer_id")
             .eq("external_source", "shopify")
             .eq("external_order_id", externalId)
             .maybeSingle();
@@ -136,7 +138,11 @@ Deno.serve(withAccessLog("shopify-sync-to-pos", async (req) => {
             continue;
           }
 
-          if (existing) { skipped++; continue; }
+          if (existing) {
+            await applyShopifyLateAddress(supabase, existing, o);
+            skipped++;
+            continue;
+          }
 
           // Only paid orders become revenue rows.
           if (!["paid", "partially_paid"].includes(fin)) { skipped++; continue; }
@@ -157,7 +163,6 @@ Deno.serve(withAccessLog("shopify-sync-to-pos", async (req) => {
           // CPF can be in note_attributes (commonly "cpf" or "CPF")
           const cpfAttr = (o.note_attributes || []).find((a: any) => /cpf/i.test(a?.name || ""));
           const customerCpf = digits(cpfAttr?.value) || null;
-          const gateway = (o.payment_gateway_names || [])[0] || o.gateway || "shopify";
           // Forma de envio escolhida no site (retirada na loja tem prioridade na Expedição)
           const shippingTitle = String((o.shipping_lines || [])[0]?.title || "").trim();
           const isPickupShipping = /retirad|retirar|pickup/i.test(shippingTitle);
@@ -204,6 +209,8 @@ Deno.serve(withAccessLog("shopify-sync-to-pos", async (req) => {
             }
           }
 
+          const payment = parseShopifyPayment(o);
+
           // Origem/atribuição (UTMs gravadas pelo site no note_attributes)
           const attribution = extractShopifyAttribution(o);
           const lp = await resolveLinkPageAttribution(supabase, attribution);
@@ -216,8 +223,9 @@ Deno.serve(withAccessLog("shopify-sync-to-pos", async (req) => {
               external_order_id: externalId,
               sale_type: "online",
               status: "completed",
-              payment_method: gateway,
-              payment_gateway: "shopify",
+              payment_method: payment.payment_method,
+              payment_gateway: payment.payment_gateway,
+              payment_details: payment.payment_details,
               subtotal,
               discount,
               total,

@@ -1,6 +1,8 @@
 import { requireAuth } from "../_shared/requireAuth.ts";
 import { withAccessLog } from "../_shared/withAccessLog.ts";
 import { parseShopifyAddress } from "../_shared/shopify-address.ts";
+import { parseShopifyPayment } from "../_shared/shopify-payment.ts";
+import { applyShopifyLateAddress } from "../_shared/shopify-late-address.ts";
 // Shopify webhook receiver — orders/paid + orders/updated
 // HMAC validation with SHOPIFY_CLIENT_SECRET (used for Shopify custom app webhooks).
 // Idempotent upsert via (external_source='shopify', external_order_id).
@@ -154,12 +156,13 @@ Deno.serve(withAccessLog("shopify-webhook", async (req) => {
     const externalId = String(o.id);
     const { data: existing } = await supabase
       .from("pos_sales")
-      .select("id")
+      .select("id, status, status_cancelamento, expedition_stage, expedition_status, expedition_finished_at, expedition_deleted_at, shipped_at, shipping_address, customer_cep, customer_city, customer_state, customer_id")
       .eq("external_source", "shopify")
       .eq("external_order_id", externalId)
       .maybeSingle();
     if (existing) {
-      return new Response(JSON.stringify({ ok: true, deduped: true }), {
+      const lateAddress = await applyShopifyLateAddress(supabase, existing, o);
+      return new Response(JSON.stringify({ ok: true, deduped: true, address_updated: lateAddress.updated, cep_deferred: lateAddress.cepDeferred }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
@@ -169,7 +172,6 @@ Deno.serve(withAccessLog("shopify-webhook", async (req) => {
     const discount = Number(o.total_discounts || 0);
     const shippingCost = Number(o.total_shipping_price_set?.shop_money?.amount || 0);
     const items = (o.line_items || []) as any[];
-    const gateway = (o.payment_gateway_names || [])[0] || o.gateway || "shopify";
 
     // Alguns webhooks chegam sem endereço/atributos completos. Nesse caso buscamos
     // o pedido completo na Admin API para não perder CPF/endereço.
@@ -246,6 +248,8 @@ Deno.serve(withAccessLog("shopify-webhook", async (req) => {
       }
     }
 
+    const payment = parseShopifyPayment(full);
+
     // Origem/atribuição (UTMs no note_attributes gravadas pelo site)
     const attribution = extractShopifyAttribution(full);
     const lp = await resolveLinkPageAttribution(supabase, attribution);
@@ -258,8 +262,9 @@ Deno.serve(withAccessLog("shopify-webhook", async (req) => {
         external_order_id: externalId,
         sale_type: "online",
         status: "completed",
-        payment_method: gateway,
-        payment_gateway: "shopify",
+        payment_method: payment.payment_method,
+        payment_gateway: payment.payment_gateway,
+        payment_details: payment.payment_details,
         subtotal, discount, total,
         shipping_cost: shippingCost,
         customer_id: customerId,
